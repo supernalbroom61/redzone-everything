@@ -140,6 +140,15 @@ Every play-by-play line names who made the play. RedZone matches those names to 
 
 All the usual rules still apply: never mid-play, never out of a locked moment for something small.
 
+## 4c. The cloud version (accounts and subscriptions)
+
+`python -m redzone.cloud` runs the brain once for every subscriber instead of once on your Mac. People
+sign up on the web page and link their Fire TV by typing the code it shows. They can pay through
+Stripe with a monthly subscription or a season pass, and they control everything from the same phone
+page. The TV app connects out to the server, so no port forwarding is needed at home. See
+[deploy/cloud.md](deploy/cloud.md) for Docker, HTTPS, Stripe, and what to sort out before you charge
+anyone (licensed data, the name).
+
 ## 5. Tuning the weights
 
 Everything lives in `redzone/default_config.yaml`; your changes are saved to `data/config.yaml`
@@ -208,6 +217,7 @@ redzone/
   recorder.py      flight recorder: real feed lag per source
   lab/             backtests, graders, optimizer
   web/             FastAPI server + phone page
+  cloud/           hosted version: accounts, TV linking, WebSocket relay, Stripe, one brain per user
 android/           RedZone Agent: the Fire TV app (Kotlin)
 scripts/           doctor, rz (stick tools), screen_lab, eval, backtest, downloads, service install
 tests/             pytest (scorer, decider, sources, control, app, audio, fantasy)

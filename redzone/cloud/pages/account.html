@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account · RedZone</title><style>
+:root{color-scheme:dark;--bg:#0c0d10;--card:#16181d;--line:#262932;--text:#f2f3f5;--mute:#9aa0ab;--red:#d6202b;--ok:#2fbf71;--warn:#e0a63a}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:32px 16px}
+main{width:100%;max-width:420px}h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}h1 b{color:var(--red)}p.sub{color:var(--mute);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid var(--line);background:#0f1014;color:var(--text);font-size:16px}
+input:focus{outline:2px solid var(--red);border-color:transparent}button,.btn{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:650;font-size:16px;cursor:pointer;text-align:center;text-decoration:none}
+button.ghost,.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}button[disabled]{opacity:.6}
+.msg{min-height:22px;margin-top:12px;font-size:14px}.msg.err{color:#ff8a8a}.msg.ok{color:var(--ok)}
+a{color:var(--text)}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0}.row+.row{border-top:1px solid var(--line)}
+.mute{color:var(--mute);font-size:14px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:8px}.dot.on{background:var(--ok)}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;background:#24262d}.pill.active{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.pill.trial{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+.code{font:700 26px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;text-align:center}
+</style><script>
+async function post(path, body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});let d={};try{d=await r.json()}catch{};if(r.status===401){location.href="/login?next="+encodeURIComponent(location.pathname+location.search);throw new Error("Please sign in")}if(!r.ok||d.ok===false)throw new Error(d.message||d.detail||("Error "+r.status));return d}
+function say(el,t,ok){el.textContent=t;el.className="msg "+(ok?"ok":"err")}
+</script></head><body><main>
+<h1>Account</h1><p class="sub" id="who">…</p>
+<div class="card"><div class="row"><b>Plan</b><span id="plan" class="pill">…</span></div><div class="mute" id="until"></div>
+<button id="sub" hidden>Subscribe</button><button id="manage" class="ghost" hidden>Manage billing</button><div id="bmsg" class="msg" role="status"></div></div>
+<div class="card"><div class="row"><b>TVs</b><a href="/link">Link a TV</a></div><div id="devs" class="mute">…</div></div>
+<a class="btn ghost" href="/">Open RedZone</a><button id="out" class="ghost">Sign out</button>
+</main><script>
+const fmt=t=>new Date(t*1000).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function load(){const r=await fetch("/api/me");if(r.status===401){location.href="/login?next=/account";return}const m=await r.json();
+document.getElementById("who").textContent=m.email;const plan=document.getElementById("plan");
+plan.textContent={active:"Active",trial:"Free trial",inactive:"Not active"}[m.status];plan.className="pill "+m.status;
+const end=Math.max(m.trial_until,m.paid_until);document.getElementById("until").textContent=m.status==="inactive"?"Your TV won't switch channels until you subscribe.":(m.status==="trial"?"Trial ends ":"Paid through ")+fmt(end);
+document.getElementById("sub").hidden=!m.billing||m.status==="active";document.getElementById("manage").hidden=!m.has_billing;
+const d=document.getElementById("devs");d.innerHTML=m.devices.length?m.devices.map(x=>'<div class="row"><span><span class="dot '+(x.online?"on":"")+'"></span>'+esc(x.name)+'</span><button class="ghost" style="width:auto;margin:0;padding:8px 12px" data-rm="'+esc(x.id)+'">Remove</button></div>').join(""):"No TVs linked yet.";
+d.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this TV? It will stop following your games."))return;await fetch("/api/devices/"+b.dataset.rm,{method:"DELETE"});load()})}
+const bmsg=document.getElementById("bmsg");
+document.getElementById("sub").onclick=async()=>{try{location.href=(await post("/api/billing/checkout")).url}catch(e){say(bmsg,e.message)}};
+document.getElementById("manage").onclick=async()=>{try{location.href=(await post("/api/billing/portal")).url}catch(e){say(bmsg,e.message)}};
+document.getElementById("out").onclick=async()=>{await post("/api/auth/logout");location.href="/login"};
+if(new URLSearchParams(location.search).get("paid"))say(bmsg,"Thanks! Your plan updates in a few seconds.",true);
+load();
+</script></body></html>

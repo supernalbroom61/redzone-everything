@@ -119,3 +119,36 @@ class HttpTest {
         assertFalse(t.contains('0') || t.contains('O') || t.contains('1') || t.contains('I'))
     }
 }
+
+class RelayProtocolTest {
+    private val dev = FakeDevice()
+    private val router = Router({ "LOCAL" }, dev)
+
+    @Test fun answersARelayedRequestThroughTheRouter() {
+        val out = RelayProtocol.answer(
+            """{"id":7,"method":"POST","path":"/view","query":{},"body":"{\"url\":\"https://tv.youtube.com/watch/x\",\"package\":\"com.amazon.firetv.youtube.tv\"}"}""",
+            router, "LOCAL")!!
+        val m = JSONObject(out)
+        assertEquals(7, m.getInt("id"))
+        assertEquals(200, m.getInt("status"))
+        assertTrue(JSONObject(m.getString("body")).getBoolean("ok"))
+        assertEquals(1, dev.viewed.size)
+    }
+
+    @Test fun queryAndRefusalsPassThrough() {
+        val pb = JSONObject(RelayProtocol.answer("""{"id":1,"method":"GET","path":"/playback","query":{"package":"p"}}""",
+            router, "LOCAL")!!)
+        assertEquals("p", JSONObject(pb.getString("body")).getString("pkg"))
+        val bad = JSONObject(RelayProtocol.answer("""{"id":2,"method":"POST","path":"/view","body":"{\"url\":\"https://x\",\"package\":\"com.android.settings\"}"}""",
+            router, "LOCAL")!!)
+        assertEquals(403, bad.getInt("status"))
+        assertNull(RelayProtocol.answer("not json", router, "LOCAL"))
+        assertNull(RelayProtocol.answer("""{"type":"ping"}""", router, "LOCAL"))
+    }
+
+    @Test fun helloCarriesDeviceInfo() {
+        val h = JSONObject(RelayProtocol.hello(JSONObject().put("model", "AFTKM")))
+        assertEquals("hello", h.getString("type"))
+        assertEquals("AFTKM", h.getString("model"))
+    }
+}

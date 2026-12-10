@@ -15,6 +15,14 @@ home Wi-Fi, instead of controlling the stick through adb:
 Security: the agent answers only devices on your home network (and Tailscale) that send its pairing token,
 it opens only the streaming apps listed above with `https://` links, and it runs no shell commands.
 
+## Cloud mode
+
+Build with `-PrzCloudUrl=https://your-server` and the app shows **Sign in** with a code to type at
+`https://your-server/link`. After that it keeps a WebSocket open to the RedZone cloud
+(see [../deploy/cloud.md](../deploy/cloud.md)), and the brain there drives the TV the same way the Mac
+does over Wi-Fi. Commands still go through the same allow-list: only the streaming apps, only
+`https://` links, no shell. Without `rzCloudUrl` the app works only on the home network, as below.
+
 ## Install (one time, about 5 minutes)
 
 You need adb once, for the install and to grant the permissions Fire TV has no settings screen for.

@@ -16,6 +16,9 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var checks: TextView
+    private lateinit var cloud: TextView
+    private lateinit var cloudButton: Button
+    @Volatile private var signingIn = false
     private val device by lazy { AndroidDevice(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,7 +29,13 @@ class MainActivity : Activity() {
             setPadding(96, 64, 96, 64)
             setBackgroundColor(0xFF120607.toInt())
         }
-        col.addView(text("RedZone Agent", 44f, 0xFFFFFFFF.toInt()))
+        col.addView(text("RedZone", 44f, 0xFFFFFFFF.toInt()))
+        cloud = text("", 28f, 0xFFFFFFFF.toInt())
+        cloudButton = button("Sign in") { cloudClick() }
+        if (CloudPrefs.enabled(this)) {
+            col.addView(cloud)
+            col.addView(cloudButton)
+        }
         status = text("", 30f, 0xFFFFD54F.toInt())
         col.addView(status)
         checks = text("", 22f, 0xFFE0E0E0.toInt())
@@ -49,7 +58,52 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    private fun cloudClick() {
+        if (CloudPrefs.token(this) != null) {
+            CloudPrefs.clear(this)
+            AgentService.relay?.stop()
+            refresh()
+            return
+        }
+        if (signingIn) return
+        signingIn = true
+        cloud.text = "Getting a code…"
+        val signIn = CloudSignIn(applicationContext)
+        Thread {
+            try {
+                val code = signIn.start(android.os.Build.MODEL ?: "Fire TV")
+                runOnUiThread {
+                    cloud.text = "On your phone, go to\n${code.verifyUrl}\nand enter   ${code.userCode}"
+                }
+                val deadline = System.currentTimeMillis() + 15 * 60_000L
+                while (System.currentTimeMillis() < deadline && !isFinishing) {
+                    Thread.sleep(code.intervalS * 1000L)
+                    if (signIn.poll(code)) {
+                        AgentService.start(applicationContext)   // picks up the token, opens the connection
+                        runOnUiThread { refresh() }
+                        return@Thread
+                    }
+                }
+                runOnUiThread { cloud.text = "That code expired. Press Sign in for a new one." }
+            } catch (e: Exception) {
+                runOnUiThread { cloud.text = "Couldn't reach RedZone: ${e.message}" }
+            } finally {
+                signingIn = false
+            }
+        }.start()
+    }
+
     private fun refresh() {
+        if (CloudPrefs.enabled(this) && !signingIn) {
+            val signedIn = CloudPrefs.token(this) != null
+            val r = AgentService.relay
+            cloud.text = when {
+                !signedIn -> "Sign in to your RedZone account to start."
+                r?.connected == true -> "✅ Connected to your RedZone account. Open the RedZone page on your phone."
+                else -> "Connecting to RedZone…" + (r?.lastError?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "")
+            }
+            cloudButton.text = if (signedIn) "Sign out" else "Sign in"
+        }
         val ip = Pairing.localIp() ?: "(not on Wi-Fi?)"
         status.text = "On your Mac:  scripts/doctor.py --agent $ip ${Pairing.token(this)}\n" +
             (if (AgentService.lastError.isNotEmpty()) "⚠ ${AgentService.lastError}\n" else "")

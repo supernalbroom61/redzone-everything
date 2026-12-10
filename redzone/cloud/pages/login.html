@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · RedZone</title><style>
+:root{color-scheme:dark;--bg:#0c0d10;--card:#16181d;--line:#262932;--text:#f2f3f5;--mute:#9aa0ab;--red:#d6202b;--ok:#2fbf71;--warn:#e0a63a}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:32px 16px}
+main{width:100%;max-width:420px}h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}h1 b{color:var(--red)}p.sub{color:var(--mute);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid var(--line);background:#0f1014;color:var(--text);font-size:16px}
+input:focus{outline:2px solid var(--red);border-color:transparent}button,.btn{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:650;font-size:16px;cursor:pointer;text-align:center;text-decoration:none}
+button.ghost,.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}button[disabled]{opacity:.6}
+.msg{min-height:22px;margin-top:12px;font-size:14px}.msg.err{color:#ff8a8a}.msg.ok{color:var(--ok)}
+a{color:var(--text)}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0}.row+.row{border-top:1px solid var(--line)}
+.mute{color:var(--mute);font-size:14px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:8px}.dot.on{background:var(--ok)}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;background:#24262d}.pill.active{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.pill.trial{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+.code{font:700 26px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;text-align:center}
+</style><script>
+async function post(path, body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});let d={};try{d=await r.json()}catch{};if(r.status===401){location.href="/login?next="+encodeURIComponent(location.pathname+location.search);throw new Error("Please sign in")}if(!r.ok||d.ok===false)throw new Error(d.message||d.detail||("Error "+r.status));return d}
+function say(el,t,ok){el.textContent=t;el.className="msg "+(ok?"ok":"err")}
+</script></head><body><main>
+<h1>Red<b>Zone</b></h1><p class="sub">Every big moment, your players, on your TV.</p>
+<div class="card"><form id="f">
+<label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
+<button id="go" type="submit">Sign in</button>
+<button id="switch" type="button" class="ghost">New here? Create an account</button>
+<div id="msg" class="msg" role="status"></div></form></div>
+<p class="mute" id="fine">New accounts start with a free trial. No card needed to try it.</p>
+</main><script>
+let mode="login";const go=document.getElementById("go"),sw=document.getElementById("switch"),msg=document.getElementById("msg"),pw=document.getElementById("pw");
+sw.onclick=()=>{mode=mode==="login"?"signup":"login";go.textContent=mode==="login"?"Sign in":"Create account";sw.textContent=mode==="login"?"New here? Create an account":"Have an account? Sign in";pw.autocomplete=mode==="login"?"current-password":"new-password";msg.textContent=""};
+if(location.hash==="#signup")sw.onclick();
+document.getElementById("f").onsubmit=async(e)=>{e.preventDefault();go.disabled=true;
+try{await post("/api/auth/"+mode,{email:document.getElementById("email").value,password:pw.value});
+const next=new URLSearchParams(location.search).get("next");location.href=next&&next.startsWith("/")&&!next.startsWith("//")?next:(mode==="signup"?"/link":"/")}
+catch(err){say(msg,err.message)}finally{go.disabled=false}};
+</script></body></html>

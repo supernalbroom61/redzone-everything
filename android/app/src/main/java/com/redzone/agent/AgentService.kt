@@ -17,6 +17,8 @@ class AgentService : Service() {
     companion object {
         @Volatile var running = false
             private set
+        @Volatile var relay: RelayClient? = null
+            private set
         @Volatile var lastError = ""
             private set
 
@@ -32,7 +34,9 @@ class AgentService : Service() {
         startForeground(1, notification())
         if (server?.running != true) {
             val device = AndroidDevice(applicationContext)
-            val s = HttpServer(Pairing.PORT, Router({ Pairing.token(applicationContext) }, device)::handle)
+            val router = Router({ Pairing.token(applicationContext) }, device)
+            val s = HttpServer(Pairing.PORT, router::handle)
+            if (relay == null) relay = RelayClient(applicationContext, router, device::info)
             try {
                 s.start()
                 server = s
@@ -43,11 +47,14 @@ class AgentService : Service() {
                 Log.e("RedZone", lastError)
             }
         }
+        // Signed in to a RedZone cloud account: keep the connection to it open.
+        if (CloudPrefs.enabled(this) && CloudPrefs.token(this) != null) relay?.start()
         return START_STICKY
     }
 
     override fun onDestroy() {
         server?.stop()
+        relay?.stop()
         running = false
         super.onDestroy()
     }

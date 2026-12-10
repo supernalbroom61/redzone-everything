@@ -180,30 +180,45 @@ def notable(p: Play, st: Starter, min_yards: int, opponent_mode: str) -> bool:
     return p.yards is not None and p.yards >= min_yards
 
 
-def tag_plays(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mode: str = "td_only") -> list[str]:
-    """Tag every recent play a followed player made (sets Play.follow). Returns the new labels."""
+def follow_labels(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mode: str = "td_only",
+                  ) -> dict[str, str]:
+    """play id -> label ("your WR Chase: 34-yd catch") for recent plays a followed player made.
+    Pure: never touches the Play objects, which the cloud shares between subscribers."""
     if m is None or not m.starters or g.league != League.NFL:
-        return []
+        return {}
     teams = {g.home.abbr, g.away.abbr}
     here = [s for s in m.starters if s.team in teams and s.pos != "D/ST"]
     if not here:
-        return []
-    out = []
+        return {}
+    out: dict[str, str] = {}
     plays = list(g.recent_plays)
     if g.last_play and all(p.id != g.last_play.id for p in plays):
         plays.append(g.last_play)
     for p in plays:
-        if p.follow:
+        if not p.id or p.id in out:
             continue
         hits = [s for s in here if _named(s, p) and notable(p, s, min_yards, opponent_mode)]
         if not hits:
             continue
         hits.sort(key=lambda s: not s.mine)   # your guy first
         s = hits[0]
-        p.follow = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}: {_what(p, s)}"
-        out.append(p.follow)
-    if g.last_play and not g.last_play.follow:
-        g.last_play.follow = next((p.follow for p in plays if p.id == g.last_play.id), "")
+        out[p.id] = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}: {_what(p, s)}"
+    return out
+
+
+def tag_plays(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mode: str = "td_only") -> list[str]:
+    """Single-user convenience: set Play.follow on new tagged plays and return their labels."""
+    labels = follow_labels(m, g, min_yards, opponent_mode)
+    out = []
+    plays = list(g.recent_plays) + ([g.last_play] if g.last_play else [])
+    done = set()
+    for p in plays:
+        lab = labels.get(p.id)
+        if lab and not p.follow:
+            p.follow = lab
+            if p.id not in done:
+                out.append(lab)
+        done.add(p.id)
     return out
 
 

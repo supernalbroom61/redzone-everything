@@ -11,6 +11,7 @@ import logging
 import subprocess
 import time
 from collections import deque
+from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -34,29 +35,42 @@ ET = ZoneInfo("America/New_York")
 
 
 class Engine:
-    def __init__(self, cfg: Config | None = None, store: Store | None = None):
+    """One viewer's RedZone.
+
+    At home there's one Engine and it polls the feeds itself. In the cloud (redzone/cloud) one "feed" Engine
+    polls every game once, and each subscriber's Engine borrows its games (feed=...) and only scores,
+    decides and drives that subscriber's TV. Per-viewer files live under home/ when given."""
+
+    def __init__(self, cfg: Config | None = None, store: Store | None = None, feed: "Engine | None" = None,
+                 home: Path | None = None, mac: bool = True):
         self.cfg = cfg or Config()
         self.store = store or Store()
-        self.channels = ChannelMap()
-        self.fetcher = Fetcher()
-        self.merger = Merger()
+        self.feed = feed
+        self.home = home
+        self.mac = mac and feed is None          # caffeinate etc. only for the app on your Mac
+        self.channels = ChannelMap(home / "channels.json") if home else ChannelMap()
+        self.fetcher = feed.fetcher if feed else Fetcher()
+        self.merger = feed.merger if feed else Merger()
         self.scorer = Scorer(self.cfg)
         self.delays = DelayBook(self.cfg.get("delay.default"), self.cfg.get("delay.sigma_default"))
         self.decider = Decider(self.cfg, self.delays)
-        self.control = Controller(self.cfg, self.channels)
+        self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
+        self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
+        self._follow_seen: deque = deque(maxlen=600)   # (game, play) already announced
+        self._follow_memo: dict[str, str] = {}         # play id -> label, kept so a play stays tagged
         self.boosted: set[str] = set()
         self.skipped: dict[str, float] = {}   # game -> skip expires at
         self.scored: dict[str, Scored] = {}
         self.where: dict[str, object] = {}
         self.last_decision = None
         self.subscribers: set[asyncio.Queue] = set()
-        self.source_status: dict[str, dict] = {}
+        self.source_status: dict[str, dict] = feed.source_status if feed else {}
         self._caffeinate: subprocess.Popen | None = None
         self._last_logged_reason = ""
         self._tick = 0
         self.started = time.time()
-        self.summaries: dict[str, dict] = {}  # latest raw summary per live game (for the detail sheet)
-        self.recorder = Recorder()
+        self.summaries: dict[str, dict] = feed.summaries if feed else {}  # latest raw summary per live game
+        self.recorder = feed.recorder if feed else Recorder()
         self._last_snapshot = 0.0
         self.mic = None
         self.player_dir: dict | None = None   # Sleeper's NFL player list (search + your picked players)
@@ -74,8 +88,10 @@ class Engine:
         await self.control.start()
         if self.cfg.get("screen.mic_calibration", False):
             self.set_mic(True)
-        await asyncio.gather(self._poll_loop(), self._decide_loop(), self._house_loop(), self._links_loop(),
-                             self._fantasy_loop())
+        loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop()]
+        if self.feed is None:
+            loops.append(self._poll_loop())
+        await asyncio.gather(*loops)
 
     async def _poll_loop(self) -> None:
         while True:
@@ -203,22 +219,42 @@ class Engine:
                                 "on": not only or st.key in only})
         return out
 
-    def _follow_players(self, g) -> None:
-        """Tag plays made by players you follow, before the timeline sees them (they become chase/replay events)."""
+    def _follow_labels(self, g) -> dict[str, str]:
+        """Plays made by players you follow -> labels, for the timeline (they become chase/replay events).
+        Computed per viewer; the shared Play objects are never changed."""
         if self.fantasy is None or not self.cfg.get("fantasy.follow.enabled", True):
-            return
+            return {}
         from redzone import fantasy
-        for label in fantasy.tag_plays(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
-                                       str(self.cfg.get("fantasy.follow.opponent", "td_only"))):
+        labels = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
+                                       str(self.cfg.get("fantasy.follow.opponent", "td_only")))
+        for pid, label in labels.items():
+            if (g.game_id, pid) in self._follow_seen:
+                continue
+            self._follow_seen.append((g.game_id, pid))
+            self._follow_memo[pid] = label
             self.fantasy_feed.append((time.time(), g.game_id, label))
             log.info("fantasy: %s (%s)", label, g.matchup)
             # The feed is ~30 s ahead of your stream: hold the banner until the play has aired, no spoilers.
             w = self.where.get(g.game_id)
             wait = self.delays.get(getattr(w, "target", None) or "unknown").mu + 8.0
-            asyncio.get_running_loop().call_later(
-                max(0.0, wait - (time.time() - (g.last_play.wallclock if g.last_play and g.last_play.wallclock
-                                                 else time.time()))),
-                self.control.announce, f"🏈 {label} · {g.matchup}")
+            try:
+                asyncio.get_running_loop().call_later(
+                    max(0.0, wait - (time.time() - (g.last_play.wallclock if g.last_play and g.last_play.wallclock
+                                                     else time.time()))),
+                    self.control.announce, f"🏈 {label} · {g.matchup}")
+            except RuntimeError:
+                pass   # no event loop (tests, one-shot tools)
+        if len(self._follow_memo) > 2000:
+            self._follow_memo = dict(list(self._follow_memo.items())[-1000:])
+        return {**{p.id: self._follow_memo[p.id] for p in g.recent_plays if p.id in self._follow_memo}, **labels}
+
+    def observe(self) -> None:
+        """Feed the latest games to this viewer's timelines (after every poll)."""
+        for g in self.merger.games.values():
+            # [mid-play guard] Also the polls after a game we were following goes Final, so the decider
+            # knows it ENDED (and stays for the last play to air) instead of seeing it vanish.
+            if g.phase == Phase.LIVE or (g.phase == Phase.POST and g.game_id in self.decider.timelines):
+                self.decider.timeline(g.game_id, g.league).observe(g, self._follow_labels(g))
 
     async def _house_loop(self) -> None:
         while True:
@@ -234,7 +270,10 @@ class Engine:
     async def tick(self) -> None:
         """One full cycle (used by tests and one-shot tools)."""
         self._tick += 1
-        await self.poll()
+        if self.feed is None:
+            await self.poll()
+        else:
+            self.observe()
         await self.control.keepalive()
         self.decide()
         self.broadcast()
@@ -282,12 +321,7 @@ class Engine:
         self._source_health()
         self.recorder.race(self.merger)
         await self._archive_finished()
-        for g in self.merger.games.values():
-            # [mid-play guard] Also the polls after a game we were following goes Final, so the decider
-            # knows it ENDED (and stays for the last play to air) instead of seeing it vanish.
-            if g.phase == Phase.LIVE or (g.phase == Phase.POST and g.game_id in self.decider.timelines):
-                self._follow_players(g)
-                self.decider.timeline(g.game_id, g.league).observe(g)
+        self.observe()
 
     async def _archive_finished(self) -> None:
         """A game we watched just ended: save its final play-by-play for future backtests."""
@@ -334,6 +368,10 @@ class Engine:
                         key=lambda s: -s.score)
         hot |= {s.game_id for s in ranked[:4]}
         hot |= {s.game_id for s in ranked if s.lock or s.pre_moment or s.personal > 0}
+        try:
+            hot |= set(self.extra_hot())
+        except Exception:
+            log.exception("extra_hot failed")
         return hot
 
     async def _scoreboard(self, lg: League) -> list[GameState] | None:
@@ -864,6 +902,8 @@ class Engine:
 
     def _keep_awake(self, live: bool) -> None:
         """caffeinate only while games are live, so the Mac sleeps normally otherwise."""
+        if not self.mac:
+            return
         running = self._caffeinate is not None and self._caffeinate.poll() is None
         if live and not running:
             try:
@@ -876,7 +916,8 @@ class Engine:
 
     async def close(self) -> None:
         self._keep_awake(False)
-        await self.fetcher.close()
+        if self.feed is None:
+            await self.fetcher.close()
 
 
 def _team(t) -> dict:

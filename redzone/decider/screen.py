@@ -189,7 +189,8 @@ class Timeline:
         """How far behind real life this game's feed runs (recent worst case)."""
         return max(self._lags) if self._lags else LAG_EST_DEFAULT_S
 
-    def observe(self, g: GameState) -> None:
+    def observe(self, g: GameState, follow: dict[str, str] | None = None) -> None:
+        """follow: play id -> label for plays made by players this viewer follows (see fantasy.follow_labels)."""
         now = self._clock()
         prev_fresh = self.fresh_at
         self.fresh_at = g.updated_at or now
@@ -209,8 +210,9 @@ class Timeline:
             # In basketball every basket "scores"; only flag true highlights there.
             big = p.kind in ("td", "turnover", "goal", "hr") or (p.scoring and self.league != League.NBA)
             lo, hi = _bounds(p, now, prev_fresh)
-            label = f"{p.follow} — {p.text}" if p.follow else (p.text or p.kind)
-            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, p.follow))
+            fl = (follow or {}).get(p.id) or p.follow
+            label = f"{fl} — {p.text}" if fl else (p.text or p.kind)
+            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, fl))
             if p.wallclock and prev_fresh is not None and not first_poll:
                 # It wasn't in the data at the last fresh poll, so the feed ran at least this far behind.
                 self._lags.append(min(45.0, max(0.0, prev_fresh - p.wallclock)))

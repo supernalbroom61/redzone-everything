@@ -45,9 +45,12 @@ class Outcome:
 
 
 class Controller:
-    def __init__(self, cfg, channels: ChannelMap):
+    def __init__(self, cfg, channels: ChannelMap, devices_path: Path | None = None):
         self.cfg = cfg
         self.channels = channels
+        self.devices_path = devices_path or DEVICES
+        self.allowed: Callable[[], bool] = lambda: True   # cloud: is this subscriber's plan active?
+        self.blocked_note = "Your RedZone subscription isn't active"
         self.sticks: list[Stick | AgentStick] = []
         self.hdmi: dict[str, str] = {}          # stick host -> "HDMI1"
         self.tv = SamsungTV()
@@ -67,11 +70,12 @@ class Controller:
     # --- devices -----------------------------------------------------------------
 
     def load_devices(self) -> None:
-        self.sticks, self.hdmi = [], {}
+        # TVs connected to the cloud relay aren't in devices.json: keep them.
+        self.sticks, self.hdmi = [s for s in self.sticks if s.kind == "relay"], {}
         d = {}
-        if DEVICES.exists():
+        if self.devices_path.exists():
             try:
-                d = json.loads(DEVICES.read_text())
+                d = json.loads(self.devices_path.read_text())
             except ValueError:
                 d = {}
         for s in d.get("sticks", []):
@@ -126,7 +130,15 @@ class Controller:
 
     @property
     def live_control(self) -> bool:
-        return not self.cfg.get("mode.dry_run", True) and self.main is not None
+        return not self.cfg.get("mode.dry_run", True) and self.main is not None and self.allowed()
+
+    def attach(self, stick) -> None:
+        """A stick that connected to us (cloud relay). Replaces an older connection from the same device."""
+        self.sticks = [s for s in self.sticks if s.host != stick.host] + [stick]
+
+    def detach(self, host: str) -> None:
+        self.sticks = [s for s in self.sticks if s.host != host]
+        self.active = min(self.active, max(0, len(self.sticks) - 1))
 
     # --- actions -----------------------------------------------------------------
 
@@ -176,7 +188,8 @@ class Controller:
         if not target:
             return Outcome(False, None, 0.0, "no channel for this game", True)
         if not self.live_control:
-            why = "dry run" if self.cfg.get("mode.dry_run", True) else "no stick connected"
+            why = ("dry run" if self.cfg.get("mode.dry_run", True) else
+                   self.blocked_note if not self.allowed() else "no stick connected")
             self.on_target = target
             return Outcome(True, target, 0.0, why, True, time.time())
         if self.two_stick:
@@ -235,7 +248,7 @@ class Controller:
     def announce(self, text: str, seconds: float = 8.0) -> None:
         """A banner over the video (agent sticks only; dry run too, it doesn't change the channel)."""
         st = self.main
-        if st is None or not self.cfg.get("agent.overlay", True) or st.kind != "agent":
+        if st is None or not self.cfg.get("agent.overlay", True) or st.kind not in ("agent", "relay"):
             return
         asyncio.get_running_loop().create_task(st.overlay(text, seconds))
 

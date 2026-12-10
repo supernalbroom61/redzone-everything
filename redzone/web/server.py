@@ -11,11 +11,12 @@ import ipaddress
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import re
+from typing import Awaitable, Callable
 
 from redzone.channels import parse_yttv_link
 from redzone.config import LIMITS, ConfigError
@@ -51,30 +52,43 @@ def _target_from_link(link: str) -> str | None:
     return f"prime:{m.group(1)}" if m else None
 
 
-def build_app(engine: Engine) -> FastAPI:
-    app = FastAPI(title="RedZone Everything", docs_url=None, redoc_url=None)
+def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitable[Engine]] | None = None,
+              app: FastAPI | None = None) -> FastAPI:
+    """The phone page + API.
 
-    @app.middleware("http")
-    async def lan_only(request: Request, call_next):
-        if not _private(request.client.host if request.client else None):
-            return JSONResponse({"ok": False, "message": "home network only"}, status_code=403)
-        resp = await call_next(request)
-        if request.url.path.startswith("/api"):
-            resp.headers["Cache-Control"] = "no-store"
-        return resp
+    At home: build_app(engine): one engine, and only your home network may connect.
+    In the cloud (redzone/cloud/server.py): build_app(resolve=..., app=...): `resolve` finds the signed-in
+    subscriber's engine for each request (or refuses it), and the cloud app does its own auth."""
+    lan = app is None
+    app = app or FastAPI(title="RedZone Everything", docs_url=None, redoc_url=None)
 
-    @app.get("/")
-    async def index():
-        return FileResponse(STATIC / "index.html")
+    async def current(request: Request) -> Engine:
+        if resolve is not None:
+            return await resolve(request)
+        return engine
+
+    if lan:
+        @app.middleware("http")
+        async def lan_only(request: Request, call_next):
+            if not _private(request.client.host if request.client else None):
+                return JSONResponse({"ok": False, "message": "home network only"}, status_code=403)
+            resp = await call_next(request)
+            if request.url.path.startswith("/api"):
+                resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+        @app.get("/")
+        async def index():
+            return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/api/state")
-    async def state():
+    async def state(engine: Engine = Depends(current)):
         return JSONResponse(json.loads(json.dumps(engine.snapshot(), default=str)))
 
     @app.get("/api/stream")
-    async def stream(request: Request):
+    async def stream(request: Request, engine: Engine = Depends(current)):
         q: asyncio.Queue = asyncio.Queue()
         engine.subscribers.add(q)
         q.put_nowait(("state", json.dumps(engine.snapshot(), default=str)))
@@ -95,7 +109,7 @@ def build_app(engine: Engine) -> FastAPI:
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.post("/api/action")
-    async def action(body: dict):
+    async def action(body: dict, engine: Engine = Depends(current)):
         try:
             ok, msg = engine.action(str(body.get("action", "")), body.get("game_id"), body.get("value"))
         except Exception as e:  # a bad tap never crashes the server
@@ -105,11 +119,11 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": ok, "message": msg}
 
     @app.get("/api/settings")
-    async def get_settings():
+    async def get_settings(engine: Engine = Depends(current)):
         return {"config": engine.cfg.data, "limits": {k: list(v) for k, v in LIMITS.items()}}
 
     @app.post("/api/settings")
-    async def set_settings(body: dict):
+    async def set_settings(body: dict, engine: Engine = Depends(current)):
         try:
             engine.cfg.update(body.get("changes") or {})
         except ConfigError as e:
@@ -118,12 +132,12 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "message": "Saved"}
 
     @app.post("/api/settings/rollback")
-    async def rollback():
+    async def rollback(engine: Engine = Depends(current)):
         ok = engine.cfg.rollback()
         return {"ok": ok, "message": "Undid the last change" if ok else "Nothing to undo"}
 
     @app.get("/api/fantasy/players")
-    async def fantasy_players(q: str = ""):
+    async def fantasy_players(q: str = "", engine: Engine = Depends(current)):
         """Search every NFL player (Sleeper's list) to follow, fantasy team or not."""
         from redzone.fantasy import sleeper
         pd = engine.player_dir or await engine.load_player_dir()
@@ -132,11 +146,11 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "players": sleeper.search(pd, q)}
 
     @app.get("/api/channels")
-    async def channels():
+    async def channels(engine: Engine = Depends(current)):
         return engine.channels_view()
 
     @app.post("/api/channels")
-    async def set_channel(body: dict):
+    async def set_channel(body: dict, engine: Engine = Depends(current)):
         try:
             code = engine.channels.set_code_from_link(str(body.get("channel")), str(body.get("link", "")))
         except ValueError as e:
@@ -144,7 +158,7 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "message": f"Saved ({code})"}
 
     @app.post("/api/channels/sunday-ticket")
-    async def set_st(body: dict):
+    async def set_st(body: dict, engine: Engine = Depends(current)):
         try:
             codes = engine.channels.set_st_codes(str(body.get("links", "")))
         except ValueError as e:
@@ -152,7 +166,7 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "message": f"Saved {len(codes)} Sunday Ticket channels"}
 
     @app.post("/api/override")
-    async def override(body: dict):
+    async def override(body: dict, engine: Engine = Depends(current)):
         target = body.get("target")
         if isinstance(target, str) and ("://" in target or "gti=" in target):
             target = _target_from_link(target)
@@ -164,11 +178,11 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "message": "Saved — I'll remember this"}
 
     @app.get("/api/bets")
-    async def bets():
+    async def bets(engine: Engine = Depends(current)):
         return engine.bets_view()
 
     @app.post("/api/bets")
-    async def add_bet(body: dict):
+    async def add_bet(body: dict, engine: Engine = Depends(current)):
         if not body.get("game_id") or body.get("kind") not in ("spread", "moneyline", "total", "prop"):
             return {"ok": False, "message": "Pick a game and a bet type"}
         line = body.get("line")
@@ -185,13 +199,13 @@ def build_app(engine: Engine) -> FastAPI:
         return {"ok": True, "message": "Bet added — I'll prioritize the sweat"}
 
     @app.delete("/api/bets/{bet_id}")
-    async def del_bet(bet_id: int):
+    async def del_bet(bet_id: int, engine: Engine = Depends(current)):
         engine.store.remove_bet(bet_id)
         engine.broadcast()
         return {"ok": True, "message": "Removed"}
 
     @app.get("/api/lab")
-    async def lab():
+    async def lab(engine: Engine = Depends(current)):
         out = {"backtests": [], "optimize": None, "feedback": engine.store.feedback_counts()}
         lab_dir = ROOT / "data" / "lab"
         for p in sorted(lab_dir.glob("backtest_*.json")) if lab_dir.exists() else []:
@@ -209,24 +223,24 @@ def build_app(engine: Engine) -> FastAPI:
         return out
 
     @app.get("/api/game/{game_id}")
-    async def game(game_id: str):
+    async def game(game_id: str, engine: Engine = Depends(current)):
         d = await engine.game_detail(game_id)
         if d is None:
             return JSONResponse({"ok": False, "message": "game not found"}, status_code=404)
         return JSONResponse(json.loads(json.dumps(d, default=str)))
 
     @app.get("/api/teams")
-    async def teams():
+    async def teams(engine: Engine = Depends(current)):
         return await engine.teams()
 
     @app.get("/api/teams/{league}/{team_id}")
-    async def team(league: str, team_id: str):
+    async def team(league: str, team_id: str, engine: Engine = Depends(current)):
         if league not in ("nfl", "nba", "nhl", "mlb") or not team_id.isdigit():
             return JSONResponse({"ok": False, "message": "unknown team"}, status_code=404)
         return JSONResponse(json.loads(json.dumps(await engine.team_detail(league, team_id), default=str)))
 
     @app.get("/img/combiner/i")
-    async def img_resized(img: str, w: int = 0, h: int = 0):
+    async def img_resized(img: str, w: int = 0, h: int = 0, engine: Engine = Depends(current)):
         """ESPN's own resizer (e.g. 96px headshots instead of 200KB originals), cached like /img."""
         img = img.lstrip("/")
         if not IMG_PATH.fullmatch(img) or ".." in img or not (0 <= w <= 2000 and 0 <= h <= 2000):
@@ -247,7 +261,7 @@ def build_app(engine: Engine) -> FastAPI:
                             headers={"Cache-Control": "public, max-age=604800, immutable"})
 
     @app.get("/img/{path:path}")
-    async def img(path: str):
+    async def img(path: str, engine: Engine = Depends(current)):
         """Logos, headshots and stadium photos from ESPN's CDN, cached on disk.
         Only a.espncdn.com, only image-looking paths: this can't be used to fetch anything else."""
         if not IMG_PATH.fullmatch(path) or ".." in path:
@@ -267,7 +281,7 @@ def build_app(engine: Engine) -> FastAPI:
                             headers={"Cache-Control": "public, max-age=604800, immutable"})
 
     @app.get("/api/health")
-    async def health():
+    async def health(engine: Engine = Depends(current)):
         return engine.snapshot()["health"]
 
     return app

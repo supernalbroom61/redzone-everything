@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link your TV · RedZone</title><style>
+:root{color-scheme:dark;--bg:#0c0d10;--card:#16181d;--line:#262932;--text:#f2f3f5;--mute:#9aa0ab;--red:#d6202b;--ok:#2fbf71;--warn:#e0a63a}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:32px 16px}
+main{width:100%;max-width:420px}h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}h1 b{color:var(--red)}p.sub{color:var(--mute);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}input{width:100%;padding:13px 14px;border-radius:10px;border:1px solid var(--line);background:#0f1014;color:var(--text);font-size:16px}
+input:focus{outline:2px solid var(--red);border-color:transparent}button,.btn{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:650;font-size:16px;cursor:pointer;text-align:center;text-decoration:none}
+button.ghost,.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}button[disabled]{opacity:.6}
+.msg{min-height:22px;margin-top:12px;font-size:14px}.msg.err{color:#ff8a8a}.msg.ok{color:var(--ok)}
+a{color:var(--text)}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0}.row+.row{border-top:1px solid var(--line)}
+.mute{color:var(--mute);font-size:14px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:8px}.dot.on{background:var(--ok)}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;background:#24262d}.pill.active{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.pill.trial{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+.code{font:700 26px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;text-align:center}
+</style><script>
+async function post(path, body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});let d={};try{d=await r.json()}catch{};if(r.status===401){location.href="/login?next="+encodeURIComponent(location.pathname+location.search);throw new Error("Please sign in")}if(!r.ok||d.ok===false)throw new Error(d.message||d.detail||("Error "+r.status));return d}
+function say(el,t,ok){el.textContent=t;el.className="msg "+(ok?"ok":"err")}
+</script></head><body><main>
+<h1>Link your TV</h1><p class="sub">Open the <b>RedZone</b> app on your Fire TV and choose <b>Sign in</b>. Type the code it shows.</p>
+<div class="card"><form id="f"><label for="code">Code on your TV</label>
+<input id="code" class="code" maxlength="9" placeholder="BCDF-GHJK" autocomplete="off" autocapitalize="characters" required>
+<button id="go" type="submit">Link TV</button><div id="msg" class="msg" role="status"></div></form></div>
+<a class="btn ghost" href="/">Open RedZone</a><a class="btn ghost" href="/account">Account</a>
+</main><script>
+const code=document.getElementById("code"),msg=document.getElementById("msg"),go=document.getElementById("go");
+const q=new URLSearchParams(location.search).get("code");if(q)code.value=q;
+fetch("/api/me").then(r=>{if(r.status===401)location.href="/login?next="+encodeURIComponent(location.pathname+location.search)});
+code.oninput=()=>{let v=code.value.toUpperCase().replace(/[^A-Z]/g,"").slice(0,8);code.value=v.length>4?v.slice(0,4)+"-"+v.slice(4):v};
+document.getElementById("f").onsubmit=async(e)=>{e.preventDefault();go.disabled=true;
+try{const d=await post("/api/devices/link",{code:code.value});say(msg,d.message,true);code.value=""}catch(err){say(msg,err.message)}finally{go.disabled=false}};
+</script></body></html>

@@ -14,6 +14,7 @@ export async function api(path, { method, body } = {}) {
   const init = { method: method || (body !== undefined ? "POST" : "GET"), headers: {} };
   if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
   const r = await fetch(path, init);
+  if (r.status === 401 && location.pathname === "/") { location.href = "/login"; throw new Error("Please sign in"); }
   let data = null;
   try { data = await r.json(); } catch { data = null; }
   if (!r.ok) {
