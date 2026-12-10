@@ -91,6 +91,14 @@ nothing is live it lets the Mac sleep normally.
 
 - **Now** (home) — top to bottom:
   - the game on your TV, and why, with Go back · Skip · Pause and More (Lock, Mute, Boost, 👍/👎, "I just saw it");
+  - **What Auto switches between**: tap the groups Auto may use (your fantasy players, your teams and
+    players, your bets, NFL, NCAA Football, NBA, NHL, March Madness, Golf, Soccer, MLB). Nothing picked
+    means every game. Groups are saved (`autopilot.groups`), so your last pick stays next time. Under
+    "Single games and channels" you can add games one by one and limit Auto to channels
+    (`autopilot.channels`). Clear all goes back to every game. You can still pick any game yourself;
+    this only limits where Auto goes on its own;
+  - the fantasy scoreboard: with more than one fantasy team, one row each (points, lead, players playing)
+    with a switch to follow it; Fantasy Premier League shows while its gameweek is on;
   - your fantasy points, live;
   - **Your sports**: Fantasy Football, NFL, NCAA Football, NBA, NHL, March Madness and Golf (then Soccer and
     MLB). Tap one to open it. Fantasy: switch which of your fantasy teams, and which starters, the TV follows,

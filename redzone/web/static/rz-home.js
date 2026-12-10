@@ -149,6 +149,164 @@ export function homeSports(S) {
   return `${sec("Your sports", { key: "hs-sec" })}<div class="card hs-list" data-key="hs-list">${blocks}</div>${betsBlock(S)}`;
 }
 
+/* ---------- what Auto switches between: games and channels ---------- */
+const PRETTY_CH = { espn: "ESPN", espn2: "ESPN2", abc: "ABC", cbs: "CBS", fox: "FOX", nbc: "NBC", tnt: "TNT", tbs: "TBS", trutv: "truTV",
+  nflnetwork: "NFL Network", redzone: "NFL RedZone", sundayticket: "Sunday Ticket", leaguepass: "NBA League Pass", monumental: "Monumental",
+  prime: "Prime Video", peacock: "Peacock", paramount: "Paramount+", appletv: "Apple TV", golf: "Golf Channel", nbcsn: "NBC Sports" };
+export function chKey(t) {
+  if (!t) return "";
+  const [app, ...r] = String(t).split(":"); const rest = r.join(":");
+  if (app === "youtubetv") return rest.startsWith("st") ? "sundayticket" : rest.startsWith("ev:") || !rest ? "youtubetv" : rest;
+  if (app === "prime") return rest || "prime";
+  return app;
+}
+const chOf = (g) => g.channel || chKey(get(g, "where.target"));
+const chLabel = (k) => PRETTY_CH[k] || String(k).toUpperCase();
+function autoInfo(S) {
+  const A = S.autopilot || {};
+  const list = games().filter((g) => phase(g) !== "post");
+  const m = {};   // the brain's list, plus any channel carrying a game on this list
+  for (const c of arr(A.channels_today)) m[c.key] = { ...c };
+  for (const g of list) {
+    const k = chOf(g);
+    if (k && !m[k]) m[k] = { key: k, label: chLabel(k), games: 0, live: 0, mine: true };
+    if (k && m[k].mine) { m[k].games++; m[k].live += phase(g) === "live"; }
+  }
+  const chans = Object.values(m).sort((a, b) => b.live - a.live || b.games - a.games || a.label.localeCompare(b.label));
+  const only = new Set(arr(A.only).length ? A.only : list.filter((g) => g.in_auto).map((g) => g.id));
+  return { list, chans, only, allowed: arr(A.channels) };
+}
+const GROUPS = [
+  ["fantasy", "Your fantasy players", "🏆"], ["myteams", "Your teams & players", "⭐"], ["bets", "Your bets", "🎟️"],
+  ["nfl", "NFL", "🏈"], ["ncaaf", "NCAA Football", "🏈"], ["nba", "NBA", "🏀"], ["nhl", "NHL", "🏒"],
+  ["ncaa", "March Madness", "🏀"], ["golf", "Golf", "⛳"], ["soccer", "Soccer", "⚽"], ["mlb", "MLB", "⚾"]];
+const groupName = (k) => (GROUPS.find((x) => x[0] === k) || [k, k])[1];
+function autoSummary(S) {
+  const { only, allowed } = autoInfo(S);
+  const groups = arr(get(S, "autopilot.groups"));
+  const parts = [];
+  if (groups.length) parts.push(groups.length <= 2 ? groups.map(groupName).join(" + ") : plural(groups.length, "group"));
+  if (only.size) parts.push(plural(only.size, "game") + " you picked");
+  const c = allowed.length ? (allowed.length <= 2 ? allowed.map(chLabel).join(", ") : plural(allowed.length, "channel")) : "any channel";
+  return `${parts.length ? parts.join(" + ") : "Every game"} · ${c}`;
+}
+function groupChips(S) {
+  const groups = arr(get(S, "autopilot.groups")), live = get(S, "autopilot.group_live") || {};
+  const on = ON_LEAGUES(S);
+  const shown = GROUPS.filter(([k]) => groups.includes(k) || ["fantasy", "myteams", "bets", "ncaa", "golf"].includes(k) || on[k] !== false);
+  return `<div class="au-chips au-groups" role="group" aria-label="Groups Auto switches between">${shown.map(([k, label, emo]) => {
+    const sel = groups.includes(k), n = live[k] || 0;
+    return `<button class="fchip au-grp" data-act="auto-group" data-k="${attr(k)}" aria-pressed="${sel}"><span aria-hidden="true">${sel ? icon("check") : emo}</span><span>${esc(label)}</span>${n ? `<span class="n">${n} live</span>` : ""}</button>`;
+  }).join("")}</div>`;
+}
+function autoBody(S) {
+  const { list, chans, only, allowed } = autoInfo(S);
+  const groups = arr(get(S, "autopilot.groups"));
+  const sorted = [...list].sort((a, b) => (phase(a) !== "live") - (phase(b) !== "live") || (b.score || 0) - (a.score || 0));
+  const allG = ui.autoAllGames, shownG = allG ? sorted : sorted.slice(0, 6);
+  const gamesList = `<div class="fl-list">${shownG.map((g) => {
+      const on = only.has(g.id), live = phase(g) === "live", k = chOf(g);
+      const name = g.league === "golf" ? (g.event || g.matchup) : g.matchup;
+      return `<label class="hs-sw au-g"><span class="au-lg">${leagueImg(g.league)}</span><div class="grow"><div class="t1 ell">${esc(name)}</div>
+        <div class="t2 muted ell">${live ? '<i class="live-dot"></i> ' : ""}${esc(live ? (g.status_text || "Live") : (g.status_text || "Upcoming"))}${k ? ` · ${esc(chLabel(k))}` : ""}${g.muted ? " · skipped" : ""}</div></div>
+        <input type="checkbox" class="au-check" data-change="auto-game" data-gid="${attr(g.id)}" ${on ? "checked" : ""} aria-label="Auto can switch to ${attr(name)}"></label>`;
+    }).join("") || `<div class="muted hs-none">No games left today.</div>`}</div>
+    ${sorted.length > 6 ? `<button class="btn btn--sm btn--block hs-more" data-act="auto-allgames">${allG ? "Show fewer" : `Show all ${sorted.length} games`}</button>` : ""}`;
+  const chips = `<div class="au-chips">${chans.map((c) => {
+      const on = allowed.includes(c.key);
+      return `<button class="fchip" data-act="auto-chan" data-k="${attr(c.key)}" aria-pressed="${on}">${on ? icon("check") : ""}<span>${esc(c.label)}</span>${c.live ? `<span class="n">${c.live} live</span>` : c.games ? `<span class="n">${c.games}</span>` : ""}</button>`;
+    }).join("") || `<span class="muted hs-none">No channels carrying games yet today.</span>`}</div>
+    <div class="hs-none" style="margin-top:6px">${allowed.length ? `Auto only switches to ${allowed.map(chLabel).join(", ")}.` : "None picked: Auto can use any channel."}</div>`;
+  return `<div class="hs-sub">Single games <span class="muted">· on top of your groups</span></div>${gamesList}
+    <div class="hs-sub" style="margin-top:18px">Channels</div>${chips}
+    <div class="hs-none" style="margin-top:12px">You can still pick any game yourself. This only limits where Auto switches on its own.</div>`;
+}
+export function autoBlock(S) {
+  const open = OPEN.has("auto");
+  const groups = arr(get(S, "autopilot.groups"));
+  const narrowed = groups.length || autoInfo(S).only.size || arr(get(S, "autopilot.channels")).length;
+  return `<div class="card au" data-key="auto-card">
+    <div class="au-top"><div class="grow"><b>What Auto switches between</b><small>${esc(autoSummary(S))}</small></div>
+      ${narrowed ? `<button class="hs-link" data-act="auto-clear">Clear all</button>` : ""}</div>
+    ${groupChips(S)}
+    <div class="hs-none au-hint">${groups.length || autoInfo(S).only.size ? "Auto only goes to games in what you picked. Saved for next time." : "Nothing picked: Auto goes to any game. Tap the groups you want."}</div>
+    <div class="hs ${open ? "open" : ""}" data-key="hs:auto"><button class="hs-head au-more" data-act="hs-open" data-k="auto" aria-expanded="${open}">
+      <span class="grow"><b>Single games and channels</b></span><span class="hs-chev">${icon("chevron-down")}</span></button>
+    ${open ? `<div class="hs-body">${autoBody(S)}</div>` : ""}</div></div>`;
+}
+async function saveAuto(changes, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { autopilot: changes } } });
+    if (!r || r.ok === false) toast((r && r.message) || "Not saved", "warn"); else { app.settings = null; toast(msg, "ok"); }
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["auto-group"] = (el) => {
+  const k = el.dataset.k, A = app.S.autopilot = app.S.autopilot || {};
+  const cur = arr(A.groups), next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+  A.groups = next;
+  vibrate(10); rerender();
+  saveAuto({ groups: next }, next.length ? `Auto: ${next.map(groupName).join(" + ")}` : "Auto goes to any game again");
+};
+ACTIONS["auto-allgames"] = () => { ui.autoAllGames = !ui.autoAllGames; rerender(); };
+ACTIONS["auto-clear"] = async () => {
+  const A = app.S.autopilot = app.S.autopilot || {};
+  const hadGames = autoInfo(app.S).only.size;
+  A.groups = []; A.channels = []; A.only = [];
+  for (const g of games()) g.in_auto = false;
+  rerender();
+  if (hadGames) { try { await api("/api/action", { body: { action: "only_clear" } }); } catch (e) { /* the settings save below reports errors */ } }
+  saveAuto({ groups: [], channels: [] }, "Cleared: Auto goes to any game, on any channel");
+};
+CHANGES["auto-game"] = async (el) => {
+  const gid = el.dataset.gid, on = el.checked;
+  const g = games().find((x) => x.id === gid);
+  if (g) { g.in_auto = on; if (on) g.muted = false; }
+  const A = app.S.autopilot = app.S.autopilot || {};
+  A.only = on ? [...new Set([...arr(A.only), gid])] : arr(A.only).filter((x) => x !== gid);
+  vibrate(10); rerender();
+  try { const r = await api("/api/action", { body: { action: on ? "only" : "unonly", game_id: gid } }); toast(r.message, "ok"); }
+  catch (e) { toast(e.message, "error"); }
+};
+async function saveChannels(list, msg) {
+  const A = app.S.autopilot = app.S.autopilot || {};
+  A.channels = list; rerender();
+  try {
+    const r = await api("/api/settings", { body: { changes: { autopilot: { channels: list } } } });
+    if (!r || r.ok === false) toast((r && r.message) || "Not saved", "warn"); else { app.settings = null; toast(msg, "ok"); }
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["auto-chan"] = (el) => {
+  const k = el.dataset.k, cur = arr(get(app.S, "autopilot.channels"));
+  const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+  vibrate(10);
+  saveChannels(next, next.length ? `Auto uses ${next.map(chLabel).join(", ")}` : "Auto can use any channel again");
+};
+
+/* ---------- fantasy scoreboard: every fantasy team you have, one row each ---------- */
+const SPORT_EMO = { nfl: "🏈", nba: "🏀", nhl: "🏒", soccer: "⚽" };
+export function fantasyBoard(S) {
+  const boards = arr(get(S, "fantasy.boards"));
+  const fpl = S.fpl && S.fpl.gameweek ? S.fpl : null;
+  if (boards.length + (fpl ? 1 : 0) < 2) return "";
+  const pts = (v) => (Number.isFinite(num(v, NaN)) ? num(v).toFixed(1) : "—");
+  const rows = boards.map((b) => {
+    const my = num(b.my_points, NaN), op = num(b.opp_points, NaN), lead = Number.isFinite(my) && Number.isFinite(op) ? my - op : null;
+    return `<div class="fb-row ${b.on ? "" : "off"}"><span class="fb-emo" aria-hidden="true">${SPORT_EMO[b.sport] || "🏆"}</span>
+      <div class="grow"><div class="t1 ell">${esc(b.me || "My team")} <span class="muted">vs</span> ${esc(b.opponent || "—")}</div>
+        <div class="t2 muted ell">${esc(b.league)} · ${b.provider === "sleeper" ? "Sleeper" : "ESPN"}${b.playing ? ` · <b class="fb-live"><i class="live-dot"></i>${b.playing} playing</b>` : ""}</div></div>
+      <div class="fb-pts"><b>${pts(b.my_points)}</b><small class="${lead === null ? "" : lead >= 0 ? "up" : "down"}">${lead === null ? pts(b.opp_points) : `${lead >= 0 ? "+" : ""}${lead.toFixed(1)}`}</small></div>
+      <label class="switch"><input type="checkbox" data-change="hs-fteam" data-key="${attr(b.key)}" ${b.on ? "checked" : ""} aria-label="Follow ${attr(b.me || b.league)}"><span></span></label></div>`;
+  });
+  if (fpl) {
+    const playing = arr(fpl.players).filter((x) => x.playing).length;
+    rows.push(`<button class="fb-row fb-fpl" data-act="go-fpl"><span class="fb-emo" aria-hidden="true">⚽</span>
+      <div class="grow"><div class="t1 ell">${esc(fpl.team || "Your FPL team")}</div><div class="t2 muted ell">Fantasy Premier League · GW${esc(fpl.gameweek)}${playing ? ` · <b class="fb-live"><i class="live-dot"></i>${playing} playing</b>` : ""}</div></div>
+      <div class="fb-pts"><b>${fpl.points ?? "—"}</b><small>pts</small></div></button>`);
+  }
+  const on = boards.filter((b) => b.on).length;
+  return `${sec("Fantasy scoreboard", { n: rows.length, key: "fb-sec", aside: boards.length ? `Following ${on} of ${boards.length}` : "" })}<div class="card fl-list fb" data-key="fb">${rows.join("")}</div>`;
+}
+
 /* ---------- actions ---------- */
 const rerender = () => hooks.renderScreen(app.tab);
 ACTIONS["hs-open"] = (el) => {
@@ -201,6 +359,7 @@ CHANGES["hs-fteam"] = async (el) => {
   if (!sel.length) { el.checked = true; toast("Keep at least one fantasy team (or disconnect it in Settings)", "warn"); return; }
   const t = teams.find((x) => x.key === el.dataset.key);
   for (const x of teams) x.on = sel.includes(x.key);   // show it now; the next update confirms it
+  for (const b of arr(get(app.S, "fantasy.boards"))) b.on = sel.includes(b.key);
   await saveFantasy({ teams: sel.length === teams.length ? [] : sel }, `${el.checked ? "Following" : "Not following"} ${(t && (t.me || t.league)) || "team"}`);
   rerender();   // if it didn't save, the next update from the brain puts the switch back
 };

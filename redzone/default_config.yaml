@@ -132,6 +132,11 @@ score:
     walk_off_spot: 15
     no_hitter: {through_6: 25, through_7: 35, ninth: 50}
 
+autopilot:                 # what Auto switches between (also set on the phone's home screen)
+  groups: []               # only games in these groups (fantasy, myteams, bets, nfl, ncaaf, nba, nhl, ncaa, golf,
+                           # soccer, mlb), plus any games you pick one by one; empty = every game
+  channels: []             # only these channels (espn, fox, cbs, redzone, sundayticket, peacock...); empty = any
+
 decider:
   min_dwell_s: 45
   switch_margin: 10

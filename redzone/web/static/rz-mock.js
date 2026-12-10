@@ -50,6 +50,10 @@ export async function startMock(handlers) {
   if (!s) { H.conn("wait"); return; }
   shiftTimes(s);
   STATE = s; GAMES = g || { games: {} }; TEAMS = t || {}; ROSTERS = r || {};
+  try {   // demo mode keeps what Auto switches between in this browser, as the real brain keeps it in its config
+    const saved = JSON.parse(localStorage.getItem("rz-mock-autopilot") || "null");
+    if (saved) { CONFIG.autopilot = saved; STATE.autopilot = { ...(STATE.autopilot || {}), ...saved }; }
+  } catch (e) { /* private mode: start fresh */ }
   lastSwitch = nowS();
   emit();
   if (!Q.has("still")) setInterval(simulate, 9000);
@@ -81,7 +85,14 @@ function simulate() {
   STATE.games.sort((a, b) => ({ live: 0, pre: 1, post: 2 }[a.phase] - { live: 0, pre: 1, post: 2 }[b.phase]) || b.score - a.score);
   // every ~45s the "TV" follows the hottest game (shows the hero transition)
   if (nowS() - lastSwitch > 40 && !STATE.mode.paused && !STATE.mode.locked_game) {
-    const best = live.filter((g) => !g.muted && g.id !== STATE.now.game_id).sort((a, b) => b.score - a.score)[0];
+    const picked = STATE.games.some((x) => x.in_auto), chans = (STATE.autopilot && STATE.autopilot.channels) || [];
+    const groups = (STATE.autopilot && STATE.autopilot.groups) || [];
+    const inGroup = (g) => groups.includes(g.league) || (groups.includes("ncaa") && ["ncaam", "ncaaw"].includes(g.league))
+      || (groups.includes("myteams") && !!g.mine) || (groups.includes("fantasy") && (g.tags || []).some((t) => /fantasy|your (qb|wr|rb|te)/i.test(String(t.text || t))))
+      || (groups.includes("bets") && STATE.bets.some((b) => b.game_id === g.id));
+    const pool = picked || groups.length;
+    const chOf = (g) => { const [a, ...r] = String((g.where && g.where.target) || "").split(":"); const x = r.join(":"); return g.channel || (a === "youtubetv" ? (x.startsWith("st") ? "sundayticket" : x) : a === "prime" ? x || "prime" : a); };
+    const best = live.filter((g) => !g.muted && g.id !== STATE.now.game_id && (!pool || g.in_auto || inGroup(g)) && (!chans.length || chans.includes(chOf(g)))).sort((a, b) => b.score - a.score)[0];
     if (best && Math.random() < 0.5) switchTo(best.id, "better", `${best.reason || "best game on"}`);
   }
   syncNow();
@@ -209,6 +220,9 @@ export async function mockApi(path, { method, body } = {}) {
   if (path === "/api/settings" && m === "GET") return { config: copy(CONFIG), limits: copy(LIMITS) };
   if (path === "/api/settings") {
     deepMerge(CONFIG, b.changes || {}); applyConfig();
+    STATE.autopilot = { ...(STATE.autopilot || {}), channels: [...(cget("autopilot.channels") || [])], groups: [...(cget("autopilot.groups") || [])] };
+    try { localStorage.setItem("rz-mock-autopilot", JSON.stringify({ channels: STATE.autopilot.channels, groups: STATE.autopilot.groups })); } catch (e) { /* ignore */ }
+    for (const b of (STATE.fantasy && STATE.fantasy.boards) || []) b.on = !((cget("fantasy.follow.teams") || []).length) || cget("fantasy.follow.teams").includes(b.key);
     const F = STATE.follow, fw = cget("fantasy.follow") || {};
     if (F) {   // what the brain would send back: which fantasy teams and starters are followed
       for (const t of F.teams || []) t.on = !(fw.teams || []).length || fw.teams.includes(t.key);
@@ -281,6 +295,13 @@ function action(b) {
     case "dry_run": M.dry_run = !!b.value; CONFIG.mode.dry_run = M.dry_run; msg = b.value ? "Dry run on: the TV won't be touched" : "TV control ON"; break;
     case "focus": M.focus_game = gid; M.focus_mode = b.value || "focus"; msg = `Focused on ${g ? g.matchup : "that game"}`; if (g && STATE.now.game_id !== gid) switchTo(gid, "user", "you picked this game"); break;
     case "autopilot": M.focus_game = null; M.focus_mode = "autopilot"; msg = "Autopilot on"; break;
+    case "only": case "unonly": {
+      if (g) { g.in_auto = a === "only"; if (a === "only") g.muted = false; }
+      const n = STATE.games.filter((x) => x.in_auto).length;
+      STATE.autopilot = { ...(STATE.autopilot || {}), only: STATE.games.filter((x) => x.in_auto).map((x) => x.id) };
+      msg = n ? `Auto switches between ${n} game${n === 1 ? "" : "s"}` : "Auto switches between all games again"; break;
+    }
+    case "only_clear": for (const x of STATE.games) x.in_auto = false; STATE.autopilot = { ...(STATE.autopilot || {}), only: [] }; msg = "Auto switches between all games again"; break;
     case "boost": case "unboost": if (g) g.boosted = a === "boost"; msg = `${a === "boost" ? "Boosted" : "Unboosted"} ${g ? g.matchup : ""}`; break;
     case "mute": case "unmute": if (g) g.muted = a === "mute"; msg = `${a === "mute" ? "Muted" : "Unmuted"} ${g ? g.matchup : ""}`; break;
     case "lock": M.locked_game = gid; M.state = "locked"; msg = `Staying on ${g ? g.matchup : "this game"}`; break;

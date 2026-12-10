@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 
 from redzone import bets as betlib
 from redzone import views
-from redzone.channels import REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, describe, redzone_on
+from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channel_key, channel_label, describe,
+                              redzone_on)
 from redzone.config import Config
 from redzone.control import Controller
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
@@ -764,6 +765,9 @@ class Engine:
                 self.decider.user.muted.discard(gid)
         me = self.personal()
         cands: dict[str, Candidate] = {}
+        off: set[str] = set()
+        groups = set(self.cfg.get("autopilot.groups") or [])
+        self.decider.user.pool_groups = bool(groups)
         dry = self.cfg.get("mode.dry_run", True)
         st = self.cfg.get("sunday_ticket", True)
         for gid, g in self.merger.games.items():
@@ -781,10 +785,16 @@ class Engine:
                 continue
             # In dry run, "likely" targets count so you can see what it would do.
             target = w.target if (w.tunable or dry) else None
+            if target and not self.channel_ok(target):
+                off.add(gid)   # not one of the channels you let Auto use: like muting it
+            elif groups and gid not in self.decider.user.only and not self.in_groups(g, groups):
+                off.add(gid)   # outside the groups you picked for Auto
             cands[gid] = Candidate(sc, target, stale=self.merger.is_stale(gid))
         self._garbage_focus()
         before = self.decider.current
-        d = self.decider.decide(cands, self._redzone_target(st, dry))
+        self.decider.user.off_channel = off
+        rz = self._redzone_target(st, dry)
+        d = self.decider.decide(cands, rz if rz and self.channel_ok(rz) else None)
         self.last_decision = d
         changed = d.reason != self._last_logged_reason or d.action != "stay"
         if changed:
@@ -800,6 +810,62 @@ class Engine:
                                   "now" if gid == self.decider.current else "")
                                  for gid, s in self.scored.items() if s.raw > 0])
         return changed
+
+    AUTO_GROUPS = ("fantasy", "myteams", "bets", "nfl", "ncaaf", "nba", "nhl", "ncaa", "golf", "soccer", "mlb")
+
+    def in_groups(self, g: GameState, groups: set[str]) -> bool:
+        """Is this game in one of the groups you let Auto switch between (autopilot.groups)?"""
+        lg = g.league.value
+        if lg in groups or ("ncaa" in groups and g.league in (League.NCAAM, League.NCAAW)):
+            return True
+        if "myteams" in groups:
+            mine = set(self.cfg.get(f"teams.{lg}") or ())
+            if lg == "ncaaf":
+                mine |= self.college_player_teams()
+            golfers = self.personal_golfers() if g.league == League.GOLF else set()
+            if g.involves(mine) or (golfers and any(str(p.get("id")) in golfers for p in g.leaderboard or [])):
+                return True
+        if "bets" in groups and any(b["game"] == g.game_id for b in self.store.bets()):
+            return True
+        if "fantasy" in groups:
+            from redzone import fantasy
+            from redzone.fantasy import fpl
+            for m in (self.fantasy, self.picked_players("nba"), self.picked_players("nhl"), self.college_players()):
+                if m is not None and any(st.mine and fantasy.in_game(st, g) for st in m.starters):
+                    return True
+            if fpl.in_match(self.fpl, g):
+                return True
+        return False
+
+    def channel_ok(self, target: str | None) -> bool:
+        """autopilot.channels: the channels Auto may switch to (empty = any)."""
+        allowed = self.cfg.get("autopilot.channels") or []
+        return not allowed or channel_key(target) in allowed
+
+    def _autopilot_view(self) -> dict:
+        """What Auto switches between: your picked games, your allowed channels, and today's channels."""
+        u = self.decider.user
+        allowed = list(self.cfg.get("autopilot.channels") or [])
+        today: dict[str, dict] = {}
+        for gid, g in self.merger.games.items():
+            if g.phase == Phase.POST or g.league not in self._leagues() or not self.in_scope(g):
+                continue
+            k = channel_key(getattr(self.where.get(gid), "target", None))
+            if k:
+                c = today.setdefault(k, {"key": k, "label": channel_label(k), "games": 0, "live": 0})
+                c["games"] += 1
+                c["live"] += g.phase == Phase.LIVE
+        if self._redzone_target(bool(self.cfg.get("sunday_ticket", True)), True):
+            today.setdefault("redzone", {"key": "redzone", "label": "NFL RedZone", "games": 0, "live": 1})
+        for k in allowed:   # keep the ones you picked listed even with nothing on them today
+            today.setdefault(k, {"key": k, "label": channel_label(k), "games": 0, "live": 0})
+        chans = sorted(today.values(), key=lambda c: (-c["live"], -c["games"], c["label"]))
+        groups = list(self.cfg.get("autopilot.groups") or [])
+        live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE and g.league in self._leagues()
+                and self.in_scope(g)]
+        counts = {k: sum(self.in_groups(g, {k}) for g in live) for k in self.AUTO_GROUPS}
+        return {"only": sorted(u.only), "channels": allowed, "channels_today": chans,
+                "groups": groups, "group_live": counts}
 
     def _redzone_target(self, sunday_ticket: bool, dry: bool) -> str | None:
         """NFL RedZone's tuner target while it's on the air (and you've pasted its link)."""
@@ -902,7 +968,7 @@ class Engine:
         """Two sticks: keep the hidden one on the most likely next game."""
         cur = self.decider.current
         best = max((x for gid, x in cands.items() if gid != cur and x.target and not x.stale
-                    and gid not in self.decider.user.muted and not x.scored.is_break),
+                    and not self.decider.user.excluded(gid) and not x.scored.is_break),
                    key=lambda x: x.scored.score, default=None)
         if best:
             self.control.preload(best.target)
@@ -927,6 +993,16 @@ class Engine:
         if action in ("boost", "unboost"):
             (self.boosted.add if action == "boost" else self.boosted.discard)(gid)
             return True, f"{'Boosted' if action == 'boost' else 'Unboosted'} {self._name(gid)}"
+        if action in ("only", "unonly"):   # the games Auto switches between
+            (u.only.add if action == "only" else u.only.discard)(gid)
+            if action == "only":
+                u.muted.discard(gid)
+            n = len(u.only)
+            return True, (f"Auto switches between {n} game{'s' if n != 1 else ''}" if n
+                          else "Auto switches between all games again")
+        if action == "only_clear":
+            u.only.clear()
+            return True, "Auto switches between all games again"
         if action in ("mute", "unmute"):
             (u.muted.add if action == "mute" else u.muted.discard)(gid)
             return True, f"{'Muted' if action == 'mute' else 'Unmuted'} {self._name(gid)}"
@@ -1050,6 +1126,7 @@ class Engine:
                       "tunable": getattr(w, "tunable", False), "target": getattr(w, "target", None)},
             "odds": g.odds_text, "mine": g.involves(set((self.cfg.get("teams") or {}).get(g.league.value, []))),
             "boosted": gid in self.boosted, "muted": gid in dec.user.muted, "focus": gid == dec.user.focus_game,
+            "in_auto": gid in dec.user.only, "channel": channel_key(getattr(self.where.get(gid), "target", None)),
             "stale": self.merger.is_stale(gid), "start_time": g.start_time, "on_now": gid == dec.current,
             "wp": g.home_win_prob, "situation": views.situation(g), "leaders": g.leaders,
             "spotlight": g.spotlight, "venue": g.venue_info,
@@ -1123,6 +1200,7 @@ class Engine:
                      "tv_control": self.control.live_control, "two_stick": self.control.two_stick,
                      "control_note": self.control.note, "mic": self.mic is not None, "announcer_hint": ""},
             "now": now, "next": nxt, "standby": self._standby_view(), "games": games,
+            "autopilot": self._autopilot_view(),
             "queue": [self._queue_item(m) for m in sorted(dec.queue, key=lambda m: -m.value)[:10]],
             "log": self._log(),
             "server_time": time.time(),
@@ -1163,7 +1241,24 @@ class Engine:
                 "error": f.error, "has_matchup": bool(self.fantasy_leagues and f.me),
                 "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league, "sport": x.sport,
                               "picked": x.picked} for x in f.starters],
-                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)]}
+                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)],
+                "boards": self._fantasy_boards()}
+
+    def _fantasy_boards(self) -> list[dict]:
+        """One scoreboard row per fantasy team you have, followed or not: the phone's summary board."""
+        from redzone import fantasy
+        chosen = set(self.cfg.get("fantasy.follow.teams") or ())
+        live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE]
+        out = []
+        for m in self.fantasy_leagues:
+            if m.error or not m.key:
+                continue
+            playing = sum(1 for st in m.starters if st.mine and any(fantasy.in_game(st, g) for g in live))
+            out.append({"key": m.key, "me": m.me, "opponent": m.opponent, "my_points": m.my_points,
+                        "opp_points": m.opp_points, "league": m.league, "provider": m.provider,
+                        "sport": next((x.sport for x in m.starters), "nfl"), "on": not chosen or m.key in chosen,
+                        "playing": playing})
+        return out
 
     def _follow_view(self) -> dict:
         """Settings → Who to follow: your teams, your starters on them, and the players you picked."""

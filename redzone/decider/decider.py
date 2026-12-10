@@ -117,7 +117,18 @@ class UserState:
     focus_game: str | None = None
     focus_mode: FocusMode = FocusMode.AUTOPILOT
     muted: set[str] = field(default_factory=set)
+    only: set[str] = field(default_factory=set)   # non-empty: Auto switches between just these games
+    pool_groups: bool = False   # Auto groups are on: the engine works out the pool (only + groups) itself
+    off_channel: set[str] = field(default_factory=set)   # per decide: off your channels or outside your groups
     manual_until: float = 0.0
+
+    def excluded(self, gid: str | None) -> bool:
+        """You told Auto to stay away: muted, or not one of the games you picked to switch between."""
+        return bool(gid) and (gid in self.muted or gid in self.off_channel
+                              or bool(self.only) and gid not in self.only and gid != REDZONE and not self.pool_groups)
+
+    # off_channel is set by the engine before each decide: games on channels you turned off, and games
+    # outside your Auto groups. only stays the set of games you picked one by one.
 
 
 @dataclass
@@ -374,7 +385,7 @@ class Decider:
                 if x.scored.raw > 0 or x.scored.moment > 0 or x.scored.is_break or gid == REDZONE}
         cur = cands.get(self.current) if self.current else None
         watchable = {gid: x for gid, x in live.items()
-                     if x.target and not x.stale and gid not in u.muted}
+                     if x.target and not x.stale and not u.excluded(gid)}
 
         if self.safe_mode:
             return Decision(now, "stay", self.current, "safe mode: too many errors — tap Resume", State.SAFE)
@@ -413,7 +424,7 @@ class Decider:
         # the moment the feed says "final" cut off game-winners in backtests (30 cuts in 92 NBA
         # games, 2 NFL kneel-downs). Stay until the last play has aired, then move — crunch time
         # first, even mid-break: landing in its stoppage is arriving early, not dead air.
-        if cur is None or self.current not in live or self.current in u.muted:
+        if cur is None or self.current not in live or u.excluded(self.current):
             # [mid-play guard] ...but not while its last play is still on your screen (see _gone_hold).
             hold = self._gone_hold(cur, now)
             if hold:
@@ -694,7 +705,7 @@ class Decider:
         still be live: leave only at a gap the gate can prove, or after GONE_MAX_HOLD_S of flying
         blind. Muting it yourself is an instruction, not a guess: go now."""
         gid = self.current
-        if gid is None or gid in self.user.muted:
+        if gid is None or self.user.excluded(gid):
             return None
         tl = self.timelines.get(gid)
         if tl is None:

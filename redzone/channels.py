@@ -303,6 +303,34 @@ def describe(target: str | None) -> str:
     return target
 
 
+def channel_key(target: str | None) -> str:
+    """The channel a tuner target is on, as Settings names it: espn, fox, redzone, sundayticket, peacock..."""
+    if not target:
+        return ""
+    app, _, rest = target.partition(":")
+    if app == "youtubetv":
+        if rest.startswith("st"):
+            return "sundayticket"
+        if rest.startswith("ev:") or not rest:
+            return "youtubetv"
+        return rest
+    if app == "prime":
+        return rest or "prime"
+    return app
+
+
+def channel_label(key: str) -> str:
+    if key == "sundayticket":
+        return "Sunday Ticket"
+    if key == "youtubetv":
+        return "YouTube TV"
+    if key in ("leaguepass", "monumental", "prime"):
+        return {"leaguepass": "NBA League Pass", "monumental": "Monumental", "prime": "Prime Video"}[key]
+    if key in STREAM_APPS:
+        return STREAM_APPS[key]
+    return PRETTY.get(key, key.upper())
+
+
 def _is_sunday_afternoon(g: GameState) -> bool:
     if not g.start_time:
         return False

@@ -11,7 +11,7 @@ import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=36"
 import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=36";
 import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=36";
 import { act } from "./rz-api.js?v=36";
-import { homeSports } from "./rz-home.js?v=36";
+import { homeSports, autoBlock, fantasyBoard } from "./rz-home.js?v=36";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -34,11 +34,13 @@ export function renderNow(root) {
     modeRow(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
     dock(S),
-    S.fantasy ? `<div data-key="fantasy">${sec("Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
+    autoBlock(S),
+    fantasyBoard(S),
+    S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
     homeSports(S),
     standby(S),
     nextUp(S),
-    S.fpl ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl" })}${fplCard(S.fpl)}</div>` : "",
+    S.fpl && (arr(S.fpl.players).some((x) => x.playing) || S.fpl.error) ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl", live: true })}${fplCard(S.fpl)}</div>` : "",   // only while your FPL team is playing
     queue(S),
     timeline(S),
   ].join("");
