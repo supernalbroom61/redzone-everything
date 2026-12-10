@@ -130,6 +130,14 @@ Every play-by-play line names who made the play. RedZone matches those names to 
 - With the agent app on the stick, a banner shows on the TV **after the play has aired** (no spoilers):
   "🏈 your WR Chase: 34-yd catch · CIN @ BAL". The phone's Fantasy card lists the latest ones.
 
+**Choose who to follow** (Settings → Who to follow):
+- **Fantasy teams:** in several leagues? Switch off the teams you don't want followed (default: all).
+- **Your starters:** follow only some of them, e.g. just your QB and WR1 (default: all your starters).
+- **Also follow any player:** search any NFL player and tap Follow, on your fantasy team or not.
+  Works with no fantasy league at all.
+- Players you choose (the last two) also pull the TV toward their game while their team has the ball
+  (`score.personal.picked_on_field`, default 6), so it leans toward following them drive by drive.
+
 All the usual rules still apply: never mid-play, never out of a locked moment for something small.
 
 ## 5. Tuning the weights

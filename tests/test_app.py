@@ -99,3 +99,31 @@ def test_redzone_on_screen_shows_on_the_phone(client, engine):
 def test_redzone_only_offered_when_on_the_air(engine):
     # The fixture's slate is a Monday: RedZone isn't on, whatever the settings say.
     assert engine._redzone_target(sunday_ticket=True, dry=True) is None
+
+
+def test_who_to_follow(client, engine):
+    from redzone import fantasy
+    from redzone.fantasy import sleeper
+    engine.player_dir = sleeper.trim_players({
+        "4984": {"full_name": "Terry McLaurin", "position": "WR", "team": "WAS", "espn_id": 3121422},
+        "7564": {"full_name": "Ja'Marr Chase", "position": "WR", "team": "CIN", "espn_id": 4362628}})
+    engine.fantasy_leagues = [
+        fantasy.Matchup(me="A", key="sleeper:1", league="One", starters=[
+            fantasy.Starter("Terry McLaurin", "WR", "WSH", True, "3121422"),
+            fantasy.Starter("Bo Nix", "QB", "DEN", True, "4426338")]),
+        fantasy.Matchup(me="B", key="espn:2", league="Two", starters=[fantasy.Starter("Josh Allen", "QB", "BUF", True)])]
+    s = client.get("/api/state").json()
+    assert [t["key"] for t in s["follow"]["teams"]] == ["sleeper:1", "espn:2"]
+    assert len(s["follow"]["roster"]) == 3 and all(p["on"] for p in s["follow"]["roster"])
+
+    r = client.post("/api/settings", json={"changes": {"fantasy": {"follow": {
+        "teams": ["sleeper:1"], "only": ["4426338"], "players": ["7564"]}}}}).json()
+    assert r["ok"]
+    mine = {x.name: x.picked for x in engine.fantasy.starters if x.mine}
+    assert mine == {"Bo Nix": True, "Ja'Marr Chase": True}
+    s = client.get("/api/state").json()
+    assert s["follow"]["picks"] == [{"id": "7564", "name": "Ja'Marr Chase", "pos": "WR", "team": "CIN"}]
+    assert {p["name"]: p["on"] for p in s["follow"]["roster"]} == {"Terry McLaurin": False, "Bo Nix": True}
+
+    found = client.get("/api/fantasy/players", params={"q": "chase"}).json()
+    assert found["ok"] and found["players"][0]["name"] == "Ja'Marr Chase"

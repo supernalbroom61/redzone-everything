@@ -48,6 +48,7 @@ score:
     bet_max: 20
     fantasy_mine: 12
     fantasy_opponent: 8
+    picked_on_field: 6     # while a player you picked (Who to follow) has the ball
     manual_boost: 15
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
@@ -117,6 +118,9 @@ fantasy:                   # follow your fantasy football players from game to g
     enabled: true          # your players' plays are worth catching live (switch over) or replaying
     min_yards: 15          # a gain this long counts (TDs and turnovers always do)
     opponent: td_only      # your opponent's starters: td_only | all | off
+    teams: []              # which of your fantasy teams to follow ("sleeper:<league id>", "espn:<league id>"); empty = all
+    only: []               # just these of your starters (ESPN athlete id, or name); empty = all your starters
+    players: []            # extra players to follow, on your fantasy team or not (Sleeper player ids)
 
 screen:
   mic_calibration: false   # let the Mac's mic hear crowd roars to measure your delay (nothing is recorded)

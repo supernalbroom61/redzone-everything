@@ -59,7 +59,8 @@ class Engine:
         self.recorder = Recorder()
         self._last_snapshot = 0.0
         self.mic = None
-        self.fantasy = None   # latest fantasy.Matchup (all your leagues merged)
+        self.player_dir: dict | None = None   # Sleeper's NFL player list (search + your picked players)
+        self._fan_memo: tuple = ((), None)
         self.fantasy_leagues: list = []   # one fantasy.Matchup per league, for the phone page
         self.fantasy_feed: deque = deque(maxlen=30)   # (time, game_id, label): your players' recent plays
         self._suspended_focus: tuple | None = None   # (game, mode) paused for garbage time
@@ -160,9 +161,47 @@ class Engine:
                 except Exception:
                     log.exception("Sleeper fantasy failed")
             self.fantasy_leagues = got
-            self.fantasy = fantasy.merge(got)
+            if self.cfg.get("fantasy.follow.players") or user:
+                await self.load_player_dir()
             await asyncio.sleep(300 if any(g.phase == Phase.LIVE for g in self.merger.games.values()) or not got
                                 else 900)
+
+    async def load_player_dir(self) -> dict:
+        from redzone.fantasy import sleeper
+        try:
+            self.player_dir = await sleeper.players(self.fetcher._client)
+        except Exception as e:
+            log.warning("Sleeper player list unavailable: %s", e)
+        return self.player_dir or {}
+
+    @property
+    def fantasy(self):
+        """Who you follow right now: your chosen fantasy teams, your chosen starters, and your picks."""
+        from redzone import fantasy
+        from redzone.fantasy import sleeper
+        teams = tuple(self.cfg.get("fantasy.follow.teams") or ())
+        only = tuple(self.cfg.get("fantasy.follow.only") or ())
+        picks = tuple(self.cfg.get("fantasy.follow.players") or ())
+        key = (id(self.fantasy_leagues), id(self.player_dir), teams, only, picks)
+        if self._fan_memo[0] != key:
+            resolved = sleeper.resolve(self.player_dir or {}, list(picks))
+            self._fan_memo = (key, fantasy.select(self.fantasy_leagues, list(teams), list(only), resolved))
+        return self._fan_memo[1]
+
+    def fantasy_roster(self) -> list[dict]:
+        """Every starter on your chosen teams (before 'only' narrows them): the phone's player checklist."""
+        teams = set(self.cfg.get("fantasy.follow.teams") or ())
+        only = set(self.cfg.get("fantasy.follow.only") or ())
+        out, seen = [], set()
+        for m in self.fantasy_leagues:
+            if m.error or (teams and m.key not in teams):
+                continue
+            for st in m.starters:
+                if st.mine and st.key not in seen:
+                    seen.add(st.key)
+                    out.append({"key": st.key, "name": st.name, "pos": st.pos, "team": st.team, "league": m.league,
+                                "on": not only or st.key in only})
+        return out
 
     def _follow_players(self, g) -> None:
         """Tag plays made by players you follow, before the timeline sees them (they become chase/replay events)."""
@@ -353,13 +392,17 @@ class Engine:
                 sweat[g.game_id] = s
                 labels[g.game_id] = betlib.label(g, b)
         fan = {}
-        if self.fantasy is not None and not self.fantasy.error:
+        fm = self.fantasy
+        if fm is not None and fm.starters:
             from redzone import fantasy
             for g in self.merger.games.values():
-                b = fantasy.boosts(self.fantasy, g, self.cfg.get("score.personal.fantasy_mine"),
+                b = fantasy.boosts(fm, g, self.cfg.get("score.personal.fantasy_mine"),
                                    self.cfg.get("score.personal.fantasy_opponent"))
-                if b:
-                    fan[g.game_id] = b
+                pb = fantasy.picked_boost(fm, g, self.cfg.get("score.personal.picked_on_field", 0))
+                if b and pb:
+                    b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
+                if b or pb:
+                    fan[g.game_id] = b or pb
         return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted))
 
     def decide(self) -> bool:
@@ -727,16 +770,31 @@ class Engine:
                        "tv": {"state": "unknown"}, "race": self.merger.race_summary(),
                        "adb": self.control.adb_ok},
             "bets": self.bets_view(), "feedback": self.store.feedback_counts(),
-            "fantasy": None if self.fantasy is None else {
-                "me": self.fantasy.me, "opponent": self.fantasy.opponent, "my_points": self.fantasy.my_points,
-                "opp_points": self.fantasy.opp_points, "error": self.fantasy.error,
-                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league}
-                             for x in self.fantasy.starters],
-                "leagues": [{"provider": m.provider, "league": m.league, "me": m.me, "opponent": m.opponent,
-                             "my_points": m.my_points, "opp_points": m.opp_points, "error": m.error}
-                            for m in self.fantasy_leagues],
-                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)]},
+            "fantasy": self._fantasy_view(),
+            "follow": self._follow_view(),
         }
+
+    def _fantasy_view(self) -> dict | None:
+        f = self.fantasy
+        if f is None:
+            return None
+        return {"me": f.me, "opponent": f.opponent, "my_points": f.my_points, "opp_points": f.opp_points,
+                "error": f.error, "has_matchup": bool(self.fantasy_leagues and f.me),
+                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league,
+                              "picked": x.picked} for x in f.starters],
+                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)]}
+
+    def _follow_view(self) -> dict:
+        """Settings → Who to follow: your teams, your starters on them, and the players you picked."""
+        pd = self.player_dir or {}
+        teams = set(self.cfg.get("fantasy.follow.teams") or ())
+        return {"teams": [{"key": m.key, "league": m.league, "me": m.me, "provider": m.provider,
+                           "on": not teams or m.key in teams} for m in self.fantasy_leagues if not m.error and m.key],
+                "errors": [m.error for m in self.fantasy_leagues if m.error],
+                "roster": self.fantasy_roster(),
+                "picks": [{"id": pid, **{k: pd[pid][k] for k in ("name", "pos", "team")}} if pid in pd
+                          else {"id": pid, "name": f"player {pid}", "pos": "", "team": ""}
+                          for pid in self.cfg.get("fantasy.follow.players") or []]}
 
     def _queue_item(self, m) -> dict:
         """A catch-up replay card: who made the play (headshot) and for which team."""

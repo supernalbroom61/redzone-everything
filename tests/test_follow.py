@@ -106,3 +106,72 @@ def test_followed_play_is_catchable_like_a_big_play():
     e = tl.events[-1]
     assert not e.big and e.wanted and e.label.startswith("your WR McLaurin")
     assert catchable(tl, Delay(45.0, 5.0), 1004.0, tune_s=6) is e
+
+
+# --- choosing who to follow -----------------------------------------------------------
+
+def _two_leagues():
+    a = _matchup()
+    a.key, a.league = "sleeper:1", "Work league"
+    b = fantasy.Matchup(me="Dynasty", starters=[fantasy.Starter("Bo Nix", "QB", "DEN", True, "4426338"),
+                                                fantasy.Starter("Davante Adams", "WR", "LAR", True, "16800")],
+                        key="espn:9", league="Dynasty")
+    return [a, b]
+
+
+def test_select_all_by_default():
+    m = fantasy.select(_two_leagues())
+    mine = {s.name for s in m.starters if s.mine}
+    assert mine == {"Davante Adams", "Terry McLaurin", "Bo Nix"}
+    assert not any(s.picked for s in m.starters)
+
+
+def test_select_one_team():
+    m = fantasy.select(_two_leagues(), teams=["espn:9"])
+    assert m.me == "Dynasty" and {s.name for s in m.starters} == {"Bo Nix", "Davante Adams"}
+
+
+def test_select_only_some_starters_keeps_opponents():
+    m = fantasy.select(_two_leagues(), teams=["sleeper:1"], only=["16800"])
+    assert [(s.name, s.picked) for s in m.starters if s.mine] == [("Davante Adams", True)]
+    assert {s.name for s in m.starters if not s.mine} == {"Puka Nacua", "Washington Commanders"}
+
+
+def test_picks_add_any_player_and_mark_existing():
+    pmap = sleeper.trim_players({**PLAYERS_RAW,
+                                 "7564": {"full_name": "Ja'Marr Chase", "position": "WR", "team": "CIN",
+                                          "espn_id": 4362628}})
+    picks = sleeper.resolve(pmap, ["7564", "4035", "nobody"])
+    m = fantasy.select(_two_leagues(), teams=["sleeper:1"], picks=picks)
+    by = {s.name: s for s in m.starters if s.mine}
+    assert by["Ja'Marr Chase"].picked and by["Ja'Marr Chase"].team == "CIN"
+    assert by["Davante Adams"].picked and not by["Terry McLaurin"].picked
+    assert len([s for s in m.starters if s.name == "Davante Adams"]) == 1
+
+
+def test_picks_without_any_league():
+    pmap = sleeper.trim_players(PLAYERS_RAW)
+    m = fantasy.select([], picks=sleeper.resolve(pmap, ["4984"]))
+    assert [s.name for s in m.starters] == ["Terry McLaurin"] and not m.error
+    assert fantasy.select([]) is None
+
+
+def test_picked_player_on_field_boost():
+    m = fantasy.select(_two_leagues(), only=["4426338"])   # just Bo Nix
+    g = GameState(League.NFL, "g", Team("DEN"), Team("KC"), Phase.LIVE)
+    g.situation.possession = "DEN"
+    assert fantasy.picked_boost(m, g, 6) == (6, "Nix on the field")
+    g.situation.possession = "KC"
+    assert fantasy.picked_boost(m, g, 6) is None
+    assert fantasy.picked_boost(fantasy.select(_two_leagues()), g, 6) is None   # nobody picked
+
+
+def test_player_search():
+    pmap = sleeper.trim_players({**PLAYERS_RAW,
+                                 "1": {"full_name": "Chase Brown", "position": "RB", "team": "CIN"},
+                                 "2": {"full_name": "Ja'Marr Chase", "position": "WR", "team": "CIN"},
+                                 "3": {"full_name": "Free Agent Chase", "position": "WR", "team": None}})
+    names = [p["name"] for p in sleeper.search(pmap, "chase")]
+    assert names[:2] == ["Chase Brown", "Ja'Marr Chase"] and "Free Agent Chase" not in names
+    assert sleeper.search(pmap, "c") == []
+    assert sleeper.search(pmap, "  DAVANTE ")[0]["id"] == "4035"

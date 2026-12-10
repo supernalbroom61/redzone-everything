@@ -122,6 +122,15 @@ def build_app(engine: Engine) -> FastAPI:
         ok = engine.cfg.rollback()
         return {"ok": ok, "message": "Undid the last change" if ok else "Nothing to undo"}
 
+    @app.get("/api/fantasy/players")
+    async def fantasy_players(q: str = ""):
+        """Search every NFL player (Sleeper's list) to follow, fantasy team or not."""
+        from redzone.fantasy import sleeper
+        pd = engine.player_dir or await engine.load_player_dir()
+        if not pd:
+            return {"ok": False, "message": "Couldn't load the player list (Sleeper unreachable)", "players": []}
+        return {"ok": True, "players": sleeper.search(pd, q)}
+
     @app.get("/api/channels")
     async def channels():
         return engine.channels_view()

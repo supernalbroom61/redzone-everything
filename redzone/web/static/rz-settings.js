@@ -109,7 +109,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + teams + leagues + fan + sliders
+  patch(root, head + tv + teams + leagues + fan + followCard(S.follow || {}) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
@@ -183,6 +183,87 @@ function healthSec(S) {
   }
   return `${sec("Health", { key: "s-health" })}<div class="card set" data-key="health">${rows.join("") || `<div class="health-r"><span class="hdot"></span><span class="muted" style="font-size:13px">Waiting for the first health report…</span></div>`}</div>`;
 }
+
+/* ---------- who to follow: which fantasy teams, which of your starters, any players you pick ---------- */
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+function followCard(F) {
+  const teams = arr(F.teams), roster = arr(F.roster), picks = arr(F.picks);
+  const selTeams = cfg("fantasy.follow.teams") || [];
+  const only = cfg("fantasy.follow.only") || [];
+  const teamRows = teams.length > 1 ? `<div class="overline" style="margin:4px 0 2px">Fantasy teams</div>${teams.map((t) => {
+    const on = !selTeams.length || selTeams.includes(t.key);
+    return `<div class="set-r"><div class="grow"><div class="t1">${esc(t.me || "My team")}</div><div class="t2 muted" style="font-size:12.5px">${esc(t.league)} · ${esc(t.provider === "sleeper" ? "Sleeper" : "ESPN")}</div></div>
+      <label class="switch"><input type="checkbox" data-change="follow-team" data-key="${attr(t.key)}" ${on ? "checked" : ""} aria-label="Follow ${attr(t.me || t.league)}"><span></span></label></div>`;
+  }).join("")}` : "";
+  const players = roster.length ? `<div class="overline" style="margin:14px 0 2px">Your starters <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(${only.length ? `following ${roster.filter((p) => only.includes(p.key)).length} of ${roster.length}` : "following all"})</span></div>
+    ${roster.map((p) => `<div class="set-r" style="min-height:48px;padding:8px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc(p.pos)} · ${esc(p.team)}${teams.length > 1 ? ` · ${esc(p.league)}` : ""}</div></div>
+      <label class="switch"><input type="checkbox" data-change="follow-only" data-key="${attr(p.key)}" ${!only.length || only.includes(p.key) ? "checked" : ""} aria-label="Follow ${attr(p.name)}"><span></span></label></div>`).join("")}
+    ${only.length ? `<button class="btn btn--sm" style="margin-top:6px" data-act="follow-all">Follow all my starters</button>` : ""}` : "";
+  const results = arr(ui.followResults);
+  const pickIds = picks.map((p) => p.id);
+  const extra = `<div class="overline" style="margin:16px 0 6px">Also follow any player</div>
+    <input class="input" placeholder="Search players, e.g. Chase" value="${attr(ui.followQ || "")}" data-input="follow-q" autocomplete="off" autocapitalize="off" aria-label="Search players">
+    ${results.length ? `<div style="margin-top:6px">${results.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc(p.pos)} · ${esc(p.team)}</div></div>
+      ${pickIds.includes(p.id) ? `<span class="muted" style="font-size:13px">Following</span>` : `<button class="btn btn--sm" data-act="follow-add" data-id="${attr(p.id)}">Follow</button>`}</div>`).join("")}</div>` : ui.followQ && ui.followQ.length >= 2 && !ui.followBusy ? `<div class="muted" style="font-size:13px;margin-top:8px">${esc(ui.followMsg || "No players found")}</div>` : ""}
+    ${picks.length ? `<div class="overline" style="margin:14px 0 2px">Your picks</div>${picks.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc(p.pos)}${p.team ? ` · ${esc(p.team)}` : ""}</div></div>
+      <button class="btn btn--sm" data-act="follow-remove" data-id="${attr(p.id)}">Remove</button></div>`).join("")}` : ""}`;
+  const errs = arr(F.errors).map((e) => `<div class="t2" style="font-size:12.5px;color:var(--break-ink);margin-bottom:6px">${esc(e)}</div>`).join("");
+  return `${sec("Who to follow", { key: "s-follow" })}<div class="card card-pad" data-key="follow" id="follow">
+    <div class="muted" style="font-size:13px;margin-bottom:8px">When a player you follow scores, breaks a big play or turns it over, the TV goes there live if it's safe, or saves it as a replay. Players you choose here also pull the TV toward their game while they have the ball.</div>
+    ${errs}${teamRows}${players}${extra}</div>`;
+}
+CHANGES["follow-team"] = (el) => {
+  const all = arr(get(app.S, "follow.teams")).map((t) => t.key);
+  const cur = cfg("fantasy.follow.teams") || [];
+  let sel = cur.length ? [...cur] : [...all];
+  sel = el.checked ? [...new Set([...sel, el.dataset.key])] : sel.filter((k) => k !== el.dataset.key);
+  if (!sel.length) { el.checked = true; toast("Keep at least one team, or use Your picks only", "warn"); return; }
+  setPending("fantasy.follow.teams", sameSet(sel, all) ? [] : sel);
+  rerender();
+};
+CHANGES["follow-only"] = (el) => {
+  const all = arr(get(app.S, "follow.roster")).map((p) => p.key);
+  const cur = cfg("fantasy.follow.only") || [];
+  let sel = cur.length ? [...cur] : [...all];
+  sel = el.checked ? [...new Set([...sel, el.dataset.key])] : sel.filter((k) => k !== el.dataset.key);
+  if (!sel.length) { el.checked = true; toast("Follow at least one starter (turn fantasy off by clearing your league)", "warn"); return; }
+  setPending("fantasy.follow.only", sameSet(sel, all) ? [] : sel);
+  rerender();
+};
+ACTIONS["follow-all"] = () => { setPending("fantasy.follow.only", []); rerender(); };
+INPUTS["follow-q"] = (el) => {
+  ui.followQ = el.value;
+  clearTimeout(INPUTS["follow-q"].t);
+  INPUTS["follow-q"].t = setTimeout(async () => {
+    const q = ui.followQ.trim();
+    if (q.length < 2) { ui.followResults = []; rerender(); return; }
+    ui.followBusy = true;
+    try {
+      const r = await api(`/api/fantasy/players?q=${encodeURIComponent(q)}`);
+      if (q !== (ui.followQ || "").trim()) return;   // typed more meanwhile
+      ui.followResults = arr(r && r.players);
+      ui.followMsg = r && r.ok === false ? r.message : "";
+    } catch (e) { ui.followResults = []; ui.followMsg = e.message; }
+    finally { ui.followBusy = false; rerender(); }
+  }, 300);
+};
+async function savePicks(ids, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { fantasy: { follow: { players: ids } } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(msg, "ok"); vibrate(15);
+    app.settings = null; await loadSettings(true);
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["follow-add"] = (el) => {
+  const ids = (get(app.settings, "config.fantasy.follow.players") || []).filter((x) => x !== el.dataset.id);
+  const p = arr(ui.followResults).find((x) => x.id === el.dataset.id);
+  savePicks([...ids, el.dataset.id], `Following ${p ? p.name : "player"}`);
+};
+ACTIONS["follow-remove"] = (el) => {
+  const ids = (get(app.settings, "config.fantasy.follow.players") || []).filter((x) => x !== el.dataset.id);
+  savePicks(ids, "Removed");
+};
 
 /* ---------- pending changes ---------- */
 function setPending(path, value) {

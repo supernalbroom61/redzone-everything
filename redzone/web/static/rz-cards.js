@@ -218,6 +218,12 @@ export function fantasyCard(f) {
       <div class="grow"><div class="t1" style="font:650 15px/1.25 var(--font-ui)">Fantasy isn't connected</div><div class="t2" style="font-size:13px;color:var(--text-2);margin-top:3px">${esc(f.error)}</div></div></div>
       <button class="btn btn--sm btn--block" style="margin-top:12px" data-act="go-fantasy">${icon("sliders")}Set up fantasy</button></div>`;
   }
+  if (f.has_matchup === false) {   // just players you picked, no fantasy league
+    const picked = arr(f.starters).filter((p) => p.picked);
+    return `<div class="card fan" data-key="fan"><div class="t1" style="font:650 15px/1.25 var(--font-ui)">Following ${picked.length} player${picked.length === 1 ? "" : "s"}</div>
+      ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">🏈 ${esc(x.label)}</div>`).join("")}
+      <div class="fan-st">${picked.slice(0, 8).map((p) => `<span class="fan-p mine">${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div></div>`;
+  }
   const my = num(f.my_points, NaN), op = num(f.opp_points, NaN);
   const both = Number.isFinite(my) && Number.isFinite(op);
   const share = both && my + op > 0 ? (my / (my + op)) * 100 : 50;
@@ -233,7 +239,7 @@ export function fantasyCard(f) {
     <div class="fan-bar" style="--p:${share.toFixed(1)}"><i></i></div>
     ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">🏈 ${esc(x.label)}</div>`).join("")}</div>` : ""}
     ${arr(f.leagues).length > 1 ? `<div class="t2 muted" style="font-size:12px;margin-top:8px">Following ${arr(f.leagues).filter((l) => !l.error).length} leagues</div>` : ""}
-    ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}">${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
+    ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}"${p.picked ? ' title="You picked this player"' : ""}>${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
   </div>`;
 }
 function avatarInit(p, ring) {

@@ -52,7 +52,7 @@ async def fetch(client: httpx.AsyncClient, league_id: str, season: int, team_id:
         m.error = "fantasy returned something that isn't JSON"
         return m
     m = parse(d, team_id, (_env("ESPN_SWID") or "").upper())
-    m.provider, m.league = "espn", (d.get("settings") or {}).get("name") or f"ESPN {league_id}"
+    m.provider, m.league, m.key = "espn", (d.get("settings") or {}).get("name") or f"ESPN {league_id}", f"espn:{league_id}"
     return m
 
 

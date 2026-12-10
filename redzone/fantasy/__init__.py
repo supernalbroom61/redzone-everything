@@ -26,6 +26,12 @@ class Starter:
     mine: bool
     espn_id: str = ""  # ESPN athlete id; "" = match by name
     league: str = ""   # which of your fantasy leagues (when you follow more than one)
+    picked: bool = False  # you chose this player specifically (Settings → Fantasy → Who to follow)
+
+    @property
+    def key(self) -> str:
+        """Stable id for settings: the ESPN athlete id, else the name."""
+        return self.espn_id or self.name
 
 
 @dataclass
@@ -39,6 +45,7 @@ class Matchup:
     error: str = ""
     provider: str = ""
     league: str = ""
+    key: str = ""      # "sleeper:<league id>" / "espn:<league id>": which team to follow, in settings
     others: list["Matchup"] = field(default_factory=list)   # your other leagues, merged into starters
 
 
@@ -51,7 +58,7 @@ def merge(ms: list[Matchup]) -> Matchup | None:
         return ms[0]
     head = good[0]
     out = Matchup(head.me, head.opponent, head.my_points, head.opp_points, [], head.fetched, "", head.provider,
-                  head.league, good[1:])
+                  head.league, head.key, good[1:])
     seen: set[tuple] = set()
     for m in good:
         for s in m.starters:
@@ -60,6 +67,39 @@ def merge(ms: list[Matchup]) -> Matchup | None:
                 seen.add(key)
                 out.starters.append(s)
     return out
+
+
+def select(leagues: list[Matchup], teams: list[str] | None = None, only: list[str] | None = None,
+           picks: list[Starter] | None = None) -> Matchup | None:
+    """Who to follow, from your settings:
+      teams - which fantasy teams (Matchup.key); empty = all of them
+      only  - which of YOUR starters (Starter.key); empty = all of them. Opponents' starters are unaffected.
+      picks - any players you chose to follow, fantasy team or not
+    Players you chose (only or picks) are marked picked: they also boost a game while they're on the field."""
+    chosen = [m for m in leagues if not teams or m.key in teams]
+    base = merge(chosen)
+    if base is None and not picks:
+        return None
+    if base is None:
+        base = Matchup(league="your picks")
+    else:
+        base = Matchup(base.me, base.opponent, base.my_points, base.opp_points, list(base.starters), base.fetched,
+                       base.error, base.provider, base.league, base.key, base.others)
+    if only:
+        want = set(only)
+        base.starters = [s if not s.mine else Starter(s.name, s.pos, s.team, True, s.espn_id, s.league, True)
+                         for s in base.starters if not s.mine or s.key in want]
+    have = {s.key: i for i, s in enumerate(base.starters) if s.mine}
+    for p in picks or []:
+        if p.key in have:
+            s = base.starters[have[p.key]]
+            base.starters[have[p.key]] = Starter(s.name, s.pos, s.team, True, s.espn_id, s.league, True)
+        else:
+            base.starters.append(Starter(p.name, p.pos, p.team, True, p.espn_id, p.league or "your picks", True))
+            have[p.key] = len(base.starters) - 1
+    if picks and base.error and not chosen:
+        base.error = ""
+    return base
 
 
 def boosts(m: Matchup | None, g: GameState, mine_pts: float, opp_pts: float) -> tuple[float, str] | None:
@@ -167,11 +207,21 @@ def tag_plays(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mod
     return out
 
 
-def on_field(m: Matchup | None, g: GameState) -> list[Starter]:
-    """Your starters in this game whose team has the ball right now."""
-    if m is None or g.league != League.NFL or not g.situation.possession:
+def on_field(m: Matchup | None, g: GameState, picked_only: bool = False) -> list[Starter]:
+    """Your starters in this game whose team has the ball right now (with picked_only: just the ones you chose)."""
+    if m is None or g.league != League.NFL or g.phase != Phase.LIVE or not g.situation.possession:
         return []
-    return [s for s in m.starters if s.mine and s.team == g.situation.possession and s.pos not in ("D/ST", "K")]
+    return [s for s in m.starters if s.mine and (s.picked or not picked_only)
+            and s.team == g.situation.possession and s.pos not in ("D/ST", "K")]
+
+
+def picked_boost(m: Matchup | None, g: GameState, pts: float) -> tuple[float, str] | None:
+    """A small, steady boost while a player you chose has the ball: the TV leans toward following them."""
+    here = on_field(m, g, picked_only=True)
+    if not here or pts <= 0:
+        return None
+    names = ", ".join(_last(s.name) for s in here[:2])
+    return pts, f"{names} on the field"
 
 
 # Back-compat: `fantasy.parse` / `fantasy.fetch` are ESPN's.

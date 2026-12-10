@@ -115,7 +115,7 @@ async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "") -
             out.append(Matchup(fetched=time.time(), error=f"Sleeper league {lid}: {e}", provider="sleeper"))
             continue
         m = parse(rosters, users, matchups, uid, pmap)
-        m.provider, m.league = "sleeper", lg.get("name") or f"Sleeper {lid}"
+        m.provider, m.league, m.key = "sleeper", lg.get("name") or f"Sleeper {lid}", f"sleeper:{lid}"
         for s in m.starters:
             s.league = m.league
         out.append(m)
@@ -162,3 +162,37 @@ def _pts(mu: dict | None) -> float | None:
         return round(float(mu["points"]), 1)
     except (TypeError, ValueError):
         return None
+
+
+# --- any player, fantasy team or not ------------------------------------------------
+
+def search(pmap: dict, q: str, limit: int = 12) -> list[dict]:
+    """Players whose name matches q (best first): [{id, name, pos, team}]. Only players on an NFL team."""
+    q = " ".join(q.lower().split())
+    if len(q) < 2:
+        return []
+    hits = []
+    for pid, p in pmap.items():
+        if not p.get("team") or p.get("pos") == "D/ST":
+            continue
+        name = (p.get("name") or "").lower()
+        last = name.split()[-1] if name else ""
+        if name.startswith(q) or last.startswith(q):
+            rank = 0
+        elif q in name:
+            rank = 1
+        else:
+            continue
+        hits.append((rank, len(name), name, pid, p))
+    hits.sort(key=lambda h: h[:3])
+    return [{"id": pid, "name": p["name"], "pos": p["pos"], "team": p["team"]} for *_, pid, p in hits[:limit]]
+
+
+def resolve(pmap: dict, ids: list[str]) -> list[Starter]:
+    """Your picked players (Sleeper player ids) as followable Starters, with their current team."""
+    out = []
+    for pid in ids or []:
+        p = pmap.get(str(pid))
+        if p and p.get("team"):
+            out.append(Starter(p["name"], p["pos"], p["team"], True, p.get("espn_id", ""), "your picks", True))
+    return out
