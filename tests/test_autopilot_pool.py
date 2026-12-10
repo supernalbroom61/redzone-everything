@@ -91,3 +91,19 @@ async def _groups(tmp_path):
     e.decide()
     assert e.decider.user.excluded(nfl.game_id) == (not e.in_groups(nfl, {"myteams"}))
     assert not e.decider.user.excluded(nba[1].game_id) and not e.decider.user.excluded(nba[0].game_id)
+
+
+def test_big_plays_newest_first_and_baskets_left_out(tmp_path):
+    import time
+    from redzone.models import Play
+    e = _engine(tmp_path)
+    nfl = next(g for g in e.merger.games.values() if g.league == League.NFL)
+    nba = next(g for g in e.merger.games.values() if g.league == League.NBA and g.phase == Phase.LIVE)
+    now = time.time()
+    nfl.recent_plays = [Play("t1", "J. Daniels pass to T. McLaurin for 34 yds, TOUCHDOWN", "td", True, wallclock=now - 60),
+                        Play("t0", "Run for 3 yards", "rush", False, wallclock=now - 30)]
+    nba.recent_plays = [Play("b1", "Curry makes layup", "shot", True, wallclock=now - 10),
+                        Play("b2", "Curry steals the ball", "turnover", False, wallclock=now - 5)]
+    big = e.snapshot()["big_plays"]
+    assert [x["play_id"] for x in big] == ["b2", "t1"]   # a basket isn't a big play; a 3-yard run isn't either
+    assert big[1]["matchup"] == nfl.matchup and big[1]["kind"] == "td"

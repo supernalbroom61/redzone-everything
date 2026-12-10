@@ -1201,6 +1201,7 @@ class Engine:
                      "control_note": self.control.note, "mic": self.mic is not None, "announcer_hint": ""},
             "now": now, "next": nxt, "standby": self._standby_view(), "games": games,
             "autopilot": self._autopilot_view(),
+            "big_plays": self._big_plays_view(),
             "queue": [self._queue_item(m) for m in sorted(dec.queue, key=lambda m: -m.value)[:10]],
             "log": self._log(),
             "server_time": time.time(),
@@ -1273,6 +1274,44 @@ class Engine:
                 "picks": [{"id": pid, **{k: pd[pid][k] for k in ("name", "pos", "team")}} if pid in pd
                           else {"id": pid, "name": f"player {pid}", "pos": "", "team": ""}
                           for pid in self.cfg.get("fantasy.follow.players") or []]}
+
+    BIG_KINDS = ("td", "turnover", "goal", "hr", "red_card", "penalty_goal")
+
+    def _big_plays_view(self, limit: int = 8) -> list[dict]:
+        """The latest big plays across today's games (touchdowns, goals, homers, turnovers), newest first,
+        with who made them when the summary names them. Your followed players' plays are marked."""
+        out = []
+        now = time.time()
+        for gid, g in self.merger.games.items():
+            if g.league not in self._leagues() or g.league == League.GOLF or not self.in_scope(g):
+                continue
+            plays = list(g.recent_plays)
+            if g.last_play and all(p.id != g.last_play.id for p in plays):
+                plays.append(g.last_play)
+            hoops = g.league in (League.NBA, League.NCAAM, League.NCAAW)
+            for p in plays:
+                t = p.wallclock or p.seen_at or 0
+                if not p.id or now - t > 3 * 3600:
+                    continue
+                if not (p.kind in self.BIG_KINDS or (p.scoring and not hoops) or self._follow_memo.get(p.id)):
+                    continue
+                out.append({"game_id": gid, "play_id": p.id, "matchup": g.matchup, "league": g.league.value,
+                            "text": p.text, "kind": p.kind, "at": t, "mine": self._follow_memo.get(p.id, ""),
+                            "player": None, "headshot": None, "team": None})
+        out.sort(key=lambda x: -x["at"])
+        out = out[:limit]
+        for item in out:   # who made it: the summary's athletes, where we have the summary
+            g, summary = self.merger.games.get(item["game_id"]), self.summaries.get(item["game_id"])
+            if g is None or summary is None:
+                continue
+            try:
+                p = next((x for x in espn.flatten_plays(g.league, summary) if str(x.get("id")) == item["play_id"]), None)
+                a = espn.play_athlete(g.league, p, espn.athletes(g.league, summary)) if p else None
+                if a:
+                    item.update(player=a["name"], headshot=a["headshot"], team=a.get("team"))
+            except Exception:
+                log.debug("big play enrich failed", exc_info=True)
+        return out
 
     def _queue_item(self, m) -> dict:
         """A catch-up replay card: who made the play (headshot) and for which team."""

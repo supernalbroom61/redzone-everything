@@ -3,11 +3,11 @@
    2. Today's games: Must watch / Auto / Skip, one tap each.
    3. Everything you follow, with a one-tap remove. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=36";
-import { patch } from "./rz-dom.js?v=36";
-import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=36";
-import { toast } from "./rz-sheet.js?v=36";
-import { api } from "./rz-api.js?v=36";
+import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=37";
+import { patch } from "./rz-dom.js?v=37";
+import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=37";
+import { toast } from "./rz-sheet.js?v=37";
+import { api } from "./rz-api.js?v=37";
 
 const ui = app.ui;
 ui.fq = ui.fq || "";

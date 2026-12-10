@@ -1,10 +1,11 @@
 /* RedZone Everything — Lab: Screen Lab labeling, stream delay + "I just saw it", auto-tuner, backtests, votes. */
 
-import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=36";
-import { patch } from "./rz-dom.js?v=36";
-import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=36";
-import { toast } from "./rz-sheet.js?v=36";
-import { api, act } from "./rz-api.js?v=36";
+import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=37";
+import { patch } from "./rz-dom.js?v=37";
+import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=37";
+import { toast } from "./rz-sheet.js?v=37";
+import { api, act } from "./rz-api.js?v=37";
+import { timeline } from "./rz-now.js?v=37";
 
 let loading = null;
 export async function loadLab(force = false) {
@@ -44,7 +45,7 @@ export function renderLab(root) {
     ${sec("Screen Lab", { key: "s-pad", aside: "What's on your TV?" })}${pad}
     ${sec("Stream delay", { key: "s-delay", aside: "How far behind live you are" })}${delay}
     ${sec("Your votes", { key: "s-votes" })}${votes}
-    ${tuner()}${backtests()}`);
+    ${tuner()}${backtests()}${timeline(S)}`);
 }
 
 function delayRow(d) {

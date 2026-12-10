@@ -6,18 +6,19 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=36";
-import { patch, flash } from "./rz-dom.js?v=36";
-import { icon } from "./rz-ui.js?v=36";
-import { startStream, act } from "./rz-api.js?v=36";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=36";
-import { renderNow, countdown } from "./rz-now.js?v=36";
-import { renderGames } from "./rz-games.js?v=36";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=36";
-import { renderBets } from "./rz-bets.js?v=36";
-import { renderLab, loadLab } from "./rz-lab.js?v=36";
-import { renderSettings, announce } from "./rz-settings.js?v=36";
-import { loadTeams } from "./rz-detail.js?v=36";
+} from "./rz-core.js?v=37";
+import { patch, flash } from "./rz-dom.js?v=37";
+import { icon } from "./rz-ui.js?v=37";
+import { startStream, act } from "./rz-api.js?v=37";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=37";
+import { renderNow, countdown } from "./rz-now.js?v=37";
+import { renderGames } from "./rz-games.js?v=37";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=37";
+import { renderBets } from "./rz-bets.js?v=37";
+import { renderLab, loadLab } from "./rz-lab.js?v=37";
+import { renderSettings, announce } from "./rz-settings.js?v=37";
+import { loadTeams } from "./rz-detail.js?v=37";
+import { openTV, renderTV } from "./rz-tv.js?v=37";
 
 const TABS = ["now", "follow", "games", "bets", "lab", "settings"];
 const SCREENS = { now: renderNow, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
@@ -35,6 +36,7 @@ function render() {
   chrome();
   renderScreen(app.tab);
   updateSheets();
+  renderTV();
 }
 hooks.render = render;
 hooks.renderScreen = renderScreen;
@@ -201,10 +203,12 @@ ACTIONS["banner-resume"] = (el) => act("resume", {}, el);
 installImages();
 installEvents();
 const first = (location.hash || "").slice(1) || (Q.get("tab") || "") || store.get("tab", "now");
+const tvFirst = first === "tv" || Q.get("tv") === "1";
 go(TABS.includes(first) ? first : "now", { initial: true });
+if (tvFirst) openTV({ full: false });   // browsers only allow full screen after a press, so F or the button does that
 render();
 startStream({ state: applyState, conn });
 setTimeout(() => loadTeams().then(() => render()), 1500);
 conn(MOCK ? "mock" : "wait");
-setInterval(tick, 1000);
+setInterval(() => { tick(); renderTV(); }, 1000);
 window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.includes(t) && t !== app.tab) go(t); });

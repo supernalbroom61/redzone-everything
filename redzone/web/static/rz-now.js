@@ -5,13 +5,13 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=36";
-import { patch } from "./rz-dom.js?v=36";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=36";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=36";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=36";
-import { act } from "./rz-api.js?v=36";
-import { homeSports, autoBlock, fantasyBoard } from "./rz-home.js?v=36";
+} from "./rz-core.js?v=37";
+import { patch } from "./rz-dom.js?v=37";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=37";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=37";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=37";
+import { act } from "./rz-api.js?v=37";
+import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=37";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -37,12 +37,14 @@ export function renderNow(root) {
     autoBlock(S),
     fantasyBoard(S),
     S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
+    betsBlock(S),
     homeSports(S),
+    bigPlays(S),
+    topPlayers(S),
+    S.fpl && (arr(S.fpl.players).some((x) => x.playing) || S.fpl.error) ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl", live: true })}${fplCard(S.fpl)}</div>` : "",   // only while your FPL team is playing
     standby(S),
     nextUp(S),
-    S.fpl && (arr(S.fpl.players).some((x) => x.playing) || S.fpl.error) ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl", live: true })}${fplCard(S.fpl)}</div>` : "",   // only while your FPL team is playing
     queue(S),
-    timeline(S),
   ].join("");
   patch(root, html);
   if (ghost) heroSwitch(root, ghost);
@@ -61,6 +63,7 @@ function modeRow(S) {
       ${focused && fg ? `<span class="logo-pair">${logo(fg.away, { size: 20 })}${logo(fg.home, { size: 20 })}</span>` : icon(focused ? "target" : "autopilot")}
       <span class="lbl"><small>${esc(sub)}</small><span class="ell" style="display:block;max-width:150px">${esc(label)}</span></span>${icon("chevron-down", "chev")}
     </button>
+    <button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button>
     <span class="state-txt" data-s="${attr(st)}">${m.mic ? `${icon("mic", "ico--xs")}` : ""}<i></i>${esc(STATE_LABEL[st] || "Idle")}${liveN ? ` · ${liveN} live` : ""}</span>
   </div>`;
 }
@@ -168,7 +171,7 @@ function queue(S) {
   }).join("")}</div>`;
 }
 
-function timeline(S) {
+export function timeline(S) {
   const log = arr(S.log).slice(0, 12);
   const allDry = log.length && log.every((l) => l.dry_run);
   const head = sec("Recent switches", { key: "sec-log", aside: allDry ? "Dry run" : "" });

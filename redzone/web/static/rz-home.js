@@ -4,11 +4,12 @@
    with Must watch / Auto / Skip. Fantasy: which of your teams, and which starters, to follow.
    Plus a short list of your bets, with a link to the Bets tab. */
 
-import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate } from "./rz-core.js?v=36";
-import { icon, leagueImg, sec } from "./rz-ui.js?v=36";
-import { toast } from "./rz-sheet.js?v=36";
-import { api } from "./rz-api.js?v=36";
-import { row, gameRow, loadFollow } from "./rz-follow.js?v=36";
+import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=37";
+import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=37";
+import { toast, confirmSheet } from "./rz-sheet.js?v=37";
+import { api } from "./rz-api.js?v=37";
+import { row, gameRow, loadFollow } from "./rz-follow.js?v=37";
+import { loadTeams, teamList } from "./rz-detail.js?v=37";
 
 const ui = app.ui;
 ui.hq = ui.hq || {};       // search text per sport
@@ -62,14 +63,42 @@ function gamesList(sp, list) {
     ${list.length > 4 ? `<button class="btn btn--sm btn--block hs-more" data-act="hs-all" data-k="${attr(sp.k)}">${all ? "Show fewer" : `Show all ${list.length} games`}</button>` : ""}`;
 }
 
+const GROUP_OF = (sp) => sp.k;   // the Auto group with the same name as the sport row
+function teamPicker(sp) {
+  if (sp.k === "golf") return "";
+  if (!app.teams) { loadTeams().then(rerender); return `<div class="muted hs-none">Loading teams…</div>`; }
+  const mine = new Set(followedIn(sp.leagues).filter((x) => x.kind === "team").map((x) => `${x.league}:${x.id}`));
+  const playing = new Set(todayIn(sp.leagues).flatMap((g) => [`${g.league}:${get(g, "home.abbr")}`, `${g.league}:${get(g, "away.abbr")}`]));
+  const big = sp.leagues.some((lg) => teamList(lg).length > 40);   // college: hundreds of teams
+  let rows = sp.leagues.flatMap((lg) => teamList(lg).map((t) => ({ ...t, lg, k: `${lg}:${t.abbr}` })));
+  if (big && !ui.hallTeams?.[sp.k]) rows = rows.filter((t) => mine.has(t.k) || playing.has(t.k));
+  rows.sort((a, b) => mine.has(b.k) - mine.has(a.k) || playing.has(b.k) - playing.has(a.k) || String(a.name).localeCompare(String(b.name)));
+  const two = sp.leagues.length > 1;
+  const chips = rows.map((t) => {
+    const on = mine.has(t.k);
+    return `<button class="tp ${on ? "on" : ""}" data-act="fl-toggle" data-on="${on ? 0 : 1}" data-kind="team" data-league="${attr(t.lg)}" data-id="${attr(t.abbr)}" data-name="${attr(t.short || t.name || t.abbr)}" aria-pressed="${on}" title="${attr(t.name)}">
+      ${logo({ abbr: t.abbr, logo: t.logo || "", color: t.color || "" }, { size: 22 })}<span class="ell">${esc(t.short || t.abbr)}</span>${two ? `<small>${t.lg === "ncaaw" ? "W" : "M"}</small>` : ""}${playing.has(t.k) ? '<i class="tp-dot" title="Plays today"></i>' : ""}</button>`;
+  }).join("");
+  return `<div class="tp-grid">${chips || `<span class="muted hs-none">No teams playing today. Search below for yours.</span>`}</div>
+    ${big ? `<button class="hs-link" data-act="hs-allteams" data-k="${attr(sp.k)}">${ui.hallTeams?.[sp.k] ? "Show only teams playing today" : "Show every team"}</button>` : ""}`;
+}
 function sportBody(sp) {
   const mine = followedIn(sp.leagues);
+  const players = mine.filter((x) => x.kind === "player");
   const list = todayIn(sp.leagues);
   const off = sp.leagues.every((lg) => ON_LEAGUES(app.S)[lg] === false);
+  const groups = arr(get(app.S, "autopilot.groups")), anyLive = groups.includes(GROUP_OF(sp));
+  const nLive = liveIn(sp.leagues).length;
   return `${off ? `<div class="hs-off">${icon("info")}<span>${esc(sp.title)} is turned off in Settings, so the TV won't go there.</span></div>` : ""}
-    <div class="hs-sub">You follow</div>
-    ${mine.length ? `<div class="fl-list hs-mine">${mine.map((x) => row(x, { following: true })).join("")}</div>`
-      : `<div class="muted hs-none">Nobody yet. Search below: their games get a boost, and their big plays are caught live or replayed.</div>`}
+    <div class="hs-sw au-any"><div class="grow"><div class="t1">Any live ${esc(sp.k === "golf" ? "golf" : sp.title)} game</div>
+      <div class="t2 muted">${anyLive ? "Auto can switch to every one" : "Off: Auto only goes to the teams and players you pick"}${nLive ? ` · ${nLive} live now` : ""}</div></div>
+      <label class="switch"><input type="checkbox" data-change="hs-anylive" data-k="${attr(GROUP_OF(sp))}" ${anyLive ? "checked" : ""} aria-label="Any live ${attr(sp.title)} game"><span></span></label></div>
+    <div class="hs-sub">${sp.k === "golf" ? "Your golfers" : sp.k === "ncaa" ? "Your bracket teams" : "Your teams"} <span class="muted">· tap to pick</span>
+      ${mine.length ? `<button class="hs-link" data-act="hs-clearsport" data-k="${attr(sp.k)}">Deselect all</button>` : ""}</div>
+    ${teamPicker(sp)}
+    ${players.length || sp.k === "golf" ? `<div class="hs-sub">${sp.k === "golf" ? "Following" : "Your players"}</div>` : ""}
+    ${players.length ? `<div class="fl-list hs-mine">${players.map((x) => row(x, { following: true })).join("")}</div>`
+      : sp.k === "golf" ? `<div class="muted hs-none">No golfers yet. Search below.</div>` : ""}
     ${searchBox(sp)}
     ${gamesList(sp, list)}`;
 }
@@ -113,7 +142,7 @@ function fantasyScore(S) {   // your live points, right on the row
   return `<span class="hs-score ${lead >= 0 ? "up" : "down"}"><b>${my.toFixed(1)}</b><small>${Number.isFinite(op) ? `${lead >= 0 ? "+" : ""}${lead.toFixed(1)}` : "pts"}</small></span>`;
 }
 
-function betsBlock(S) {
+export function betsBlock(S) {
   const bets = arr(S.bets);
   if (!bets.length) {
     return `${sec("Your bets", { key: "hs-sec-b" })}<button class="card hs-betnone" data-key="hs-bets" data-act="hs-go" data-tab="bets">${icon("ticket")}<span class="grow"><b>Track a bet</b><small>Spreads, totals and moneylines: the TV sweats them with you.</small></span>${icon("chevron-right")}</button>`;
@@ -146,7 +175,7 @@ export function homeSports(S) {
     return `<div class="hs ${open ? "open" : ""}" data-key="hs:${attr(sp.k)}">${head(sp, summary, live, right)}
       ${open ? `<div class="hs-body" id="hs-${attr(sp.k)}">${sp.k === "fantasy" ? fantasyBody() : sportBody(sp)}</div>` : ""}</div>`;
   }).join("");
-  return `${sec("Your sports", { key: "hs-sec" })}<div class="card hs-list" data-key="hs-list">${blocks}</div>${betsBlock(S)}`;
+  return `${sec("Your sports", { key: "hs-sec" })}<div class="card hs-list" data-key="hs-list">${blocks}</div>`;
 }
 
 /* ---------- what Auto switches between: games and channels ---------- */
@@ -307,7 +336,57 @@ export function fantasyBoard(S) {
   return `${sec("Fantasy scoreboard", { n: rows.length, key: "fb-sec", aside: boards.length ? `Following ${on} of ${boards.length}` : "" })}<div class="card fl-list fb" data-key="fb">${rows.join("")}</div>`;
 }
 
+/* ---------- big plays and top players (in place of the switch log, which lives in Lab now) ---------- */
+const KIND_TAG = { td: "TD", goal: "Goal", penalty_goal: "Goal", hr: "HR", turnover: "Turnover", red_card: "Red card", fg: "FG" };
+const followedNames = () => new Set([...arr(app.follow).filter((x) => x.kind === "player").map((x) => x.name),
+  ...arr(get(app.S, "fantasy.starters")).filter((p) => p.mine).map((p) => p.name)].map((n) => String(n).toLowerCase()));
+export function bigPlays(S) {
+  const list = arr(S.big_plays).slice(0, 6);
+  if (!list.length) return "";
+  return `${sec("Big plays", { n: list.length, key: "bp-sec", live: true })}<div class="card fl-list bp" data-key="bp">${list.map((b) => {
+    const mine = !!b.mine;
+    return `<button class="bp-row ${mine ? "mine" : ""}" data-act="open-game" data-gid="${attr(b.game_id)}">
+      ${b.player || b.headshot ? avatar({ name: b.player, headshot: b.headshot }, { size: 40 }) : `<span class="bp-lg">${leagueImg(b.league)}</span>`}
+      <div class="grow"><div class="bp-top"><span class="bp-tag k-${attr(b.kind)}">${esc(KIND_TAG[b.kind] || "Score")}</span><span class="muted ell">${esc(b.matchup)} · ${esc(fmtAgo(b.at))}</span></div>
+        <div class="t1 bp-txt">${esc(mine ? b.mine : b.text)}</div>${mine ? `<div class="t2 muted ell">${esc(b.text)}</div>` : ""}</div></button>`;
+  }).join("")}</div>`;
+}
+export function topPlayers(S) {
+  const mineN = followedNames();
+  const cards = [];
+  for (const g of games().filter((x) => phase(x) === "live")) {
+    for (const l of arr(g.leaders).slice(0, 2)) cards.push({ ...l, g, mine: mineN.has(String(l.name).toLowerCase()) });
+  }
+  if (!cards.length) return "";
+  cards.sort((a, b) => b.mine - a.mine);
+  return `${sec("Top players right now", { key: "tp-sec" })}<div class="tpl" data-key="tpl">${cards.slice(0, 10).map((l) =>
+    `<button class="tpl-c ${l.mine ? "mine" : ""}" data-act="open-game" data-gid="${attr(l.g.id)}">${avatar(l, { size: 46 })}
+      <b class="ell">${esc(l.short || l.name)}</b><span class="tpl-stat ell">${esc(l.stat)}</span><small class="ell">${esc(l.label)} · ${esc(l.team)}${l.mine ? " · yours" : ""}</small></button>`).join("")}</div>`;
+}
+
 /* ---------- actions ---------- */
+ACTIONS["hs-allteams"] = (el) => { ui.hallTeams = { ...(ui.hallTeams || {}), [el.dataset.k]: !(ui.hallTeams || {})[el.dataset.k] }; rerender(); };
+CHANGES["hs-anylive"] = async (el) => {
+  const k = el.dataset.k, A = app.S.autopilot = app.S.autopilot || {};
+  const cur = arr(A.groups), next = el.checked ? [...new Set([...cur, k])] : cur.filter((x) => x !== k);
+  A.groups = next; vibrate(10); rerender();
+  try {
+    const r = await api("/api/settings", { body: { changes: { autopilot: { groups: next } } } });
+    if (!r || r.ok === false) toast((r && r.message) || "Not saved", "warn");
+    else { app.settings = null; toast(el.checked ? `Auto: any live ${groupName(k)} game` : `Auto: only your ${groupName(k)} picks`, "ok"); }
+  } catch (e) { toast(e.message, "error"); }
+};
+ACTIONS["hs-clearsport"] = async (el) => {
+  const sp = SPORTS.find((x) => x.k === el.dataset.k);
+  const ok = await confirmSheet({ title: `Deselect all ${sp.title}?`, body: "You'll stop following every team and player here. You can pick them again any time.", ok: "Deselect all", danger: true });
+  if (!ok) return;
+  try {
+    const r = await api("/api/follow/clear", { body: { leagues: sp.k === "fantasy" ? ["nfl"] : sp.k === "ncaa" ? ["ncaa"] : sp.leagues } });
+    if (!r || r.ok === false) { toast((r && r.message) || "Not cleared", "warn"); return; }
+    app.follow = arr(r.following); app.settings = null;
+    toast(`Following nobody in ${sp.title}`, "ok"); rerender();
+  } catch (e) { toast(e.message, "error"); }
+};
 const rerender = () => hooks.renderScreen(app.tab);
 ACTIONS["hs-open"] = (el) => {
   const k = el.dataset.k;

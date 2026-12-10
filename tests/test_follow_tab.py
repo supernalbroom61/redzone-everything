@@ -94,3 +94,20 @@ def test_follow_api_round_trip(tmp_path):
     assert bad["ok"] is False
     r = c.post("/api/follow", json={"item": {"kind": "team", "league": "nfl", "id": "WSH", "name": "Commanders"}, "on": False}).json()
     assert not any(x["id"] == "WSH" and x["league"] == "nfl" for x in r["following"])
+
+
+def test_no_teams_at_first_and_deselect_all(tmp_path):
+    e = _engine(tmp_path)
+    assert not any(e.cfg.get(f"teams.{lg}") for lg in ("nfl", "nba", "nhl", "mlb"))   # none selected at first
+    follow.set_follow(e, {"kind": "team", "league": "nfl", "id": "WSH", "name": "Commanders"}, True)
+    follow.set_follow(e, {"kind": "team", "league": "nfl", "id": "KC", "name": "Chiefs"}, True)
+    follow.set_follow(e, {"kind": "player", "league": "nfl", "id": "4984", "name": "Terry McLaurin"}, True)
+    follow.set_follow(e, {"kind": "team", "league": "ncaam", "id": "DUKE", "name": "Duke"}, True)
+    follow.set_follow(e, {"kind": "team", "league": "nba", "id": "GS", "name": "Warriors"}, True)
+    follow.clear(e, ["nfl"])
+    assert e.cfg.get("teams.nfl") == [] and e.cfg.get("fantasy.follow.players") == []
+    assert e.cfg.get("teams.nba") == ["GS"]   # other sports untouched
+    follow.clear(e, ["ncaa"])
+    assert e.cfg.get("teams.ncaam") == []
+    with pytest.raises(ValueError):
+        follow.clear(e, ["darts"])

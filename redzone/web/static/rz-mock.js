@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=36";
+import { Q, num, nowS } from "./rz-core.js?v=37";
 
-const J = (p) => fetch(`/static/${p}?v=36`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=37`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -195,6 +195,12 @@ export async function mockApi(path, { method, body } = {}) {
   const b = body || {};
   let x;
   if (path === "/api/state") return copy(STATE);
+  if (path === "/api/follow/clear") {
+    const want = new Set((b.leagues || []).flatMap((lg) => (lg === "ncaa" ? ["ncaam", "ncaaw"] : [lg])));
+    for (const lg of want) { if (CONFIG.teams && CONFIG.teams[lg]) CONFIG.teams[lg] = []; if (FL_KEYS[lg]) cset(FL_KEYS[lg], []); }
+    applyConfig(); emit();
+    return { ok: true, message: "Cleared", following: flFollowing() };
+  }
   if (path === "/api/follow" && m === "GET") return { ok: true, following: flFollowing() };
   if (path === "/api/follow") return flSet(b.item || {}, b.on !== false);
   if (path.startsWith("/api/follow/search?")) {

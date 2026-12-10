@@ -196,6 +196,18 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         engine.broadcast()
         return {"ok": True, "message": msg, "following": follow.following(engine)}
 
+    @app.post("/api/follow/clear")
+    async def follow_clear(body: dict, engine: Engine = Depends(current)):
+        """Deselect all: unfollow every team and player in the given sports."""
+        from redzone import follow
+        try:
+            msg = follow.clear(engine, [str(x) for x in body.get("leagues") or []])
+        except (ValueError, ConfigError) as e:
+            return {"ok": False, "message": str(e)}
+        engine.decide()
+        engine.broadcast()
+        return {"ok": True, "message": msg, "following": follow.following(engine)}
+
     @app.get("/api/ncaaf/players")
     async def ncaaf_players(q: str = "", engine: Engine = Depends(current)):
         """College football players to follow: rosters of this week's teams you'd see and of your teams."""

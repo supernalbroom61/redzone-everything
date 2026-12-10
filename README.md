@@ -100,12 +100,24 @@ nothing is live it lets the Mac sleep normally.
   - the fantasy scoreboard: with more than one fantasy team, one row each (points, lead, players playing)
     with a switch to follow it; Fantasy Premier League shows while its gameweek is on;
   - your fantasy points, live;
+  - **Your bets**: the tensest ones first, with a link to the Bets tab;
   - **Your sports**: Fantasy Football, NFL, NCAA Football, NBA, NHL, March Madness and Golf (then Soccer and
     MLB). Tap one to open it. Fantasy: switch which of your fantasy teams, and which starters, the TV follows,
-    or add any player. Every other sport: who you follow there, a search to add teams or players, and
-    today's games with Must watch / Auto / Skip. NBA and NHL players can be followed without a fantasy team
-    (`nba.players`, `nhl.players`): their clutch buckets, goals and assists are caught live or replayed;
-  - **Your bets**: the tensest ones first, with a link to the Bets tab.
+    or add any player. Every other sport: every team as a chip to tap on or off (no teams are picked at first;
+    college shows today's teams and yours, with "Show every team" for the rest), an **Any live game** switch
+    that lets Auto use every live game in that sport, **Deselect all** (unfollows that sport's teams and
+    players), a search for players, and today's games with Must watch / Auto / Skip. NBA and NHL players can
+    be followed without a fantasy team (`nba.players`, `nhl.players`): their clutch buckets, goals and assists
+    are caught live or replayed;
+  - **Big plays**: the last few hours' touchdowns, goals, home runs and turnovers, newest first, yours marked;
+    tap one to watch that game;
+  - **Top players right now**: the stat leaders in live games, players you follow first.
+- **TV view** — the TV button next to Mode (or open the page at `/#tv`) fills the screen with the game on,
+  the score, your fantasy scores, big plays and a row of live games. It works with a TV remote, a keyboard
+  or a tap: arrows move, OK/Enter watches the highlighted game or presses the button, Back/Escape leaves.
+  Shortcuts: Space or Play/Pause pauses, N or Next skips, P or Previous goes back, F toggles full screen.
+  Open it in a browser on the TV (Silk on Fire TV), on a PC, or on a phone held sideways.
+  Default teams are empty (`teams.nfl` etc.), so pick your teams once.
 - **Follow** — the same choices for every sport on one page: one search for any team or player, today's
   games, and everything you follow.
 - **Focus** — *Autopilot* (best game anywhere), *Focus on a game* (stay on it during action; visit other
@@ -115,7 +127,7 @@ nothing is live it lets the Mac sleep normally.
   how the app knows what your screen is showing. Do it 3–4 times on each app the first night.
 - **👍/👎** — every vote is training data for the tuner.
 - **Bets** — add a bet in ~20 seconds; games where your bet is sweating get boosted.
-- **Lab** — backtest report cards, the auto-tuner, and the Screen Lab buttons.
+- **Lab** — backtest report cards, the auto-tuner, the Screen Lab buttons, and the log of recent switches.
 
 ## 4. How it decides (plain English)
 

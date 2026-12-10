@@ -197,3 +197,24 @@ def set_follow(e, item: dict, on: bool) -> str:
     if lg in ("nfl", "soccer") and kind == "player":
         e.refresh_fantasy()
     return f"Following {name}" if on else f"Stopped following {name}"
+
+
+def clear(e, leagues: list[str]) -> str:
+    """Deselect all: stop following every team and player in these sports ("ncaa" = both tournaments)."""
+    want = set()
+    for lg in leagues:
+        want |= {"ncaam", "ncaaw"} if lg == "ncaa" else {str(lg)}
+    teams = {lg: [] for lg in want if lg in TEAM_LEAGUES}
+    change: dict = {"teams": teams} if teams else {}
+    for lg in want & set(PLAYER_KEYS):
+        node = change
+        parts = PLAYER_KEYS[lg].split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = []
+    if not change:
+        raise ValueError("Nothing to clear")
+    e.cfg.update(change)
+    if want & {"nfl", "soccer"}:
+        e.refresh_fantasy()
+    return "Cleared: following nobody there now"
