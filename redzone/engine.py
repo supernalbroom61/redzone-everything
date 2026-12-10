@@ -308,13 +308,17 @@ class Engine:
             labels = fantasy.follow_labels(self.college_players(), g,
                                            int(self.cfg.get("fantasy.follow.min_yards", 15)), "off")
             emoji = "🏈"
-        elif self.fantasy is None:
-            return {}
         else:
             from redzone import fantasy
+            nba_mode = str(self.cfg.get("fantasy.follow.nba_plays", "clutch"))
             labels = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
-                                           str(self.cfg.get("fantasy.follow.opponent", "td_only")),
-                                           str(self.cfg.get("fantasy.follow.nba_plays", "clutch")))
+                                           str(self.cfg.get("fantasy.follow.opponent", "td_only")), nba_mode) \
+                if self.fantasy is not None else {}
+            if g.league in (League.NBA, League.NHL):   # players you picked outside fantasy, too
+                picked = fantasy.follow_labels(self.picked_players(g.league.value), g, 15, "off", nba_mode)
+                labels = {**picked, **labels}
+            if not labels:
+                return {}
             emoji = {League.NBA: "🏀", League.NHL: "🏒"}.get(g.league, "🏈")
         for pid, label in labels.items():
             if (g.game_id, pid) in self._follow_seen:
@@ -375,15 +379,20 @@ class Engine:
         out.sort(key=lambda x: x["name"])
         return out[:limit]
 
-    def college_players(self):
-        """College football players you follow (ncaaf.players: "espn id|Name|TEAM|POS"), as followable starters."""
+    def picked_players(self, sport: str):
+        """Players you follow outside fantasy (<sport>.players: "espn id|Name|TEAM|POS"), as followable starters.
+        sport: ncaaf | nba | nhl."""
         from redzone import fantasy
         out = []
-        for x in self.cfg.get("ncaaf.players") or []:
+        for x in self.cfg.get(f"{sport}.players") or []:
             pid, name, team, pos = (str(x).split("|") + ["", "", "", ""])[:4]
             if pid and team:
-                out.append(fantasy.Starter(name or pid, pos, team, True, pid, "college", True, sport="ncaaf"))
-        return fantasy.Matchup(league="college players", starters=out) if out else None
+                out.append(fantasy.Starter(name or pid, pos, team, True, pid, f"{sport} players", True, sport=sport))
+        return fantasy.Matchup(league=f"{sport} players", starters=out) if out else None
+
+    def college_players(self):
+        """College football players you follow (ncaaf.players), as followable starters."""
+        return self.picked_players("ncaaf")
 
     async def ncaaf_players(self, q: str = "", limit: int = 25) -> list[dict]:
         """Search the rosters of college teams in this week's games you'd see, and of teams you follow."""
@@ -397,8 +406,25 @@ class Engine:
                 for t in (g.home, g.away):
                     if t.id:
                         teams[t.id] = t.abbr
+        return await self._roster_search(League.NCAAF, teams, q, limit)
+
+    async def pro_players(self, league: str, q: str = "", limit: int = 25) -> list[dict]:
+        """Search every NBA or NHL roster (ESPN), to follow players outside fantasy."""
+        q = " ".join(q.lower().split())
+        lg = League(league)
+        if len(q) < 2 or lg not in (League.NBA, League.NHL):
+            return []
+        try:
+            rows = (await self.teams()).get(lg.value) or []
+        except Exception:
+            log.exception("teams directory failed")
+            rows = []
+        teams = {str(r["id"]): r["abbr"] for r in rows if r.get("id") and r.get("abbr")}
+        return await self._roster_search(lg, teams, q, limit)
+
+    async def _roster_search(self, lg: League, teams: dict[str, str], q: str, limit: int) -> list[dict]:
         ids = list(teams)[:60]
-        datas = await asyncio.gather(*(self.fetcher.get_json(views.ROSTER_URL.format(espn.PATH[League.NCAAF], tid),
+        datas = await asyncio.gather(*(self.fetcher.get_json(views.ROSTER_URL.format(espn.PATH[lg], tid),
                                                              min_interval=21600) for tid in ids), return_exceptions=True)
         out, seen = [], set()
         for tid, data in zip(ids, datas):
@@ -704,6 +730,19 @@ class Engine:
                     b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
                 if b or pb:
                     fan[g.game_id] = b or pb
+        for sport in ("nba", "nhl"):   # players you picked outside fantasy: a boost while they're playing
+            pm = self.picked_players(sport)
+            if pm is None:
+                continue
+            from redzone import fantasy
+            for g in self.merger.games.values():
+                if g.league.value != sport:
+                    continue
+                pb = fantasy.live_boost(pm, g, self.cfg.get("score.personal.fantasy_live_player", 3), 0,
+                                        self.cfg.get("score.personal.fantasy_live_cap", 12))
+                if pb:
+                    cur = fan.get(g.game_id)
+                    fan[g.game_id] = (cur[0] + pb[0], f"{cur[1]} · {pb[1]}") if cur else pb
         squad = self.fpl
         if squad is not None and squad.players:
             from redzone.fantasy import fpl

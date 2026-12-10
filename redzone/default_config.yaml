@@ -26,6 +26,11 @@ ncaam:                     # men's college basketball: March Madness
   scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
                            # the NCAA tournament and the teams you follow always count
 
+nba:                       # NBA players to follow outside fantasy (set on the phone's home screen)
+  players: []              # "espn id|Name|TEAM|POS": their clutch buckets are caught live or replayed
+nhl:
+  players: []              # "espn id|Name|TEAM|POS": their goals and assists are caught live or replayed
+
 ncaaf:                     # college football: all of Division I (FBS and FCS)
   scope: all               # which games count: playoff (College Football Playoff and bowls) | ranked (+ top 25) | all (every Division I game)
                            # the Playoff and the teams and players you follow always count

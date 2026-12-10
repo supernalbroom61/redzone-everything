@@ -20,14 +20,14 @@ export async function loadFollow(force = false) {
   if (app.follow && !force) return;
   try { const r = await api("/api/follow"); app.follow = arr(r && r.following); }
   catch (e) { app.follow = app.follow || []; }
-  hooks.renderScreen("follow");
+  hooks.renderScreen(app.tab);
 }
 
 const badge = (x) => (x.kind === "team"
   ? logo({ abbr: x.id, logo: x.logo || "", color: x.color || "" }, { size: 36 })
   : `<span class="fl-av" aria-hidden="true">${esc(initials(x.name) || "?")}</span>`);
 
-function row(x, { following }) {
+export function row(x, { following }) {
   return `<div class="fl-row" data-key="r:${attr(x.kind)}:${attr(x.league)}:${attr(x.id)}">${badge(x)}
     <div class="grow"><div class="t1 ell">${esc(x.name)}</div><div class="t2 muted ell">${esc(x.sub, "")}</div></div>
     ${following
@@ -49,7 +49,7 @@ function searchBlock() {
 
 const PICKS = [["must", "Must watch"], ["auto", "Auto"], ["skip", "Skip"]];
 function pickOf(g) { return g.muted ? "skip" : g.boosted ? "must" : "auto"; }
-function gameRow(g) {
+export function gameRow(g) {
   const st = status(g);
   const cur = pickOf(g);
   const i = PICKS.findIndex(([v]) => v === cur);
@@ -136,9 +136,10 @@ ACTIONS["fl-toggle"] = async (el) => {
     if (!r || r.ok === false) { toast((r && r.message) || "Not saved", "warn"); return; }
     vibrate(15); toast(r.message, "ok");
     app.follow = arr(r.following);
-    for (const x of ui.fres) if (x.kind === d.kind && x.league === d.league && x.id === d.id) x.following = on;
+    for (const x of [...ui.fres, ...Object.values(ui.hres || {}).flat()])
+      if (x.kind === d.kind && x.league === d.league && x.id === d.id) x.following = on;
     app.settings = null;   // the Settings screen reloads what changed
-    hooks.renderScreen("follow");
+    hooks.renderScreen(app.tab);
   } catch (e) { toast(e.message, "error"); }
   finally { el.removeAttribute("aria-busy"); }
 };
@@ -149,7 +150,7 @@ ACTIONS["fl-pick"] = async (el) => {
   const steps = v === "must" ? [g.muted && "unmute", "boost"] : v === "skip" ? [g.boosted && "unboost", "mute"]
     : [g.boosted && "unboost", g.muted && "unmute"];
   g.boosted = v === "must"; g.muted = v === "skip";   // show it now; the next update confirms it
-  hooks.renderScreen("follow");
+  hooks.renderScreen(app.tab);
   vibrate(12);
   try {
     for (const a of steps.filter(Boolean)) await api("/api/action", { body: { action: a, game_id: gid } });

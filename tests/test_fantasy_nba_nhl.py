@@ -121,3 +121,44 @@ def test_engine_boosts_and_announces_hockey_goals(tmp_path):
     assert e._follow_labels(g) == {"p1": "your LW Ovechkin: goal"}
     v = e._follow_view()
     assert v["teams"][0]["sport"] == "nhl" and v["roster"][0]["sport"] == "nhl"
+
+
+def test_nba_and_nhl_players_you_pick_outside_fantasy(tmp_path):
+    """No fantasy league at all: players picked on the home screen still get their plays caught and a boost."""
+    from redzone import follow
+    e = Engine(Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h"), Store(tmp_path / "s.db"),
+               home=tmp_path, mac=False)
+    follow.set_follow(e, {"kind": "player", "league": "nhl", "id": "3101", "name": "Alex Ovechkin", "team": "WSH", "pos": "LW"}, True)
+    follow.set_follow(e, {"kind": "player", "league": "nba", "id": "3975", "name": "Stephen Curry", "team": "GS", "pos": "PG"}, True)
+    assert e.cfg.get("nhl.players") == ["3101|Alex Ovechkin|WSH|LW"]
+    g = _game(League.NHL, plays=[Play("p1", "Alex Ovechkin (10) Wrist Shot", "goal", True)])
+    e.merger.games[g.game_id] = g
+    assert e._follow_labels(g) == {"p1": "your LW Ovechkin: goal"}
+    assert e.personal().fantasy[g.game_id][0] == 3
+    nba = _game(League.NBA, period=4, clock=60, hs=100, as_=98, plays=[Play("b1", "Stephen Curry makes 26-foot three point jumper", "shot", True)])
+    e.merger.games[nba.game_id] = nba
+    assert "Curry" in next(iter(e._follow_labels(nba).values()))
+    mine = follow.following(e)
+    assert {(x["league"], x["name"]) for x in mine if x["kind"] == "player"} == {("nhl", "Alex Ovechkin"), ("nba", "Stephen Curry")}
+    follow.set_follow(e, {"kind": "player", "league": "nba", "id": "3975", "name": "Stephen Curry"}, False)
+    assert not e.cfg.get("nba.players")
+
+
+def test_follow_search_by_sport_finds_nba_roster_players(tmp_path):
+    import asyncio
+    from redzone import follow
+    e = Engine(Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h"), Store(tmp_path / "s.db"),
+               home=tmp_path, mac=False)
+
+    async def teams():
+        return {"nba": [{"id": "9", "abbr": "GS", "name": "Golden State Warriors"}], "nfl": [{"id": "1", "abbr": "ATL", "name": "Atlanta Falcons"}]}
+    e.teams = teams
+
+    class F:
+        async def get_json(self, url, min_interval=0):
+            assert "basketball/nba/teams/9/roster" in url
+            return {"athletes": [{"id": "3975", "displayName": "Stephen Curry", "position": {"abbreviation": "PG"}}]}
+    e.fetcher = F()
+    r = asyncio.run(follow.search(e, "curry", league="nba"))
+    assert [(x["league"], x["name"], x["team"]) for x in r] == [("nba", "Stephen Curry", "GS")]
+    assert asyncio.run(follow.search(e, "atlanta", league="nba")) == []   # other sports' teams stay out

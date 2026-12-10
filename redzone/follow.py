@@ -5,6 +5,7 @@ where the rest of the app already reads it:
   team                  teams.<league>             ESPN abbreviations
   player, nfl           fantasy.follow.players     Sleeper player ids
   player, ncaaf         ncaaf.players              "espn id|Name|TEAM|POS"
+  player, nba / nhl     nba.players / nhl.players  "espn id|Name|TEAM|POS" (outside fantasy)
   player, golf          golf.players               "espn id|Name"
   player, soccer        fantasy.fpl.players        FPL player ids
 """
@@ -21,7 +22,8 @@ NAMES = {"nfl": "NFL", "nba": "NBA", "nhl": "NHL", "mlb": "MLB", "ncaaf": "Colle
          "ncaam": "Men's NCAA", "ncaaw": "Women's NCAA", "soccer": "Soccer", "golf": "Golf"}
 TEAM_LEAGUES = [lg.value for lg in League if lg != League.GOLF]
 PLAYER_KEYS = {"nfl": "fantasy.follow.players", "ncaaf": "ncaaf.players", "golf": "golf.players",
-               "soccer": "fantasy.fpl.players"}
+               "soccer": "fantasy.fpl.players", "nba": "nba.players", "nhl": "nhl.players"}
+ROSTER_KEYS = ("ncaaf", "nba", "nhl")   # stored as "id|Name|TEAM|POS"
 
 
 def _split(x, n: int) -> list[str]:
@@ -51,10 +53,11 @@ def following(e) -> list[dict]:
         p = pd.get(str(pid)) or {}
         out.append({"kind": "player", "league": "nfl", "id": str(pid), "name": p.get("name") or f"Player {pid}",
                     "sub": " · ".join(x for x in (p.get("pos"), p.get("team"), "NFL") if x)})
-    for x in c.get("ncaaf.players") or []:
-        pid, name, team, pos = _split(x, 4)
-        out.append({"kind": "player", "league": "ncaaf", "id": pid, "name": name or pid,
-                    "sub": " · ".join(v for v in (pos, team, "College Football") if v)})
+    for lg in ROSTER_KEYS:
+        for x in c.get(f"{lg}.players") or []:
+            pid, name, team, pos = _split(x, 4)
+            out.append({"kind": "player", "league": lg, "id": pid, "name": name or pid, "team": team, "pos": pos,
+                        "sub": " · ".join(v for v in (pos, team, NAMES[lg]) if v)})
     for x in c.get("golf.players") or []:
         pid, name = _split(x, 2)
         out.append({"kind": "player", "league": "golf", "id": pid, "name": name or pid, "sub": "Golf"})
@@ -70,8 +73,9 @@ def _followed_ids(e) -> set[tuple]:
     return {(x["kind"], x["league"], x["id"]) for x in following(e)}
 
 
-async def search(e, q: str, limit: int = 30) -> list[dict]:
-    """Teams and players matching q, across every sport (best first)."""
+async def search(e, q: str, limit: int = 30, league: str = "") -> list[dict]:
+    """Teams and players matching q, across every sport (best first); league narrows it to one sport
+    ("ncaa" means both college basketball tournaments)."""
     q = " ".join((q or "").lower().split())
     if len(q) < 2:
         return []
@@ -115,6 +119,17 @@ async def search(e, q: str, limit: int = 30) -> list[dict]:
                  "pos": p["pos"], "sub": " · ".join(v for v in (p["pos"], p["team"], "College Football") if v),
                  "rank": 1} for p in rows]
 
+    async def pros(lg):
+        if len(q) < 3 or (league and league != lg):
+            return []
+        try:
+            rows = await e.pro_players(lg, q, 8)
+        except Exception:
+            return []
+        return [{"kind": "player", "league": lg, "id": p["id"], "name": p["name"], "team": p["team"],
+                 "pos": p["pos"], "sub": " · ".join(v for v in (p["pos"], p["team"], NAMES[lg]) if v),
+                 "rank": 1} for p in rows]
+
     async def golfers():
         return [{"kind": "player", "league": "golf", "id": p["id"], "name": p["name"], "team": "", "pos": "",
                  "sub": " · ".join(v for v in ("Golf", p.get("event")) if v), "rank": 1}
@@ -131,9 +146,19 @@ async def search(e, q: str, limit: int = 30) -> list[dict]:
                  "pos": p["pos"], "sub": f"{p['pos']} · {p['team']} · Premier League", "rank": 1}
                 for p in fpl.search(e.fpl_dir or {}, q, 8)]
 
-    for chunk in await asyncio.gather(teams(), nfl(), college(), golfers(), fpl_players(), return_exceptions=True):
+    want = {"ncaa": {"ncaam", "ncaaw"}}.get(league, {league}) if league else None
+    jobs = [teams(), pros("nba"), pros("nhl")]
+    if not want or "nfl" in want:
+        jobs.append(nfl())
+    if not want or "ncaaf" in want:
+        jobs.append(college())
+    if not want or "golf" in want:
+        jobs.append(golfers())
+    if not want or "soccer" in want:
+        jobs.append(fpl_players())
+    for chunk in await asyncio.gather(*jobs, return_exceptions=True):
         if isinstance(chunk, list):
-            out += chunk
+            out += [r for r in chunk if not want or r["league"] in want]
     for r in out:
         r["following"] = (r["kind"], r["league"], r["id"]) in mine
         if r["name"].lower().startswith(q):
@@ -161,7 +186,7 @@ def set_follow(e, item: dict, on: bool) -> str:
         if on:
             team = str(item.get("team") or "").replace("|", " ")
             pos = str(item.get("pos") or "").replace("|", " ")
-            keep.append({"ncaaf": f"{pid}|{name}|{team}|{pos}", "golf": f"{pid}|{name}"}.get(lg, pid))
+            keep.append(f"{pid}|{name}|{team}|{pos}" if lg in ROSTER_KEYS else f"{pid}|{name}" if lg == "golf" else pid)
         head, _, leaf = path.rpartition(".")
         change: dict = {leaf: keep}
         for part in reversed(head.split(".")):

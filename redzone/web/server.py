@@ -180,10 +180,10 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         return {"ok": True, "following": follow.following(engine)}
 
     @app.get("/api/follow/search")
-    async def follow_search(q: str = "", engine: Engine = Depends(current)):
-        """One search across every sport's teams and players."""
+    async def follow_search(q: str = "", league: str = "", engine: Engine = Depends(current)):
+        """One search across every sport's teams and players (league: just one sport)."""
         from redzone import follow
-        return {"ok": True, "results": await follow.search(engine, q)}
+        return {"ok": True, "results": await follow.search(engine, q, league=league)}
 
     @app.post("/api/follow")
     async def follow_set(body: dict, engine: Engine = Depends(current)):

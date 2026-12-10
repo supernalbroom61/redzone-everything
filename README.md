@@ -89,8 +89,17 @@ nothing is live it lets the Mac sleep normally.
 
 ## 3. Using the phone page
 
-- **Now** — what's on and why, the Focus dropdown, Go back · Skip · Pause, and More (Lock, Mute, Boost,
-  👍/👎, "I just saw it").
+- **Now** (home) — top to bottom:
+  - the game on your TV, and why, with Go back · Skip · Pause and More (Lock, Mute, Boost, 👍/👎, "I just saw it");
+  - your fantasy points, live;
+  - **Your sports**: Fantasy Football, NFL, NCAA Football, NBA, NHL, March Madness and Golf (then Soccer and
+    MLB). Tap one to open it. Fantasy: switch which of your fantasy teams, and which starters, the TV follows,
+    or add any player. Every other sport: who you follow there, a search to add teams or players, and
+    today's games with Must watch / Auto / Skip. NBA and NHL players can be followed without a fantasy team
+    (`nba.players`, `nhl.players`): their clutch buckets, goals and assists are caught live or replayed;
+  - **Your bets**: the tensest ones first, with a link to the Bets tab.
+- **Follow** — the same choices for every sport on one page: one search for any team or player, today's
+  games, and everything you follow.
 - **Focus** — *Autopilot* (best game anywhere), *Focus on a game* (stay on it during action; visit other
   games/replays only during its breaks, back before the next snap), *Focus + must-see* (also leave for
   something huge elsewhere).

@@ -1,5 +1,6 @@
-/* RedZone Everything — Now screen: mode row, hero scoreboard, controls, on-deck, next up,
-   fantasy, catch-up queue, recent switches. Plus the Focus and More sheets. */
+/* RedZone Everything — Now (home) screen: mode row, the game on your TV, controls, your fantasy points,
+   your sports (Fantasy Football, NFL, NCAA, NBA, NHL, March Madness, Golf), your bets, on-deck, next up,
+   catch-up queue, recent switches. Plus the Focus and More sheets. */
 
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
@@ -10,6 +11,7 @@ import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=36"
 import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=36";
 import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=36";
 import { act } from "./rz-api.js?v=36";
+import { homeSports } from "./rz-home.js?v=36";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -32,9 +34,10 @@ export function renderNow(root) {
     modeRow(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
     dock(S),
+    S.fantasy ? `<div data-key="fantasy">${sec("Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
+    homeSports(S),
     standby(S),
     nextUp(S),
-    S.fantasy ? `<div data-key="fantasy">${sec("Fantasy", { key: "sec-fantasy" })}${fantasyCard(S.fantasy)}</div>` : "",
     S.fpl ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl" })}${fplCard(S.fpl)}</div>` : "",
     queue(S),
     timeline(S),
