@@ -73,7 +73,7 @@ export function renderSettings(root) {
   const teams = `${sec("Your teams", { key: "s-teams", aside: "Biggest boost" })}<div class="card card-pad" data-key="teams"><div class="my-team-rows">${TEAM_LEAGUES.map((lg) => {
     const list = teamList(lg);
     const mine = list.length ? list.filter((t) => t.mine) : arr(cfg(`teams.${lg}`)).map((abbr) => ({ abbr, color: "" }));
-    return `<div class="mtr">${leagueImg(lg)}<span class="lbl">${lg === "ncaam" ? "College<br><small class=\"muted\">bracket picks</small>" : LEAGUE_NAME[lg]}</span><div class="chips">${mine.map((t) => `<span class="tteam">${logo(t, { size: 24 })}${esc(t.abbr)}</span>`).join("") || `<span class="dim" style="font-size:13px">None</span>`}</div>
+    return `<div class="mtr">${leagueImg(lg)}<span class="lbl">${lg === "ncaam" || lg === "ncaaw" ? `${lg === "ncaam" ? "Men's" : "Women's"} NCAA<br><small class="muted">bracket picks</small>` : LEAGUE_NAME[lg]}</span><div class="chips">${mine.map((t) => `<span class="tteam">${logo(t, { size: 24 })}${esc(t.abbr)}</span>`).join("") || `<span class="dim" style="font-size:13px">None</span>`}</div>
       <button class="btn btn--sm btn--ghost" data-act="edit-teams" data-lg="${lg}" aria-label="Edit ${LEAGUE_NAME[lg]} teams">Edit</button></div>`;
   }).join("")}</div></div>`;
 
@@ -197,8 +197,9 @@ function madnessGolfCard() {
   return `${sec("March Madness & golf", { key: "s-mm" })}<div class="card card-pad" data-key="madness" id="madness">
     <div class="overline" style="margin-bottom:6px">College basketball games to watch</div>
     ${seg(SCOPES.map(([v, l]) => ({ v, html: esc(l) })), scope, { act: "ncaam-scope", label: "College games" })}
-    <div class="t2 muted" style="font-size:12.5px;margin-top:6px">NCAA tournament games and your bracket picks always count. Upsets in the making (an underdog ahead or close late) jump the line.</div>
-    <button class="btn btn--sm" style="margin-top:10px" data-act="edit-teams" data-lg="ncaam">${icon("star")}Pick your bracket teams</button>
+    <div class="t2 muted" style="font-size:12.5px;margin-top:6px">Men's: NCAA tournament games and your bracket picks always count. Women's: NCAA tournament games only. Upsets in the making (an underdog ahead or close late) jump the line.</div>
+    <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn--sm" data-act="edit-teams" data-lg="ncaam">${icon("star")}Men's bracket picks</button>
+    <button class="btn btn--sm" data-act="edit-teams" data-lg="ncaaw">${icon("star")}Women's bracket picks</button></div>
     <div class="overline" style="margin:18px 0 6px">Golfers to follow</div>
     <input class="input" placeholder="Search this week's field, e.g. Scheffler" value="${attr(ui.golfQ || "")}" data-input="golf-q" autocomplete="off" autocapitalize="off" aria-label="Search golfers">
     ${results.length ? `<div style="margin-top:6px">${results.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc([p.pos, p.to_par, p.event].filter(Boolean).join(" · "))}</div></div>

@@ -154,6 +154,10 @@ All the usual rules still apply: never mid-play, never out of a locked moment fo
 - The excitement model is the NBA one with halves mapped onto quarters (the last 10:00 of the 2nd half
   plays like the 4th quarter). Garbage time, crunch time and the 30-second shot clock work the same way.
 - CBS, TBS, TNT and truTV games go to those YouTube TV channels.
+- **Women's college basketball** counts **NCAA tournament games only** (no regular season, whatever
+  `ncaam.scope` says). Star women's bracket picks the same way (Teams → Women's NCAA). It uses the same
+  upset alerts and pick-in-trouble boost on its four 10-minute quarters (the "second half" is Q3 on).
+  Most of the women's tournament is on ESPN, ESPN2 and ABC.
 
 **Golf** (PGA Tour, ESPN) treats each tournament as one "game" with a leaderboard:
 - **How exciting:** the round (the final round counts most, a playoff most of all), how tight the top

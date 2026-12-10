@@ -16,12 +16,15 @@ class League(str, Enum):
     NHL = "nhl"
     MLB = "mlb"
     NCAAM = "ncaam"   # men's college basketball: March Madness
+    NCAAW = "ncaaw"   # women's college basketball: the NCAA tournament only (four 10-minute quarters)
     GOLF = "golf"     # PGA Tour: a tournament is one "game"; see sources/golf.py
 
 
-HOOPS = {League.NBA, League.NCAAM}
+HOOPS = {League.NBA, League.NCAAM, League.NCAAW}
+COLLEGE = {League.NCAAM, League.NCAAW}
 # Periods in regulation (college basketball plays two 20-minute halves).
-REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.GOLF: 4}
+REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4,
+              League.GOLF: 4}
 
 
 class Phase(str, Enum):

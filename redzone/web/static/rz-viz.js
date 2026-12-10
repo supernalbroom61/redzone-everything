@@ -4,8 +4,8 @@
 import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=32";
 import { logo } from "./rz-ui.js?v=32";
 
-const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2 };
-const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20 };
+const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2, ncaaw: 4 };
+const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20, ncaaw: 10 };
 
 /** League-appropriate live situation graphic, or "" when there is nothing to draw. */
 export function situation(g, { dark = true } = {}) {
@@ -15,7 +15,7 @@ export function situation(g, { dark = true } = {}) {
   if (lg === "mlb") return diamond(g);
   if (lg === "nhl") return rink(g) + progress(g);
   if (lg === "nba") return court(g);
-  if (lg === "ncaam") return progress(g);
+  if (lg === "ncaam" || lg === "ncaaw") return progress(g);
   return "";
 }
 

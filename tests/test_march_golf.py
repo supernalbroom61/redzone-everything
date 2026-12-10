@@ -238,3 +238,39 @@ def test_timeline_golf_plays_are_not_highlights():
     tl.observe(g)
     tl.observe(g2)
     assert all(not e.big for e in tl.events)
+
+
+# --- women's college: the NCAA tournament only, four 10-minute quarters ----------------------------
+
+def _wbb(period=4, clock="3:00", note=True, **kw):
+    ev = _ncaa_event(period=period, clock=clock, note=False, hab="UCONN", aab="DRKE", **kw)
+    if note:
+        ev["competitions"][0]["notes"] = [{"headline": "Women's Basketball Championship - Spokane 4 - 1st Round"}]
+    return espn.parse_scoreboard(League.NCAAW, {"events": [ev]})[0]
+
+
+def test_womens_tournament_parses_on_quarters():
+    g = _wbb()
+    assert g.tournament and g.round_name == "Spokane 4 · 1st Round"
+    assert hoops_view(g).period == 4 and hoops_view(g).league == League.NBA
+    assert "womens-college-basketball" in espn.scoreboard_url(League.NCAAW)
+    half = espn.stoppage_for(League.NCAAW, {"type": {"text": "End Period"}, "period": {"number": 2}})
+    assert half == Stoppage.HALFTIME
+
+
+def test_womens_only_tournament_games_count(tmp_path):
+    e = _engine(tmp_path)
+    e.cfg.update({"teams": {"ncaaw": ["UCONN"]}, "ncaam": {"scope": "all"}})
+    assert e.in_scope(_wbb())
+    assert not e.in_scope(_wbb(note=False, hrank=1))   # a regular-season game, even your ranked pick
+    assert not e._college_polled(_wbb(note=False))
+
+
+def test_womens_upset_alert_waits_for_the_second_half(cfg, clock):
+    early = _wbb(period=2, clock="5:00", hs=30, as_=30)
+    assert upset_alert(early) is None
+    late = _wbb(period=4, clock="3:00", hs=60, as_=63)
+    assert upset_alert(late)[1] == "upset alert: 12-seed DRKE up 3 on 5-seed UCONN"
+    sc = Scorer(cfg, clock=clock).score(late, Personal(my_teams={League.NCAAW: {"UCONN"}}))
+    assert "your pick UCONN down 3" in sc.tags and sc.pre_moment == "upset brewing"
+    assert "left in Q4" in sc.reason

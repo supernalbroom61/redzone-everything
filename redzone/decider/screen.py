@@ -19,9 +19,10 @@ from dataclasses import dataclass, field
 from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
 
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
-CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.GOLF}
+CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF}
 FEED_LAG_GUESS_S = 6.0  # used only when a feed gives no wallclock
-PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.GOLF: 0.0}
+PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.NCAAW: 0.0,
+              League.GOLF: 0.0}
 AFTER_PLAY_BUFFER_S = 3.0
 FIRST_POLL_RECENT_S = 60.0  # on a game's first poll, plays newer than this may not have aired yet
 # [mid-play guard] A play with no wallclock happened somewhere in [arrived - MAX, arrived - MIN].
@@ -98,7 +99,7 @@ _MARKERS = ("timeout", "end_", "two-minute", "period_end", "period_start", "star
 # Basketball: after a timeout/inbound the ball is live with nothing logged until the next shot,
 # foul or turnover — up to a full shot clock. Play may have resumed that long before the first
 # logged event (backtests: assuming 2s caused 7 cuts once break visits got more frequent).
-SILENT_LIVE_S = {League.NBA: 24.0, League.NCAAM: 30.0}   # college shot clock: 30 s
+SILENT_LIVE_S = {League.NBA: 24.0, League.NCAAM: 30.0, League.NCAAW: 30.0}   # college shot clock: 30 s
 
 
 def resume_lead(league: League) -> float:
@@ -114,6 +115,7 @@ _DEAD_BALL = {
     League.NHL: ("hooking", "holding", "tripping", "roughing", "interference", "slashing", "high-sticking",
                  "fighting", "unsportsmanlike", "cross-checking", "too_many", "delay"),
 }
+_DEAD_BALL[League.NCAAW] = _DEAD_BALL[League.NCAAM]
 
 
 def _is_marker(kind: str, league: League | None = None) -> bool:
@@ -211,7 +213,7 @@ class Timeline:
                 continue
             # In basketball every basket "scores"; only flag true highlights there.
             big = p.kind in ("td", "turnover", "goal", "hr") or (
-                p.scoring and self.league not in (League.NBA, League.NCAAM, League.GOLF))
+                p.scoring and self.league not in (League.NBA, League.NCAAM, League.NCAAW, League.GOLF))
             lo, hi = _bounds(p, now, prev_fresh)
             fl = (follow or {}).get(p.id) or p.follow
             label = f"{fl} — {p.text}" if fl else (p.text or p.kind)

@@ -22,7 +22,7 @@ from redzone.config import Config
 from redzone.control import Controller
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
-from redzone.models import GameState, League, Phase
+from redzone.models import COLLEGE, GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
 from redzone.sources import espn, leagues
 from redzone.sources import golf as golfsrc
@@ -343,7 +343,7 @@ class Engine:
         # Golf has no play-by-play (its plays come from the leaderboard), and of the many college games
         # only the ones someone could be watching get the full play-by-play.
         live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE and g.league in lgs
-                and g.league != League.GOLF and (g.league != League.NCAAM or self._college_polled(g))]
+                and g.league != League.GOLF and (g.league not in COLLEGE or self._college_polled(g))]
         sem = asyncio.Semaphore(6)
         hot = self._hot_games(live)
 
@@ -436,6 +436,8 @@ class Engine:
     def in_scope(self, g: GameState) -> bool:
         """College basketball has hundreds of teams: count only the games this viewer would want.
         The NCAA tournament and teams you follow always count; then ncaam.scope decides the rest."""
+        if g.league == League.NCAAW:
+            return g.tournament   # women's college: March Madness only
         if g.league != League.NCAAM:
             return True
         scope = self.cfg.get("ncaam.scope", "ranked")
@@ -448,6 +450,8 @@ class Engine:
     def _college_polled(self, g: GameState) -> bool:
         if self.in_scope(g):
             return True
+        if g.league == League.NCAAW:
+            return False   # tournament games only
         try:
             return g.involves(set(self.extra_college()))
         except Exception:

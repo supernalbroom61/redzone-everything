@@ -139,7 +139,7 @@ async def teams(fetcher, my_teams: dict[str, list[str]]) -> dict:
     async def one(lg: League):
         if lg == League.GOLF:
             return lg.value, []
-        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg == League.NCAAM else "")
+        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else "")
         data = await fetcher.get_json(url, min_interval=86400)
         raw = espn._get(data, "sports", 0, "leagues", 0, "teams") or []
         mine = set(my_teams.get(lg.value, []))

@@ -71,10 +71,10 @@ function teams() {
   const lg = TEAM_LEAGUES.includes(ui.tleague) ? ui.tleague : "nfl";
   let list = teamList(lg);
   let college = "";
-  if (lg === "ncaam") {
+  if (lg === "ncaam" || lg === "ncaaw") {
     // Hundreds of teams: search, plus the teams in this week's NCAA tournament games up top.
     const q = (ui.teamQ || "").trim().toLowerCase();
-    const inTourney = new Set(games().filter((g) => g.league === "ncaam" && g.tournament).flatMap((g) => [g.home && g.home.abbr, g.away && g.away.abbr]));
+    const inTourney = new Set(games().filter((g) => g.league === lg && g.tournament).flatMap((g) => [g.home && g.home.abbr, g.away && g.away.abbr]));
     if (q) list = list.filter((t) => `${t.name} ${t.short} ${t.abbr}`.toLowerCase().includes(q));
     else if (inTourney.size) list = [...list.filter((t) => inTourney.has(t.abbr)), ...list.filter((t) => !inTourney.has(t.abbr))];
     college = `<div style="margin-top:12px" data-key="team-q"><input class="input" placeholder="Search teams, e.g. Duke" value="${attr(ui.teamQ || "")}" data-input="team-q" autocomplete="off" autocapitalize="off" aria-label="Search college teams">

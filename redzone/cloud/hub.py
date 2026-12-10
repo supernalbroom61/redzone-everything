@@ -126,7 +126,7 @@ class Hub:
     def _followed_college(self) -> set[str]:
         out: set[str] = set()
         for t in self.tenants.values():
-            out |= set(t.engine.cfg.get("teams.ncaam") or ())
+            out |= set(t.engine.cfg.get("teams.ncaam") or ()) | set(t.engine.cfg.get("teams.ncaaw") or ())
         return out
 
     async def poll_once(self) -> None:

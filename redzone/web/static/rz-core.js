@@ -3,10 +3,11 @@
 
 export const Q = new URLSearchParams(location.search);
 export const MOCK = Q.has("mock");
-export const LEAGUES = ["nfl", "nba", "nhl", "mlb", "ncaam", "golf"];
-export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaam: "College", golf: "Golf" };
+export const LEAGUES = ["nfl", "nba", "nhl", "mlb", "ncaam", "ncaaw", "golf"];
+export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaam: "Men's NCAA", ncaaw: "Women's NCAA", golf: "Golf" };
+export const COLLEGE = ["ncaam", "ncaaw"];
 export const TEAM_LEAGUES = LEAGUES.filter((lg) => lg !== "golf");   // golf: you follow golfers, not teams
-const LOGO_KEY = { ncaam: "ncaa", golf: "pga" };
+const LOGO_KEY = { ncaam: "ncaa", ncaaw: "ncaa", golf: "pga" };
 
 /* ---------- shared app state ---------- */
 export const app = {

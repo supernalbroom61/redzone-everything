@@ -19,16 +19,18 @@ from redzone.models import HOOPS, REGULATION, GameState, League, Phase, Play, Si
 BASE = "https://site.api.espn.com/apis/site/v2/sports"
 PATH = {League.NFL: "football/nfl", League.NBA: "basketball/nba",
         League.NHL: "hockey/nhl", League.MLB: "baseball/mlb",
-        League.NCAAM: "basketball/mens-college-basketball", League.GOLF: "golf/pga"}
-PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.GOLF: 0}
-OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.GOLF: 0}
+        League.NCAAM: "basketball/mens-college-basketball",
+        League.NCAAW: "basketball/womens-college-basketball", League.GOLF: "golf/pga"}
+PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.NCAAW: 600,
+            League.GOLF: 0}
+OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.NCAAW: 300, League.GOLF: 0}
 # ESPN's image folders for college use "ncaa"; golf headshots are under "golf".
-IMG = {League.NCAAM: "ncaa"}
+IMG = {League.NCAAM: "ncaa", League.NCAAW: "ncaa"}
 
 
 def scoreboard_url(league: League, date: str | None = None) -> str:
     q = []
-    if league == League.NCAAM:
+    if league in (League.NCAAM, League.NCAAW):
         q.append("groups=50&limit=400")   # all of Division I, not just ESPN's featured games
     if date:
         q.append(f"dates={date}")
@@ -156,7 +158,7 @@ def _broadcasts(comp: dict) -> tuple[list[str], bool]:
 # --- pictures: headshots, leaders, venues ----------------------------------------
 
 def headshot_url(league: League, athlete_id) -> str:
-    folder = {League.NCAAM: "mens-college-basketball"}.get(league, league.value)
+    folder = {League.NCAAM: "mens-college-basketball", League.NCAAW: "womens-college-basketball"}.get(league, league.value)
     return f"https://a.espncdn.com/i/headshots/{folder}/players/full/{athlete_id}.png"
 
 
@@ -228,7 +230,7 @@ def _parse_event(league: League, ev: dict) -> GameState | None:
     g.period = _int(status.get("period")) or None
     disp = status.get("displayClock")
     g.clock_s = _clock_s(disp) if g.phase == Phase.LIVE and league != League.MLB else None
-    if league == League.NCAAM:
+    if league in (League.NCAAM, League.NCAAW):
         _notes(g, comp, ev)
     g.status_text = _get(status, "type", "shortDetail") or _get(status, "type", "detail") or ""
     g.start_time = _ts(ev.get("date"))
@@ -413,7 +415,7 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
                   home=_team(league, home), away=_team(league, away))
     ids = {g.home.id: g.home.abbr, g.away.id: g.away.abbr}
     g.broadcasts, g.national_tv = _broadcasts(comp)
-    if league == League.NCAAM:
+    if league in (League.NCAAM, League.NCAAW):
         _notes(g, comp, _get(data, "header") or {})
     pc = _get(data, "pickcenter", 0) or {}
     g.spread = _float(pc.get("spread"))

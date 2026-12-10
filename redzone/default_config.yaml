@@ -4,7 +4,7 @@
 
 mode:
   dry_run: true            # true = show what it WOULD do, never touch the TV
-  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, golf: true}
+  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, ncaaw: true, golf: true}
 
 sunday_ticket: true        # you have NFL Sunday Ticket (+ RedZone) on YouTube TV
 market: raleigh-durham
@@ -18,6 +18,7 @@ teams:                     # your teams: biggest boost
   nhl: [WSH]
   mlb: [WSH]
   ncaam: []                # teams to follow: your bracket picks (ESPN abbreviations, e.g. DUKE, UNC)
+  ncaaw: []                # women's bracket picks (women's college counts NCAA tournament games only)
 
 ncaam:                     # men's college basketball: March Madness
   scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
@@ -83,6 +84,7 @@ score:
     player_going_off: 12
   ncaam:                   # runs on the NBA model (2nd half's last 10:00 = Q4), plus:
     upset_alert: 22        # an underdog (3+ seed lines, or 4+ point spread) ahead or within 4 late
+                           # (women's college uses this too, on its four quarters)
   golf:
     round: {r1: 12, r2: 16, r3: 28, r4: 45, playoff: 80}
     back_nine: 8           # final round, leaders on 10-14
