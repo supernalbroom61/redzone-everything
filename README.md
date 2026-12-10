@@ -14,6 +14,9 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 
 ## 0. First night checklist (stick arrives → games tonight)
 
+**New here? Follow [FIRST_NIGHT.md](FIRST_NIGHT.md):** every step from a fresh Mac to the first game
+night, with dry run first, a test of each TV feature, and what to write down. The short version:
+
 **When the stick arrives (~20 minutes):**
 1. Plug the Fire TV Stick 4K Plus into the TV, finish Amazon's setup, sign in to YouTube TV and Prime Video once.
 2. On the stick: Settings → My Fire TV → About → click the name 7 times → back → Developer Options → ADB Debugging **ON**.
@@ -32,10 +35,16 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 
 ## 1. Setup (Phase 0 — about 30 minutes, once)
 
-1. **Mac tools** (already done on this Mac): Python 3.12, Homebrew, `adb`.
+1. **Mac tools and the code:** Python 3.12, git and `adb` (Homebrew from https://brew.sh first if you don't
+   have it), then get the code and install what it needs:
    ```bash
+   brew install python@3.12 git
    brew install --cask android-platform-tools
+   git clone https://github.com/supernalbroom61/redzone-everything.git && cd redzone-everything
+   python3.12 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
    ```
+   Every command below runs from this folder. To update later: `git pull`, then restart it.
 2. **Turn on ADB on each Fire TV stick** (with the TV remote):
    1. Settings → My Fire TV → About → click the device name **7 times** ("You are now a developer").
    2. Back → Developer Options → **ADB Debugging: ON**.
@@ -65,6 +74,8 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 6b. **Optional — the RedZone Agent app on the stick** (recommended once it's working with adb): replaces adb
    with a small Fire TV app, and adds an on-screen banner when your fantasy players make a play.
    `cd android && ./gradlew assembleDebug`, then `scripts/doctor.py --agent-install <stick-ip>`.
+   No Android tools on the Mac? Use a ready-built `RedZone-Agent.apk` instead:
+   `scripts/doctor.py --agent-install <stick-ip> --apk ~/Downloads/RedZone-Agent.apk`.
    Details and limits: `android/README.md`.
 7. **Optional — two-stick mode:** needs both sticks on Fire OS and the TV's HDMI-CEC (Anynet+) on.
    If input switching over CEC doesn't work on your TV, add a SmartThings token to `.env`.
