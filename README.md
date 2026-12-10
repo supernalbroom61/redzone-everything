@@ -12,6 +12,14 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 
 ---
 
+## 0a. No stick: Windows PC + Samsung TV
+
+No Mac and no Fire TV stick? A Windows PC can run RedZone and drive a Samsung smart TV's own YouTube TV and
+Prime Video apps over your Wi-Fi. Follow **[WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.md)**: double-click
+`start-windows.bat`, then `samsung-test.bat` to find out what your TV allows. (Code: `redzone/tuners/samsung.py`,
+`scripts/samsung_probe.py`.) Fewer features than a stick: no banners on the TV, no remote shortcuts; the phone
+does the heads-up and Stay.
+
 ## 0. First night checklist (stick arrives → games tonight)
 
 **New here? Follow [FIRST_NIGHT.md](FIRST_NIGHT.md):** every step from a fresh Mac to the first game

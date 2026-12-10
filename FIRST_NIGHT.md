@@ -1,5 +1,7 @@
 # First night with RedZone: a checklist
 
+> **Windows PC and a Samsung TV, no stick?** Use [WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.md) instead.
+
 Do **Part A** once, any time before a game night (about 45 minutes). Do **Part B** on the night, while
 games are on. Leave dry run on at first: the app shows what it *would* do and doesn't touch the TV until
 you say so.

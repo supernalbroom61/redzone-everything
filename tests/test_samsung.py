@@ -1,0 +1,157 @@
+"""A Samsung smart TV's own apps, driven over the home network (no stick)."""
+import asyncio
+import json
+
+from redzone.config import Config
+from redzone.control import Controller
+from redzone.channels import ChannelMap
+from redzone.engine import Engine
+from redzone.store import Store
+from redzone.tuners.samsung import SAMSUNG_HOME, SamsungStick, deep_link_meta
+from redzone.tuners.tuners import TUNERS
+
+YTTV = "PvWgqxV3Xa.YouTubeTV"
+PRIME = "3201512006785"
+NETFLIX = "3201907018807"
+
+
+class FakeWS:
+    """What samsungtvws.SamsungTVWS would send to the TV."""
+    def __init__(self, tv):
+        self.tv = tv
+
+    def run_app(self, app_id, app_type="DEEP_LINK", meta_tag=""):
+        self.tv.sent.append(("run_app", app_id, app_type, meta_tag))
+        self.tv.screen = app_id
+
+    def send_key(self, key):
+        self.tv.sent.append(("key", key))
+
+    def close(self):
+        pass
+
+
+class FakeSamsung(SamsungStick):
+    """A SamsungStick whose TV is in memory: REST and websocket answered here."""
+    def __init__(self, visible_works=True, **kw):
+        super().__init__("192.168.1.50", name="Living room TV", **kw)
+        self.screen = None
+        self.sent = []
+        self.installed = {YTTV, PRIME, NETFLIX}
+        self.visible_works = visible_works
+
+    def _remote(self):
+        return FakeWS(self)
+
+    async def _rest(self, method, path, timeout=4.0):
+        if path == "/api/v2/":
+            return {"device": {"name": "[TV] Samsung", "modelName": "QN65Q80C", "PowerState": "on"}}
+        app = path.rsplit("/", 1)[-1]
+        if app not in self.installed:
+            return {"_status": 404}
+        if method == "POST":
+            self.screen = app
+            return {}
+        return {"id": app, "running": app == self.screen,
+                "visible": (app == self.screen) if self.visible_works else False}
+
+
+def run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def test_deep_link_styles():
+    url = "https://tv.youtube.com/watch/AbCdEfGhIjK?vp=0gEEEgIwAQ%3D%3D"
+    assert deep_link_meta("url", url) == url
+    assert deep_link_meta("path", url) == "watch/AbCdEfGhIjK?vp=0gEEEgIwAQ%3D%3D"
+    assert deep_link_meta("v", url) == "v=AbCdEfGhIjK"
+    assert deep_link_meta("v", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.123") == "v=amzn1.dv.gti.123"
+    assert deep_link_meta("none", url) is None
+
+
+def test_connect_identify_and_tune_youtube_tv():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "url"})
+        assert await tv.connect() and tv.controllable
+        await tv.identify()
+        assert tv.packages["youtubetv"] == YTTV and tv.packages["prime"] == PRIME
+        res = await TUNERS["youtubetv"].tune(tv, "AbCdEfGhIjK", "youtubetv:espn")
+        assert res.ok, res
+        assert ("run_app", YTTV, "DEEP_LINK", "https://tv.youtube.com/watch/AbCdEfGhIjK") in tv.sent
+        assert await tv.foreground() == YTTV
+    run(go())
+
+
+def test_prime_opens_the_app_and_yttv_without_deep_links_fails_honestly():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "none", "prime": "none"})
+        await tv.connect()
+        await tv.identify()
+        r = await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
+        assert r.ok and tv.sent[-1] == ("run_app", PRIME, "NATIVE_LAUNCH", "")
+        r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert not r.ok and "can't jump" in r.out
+    run(go())
+
+
+def test_foreground_home_and_tvs_that_dont_say():
+    async def go():
+        tv = FakeSamsung()
+        await tv.connect()
+        await tv.identify()
+        tv.screen = YTTV
+        assert await tv.foreground() == YTTV
+        tv.screen = None
+        assert await tv.foreground() == SAMSUNG_HOME
+        tv.screen = NETFLIX
+        assert await tv.foreground() == NETFLIX
+
+        quiet = FakeSamsung(visible_works=False)
+        await quiet.connect()
+        await quiet.identify()
+        await quiet.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert await quiet.foreground() == ""             # never guess: no false back-offs
+        assert (await quiet.playback(YTTV))["state"] == "playing"   # just opened by us: counts
+    run(go())
+
+
+def test_keys_are_mapped():
+    async def go():
+        tv = FakeSamsung()
+        await tv.key("KEYCODE_WAKEUP", "KEYCODE_DPAD_CENTER", "KEYCODE_BACK", "KEY_VOLUP")
+        assert [k for _, k in tv.sent] == ["KEY_ENTER", "KEY_RETURN", "KEY_VOLUP"]
+    run(go())
+
+
+def test_controller_loads_a_samsung_from_devices(tmp_path):
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"kind": "samsung", "host": "192.168.1.50", "name": "TV",
+                                           "packages": {"youtubetv": YTTV}, "deeplink": {"youtubetv": "path"}}]}))
+    cfg = Config(user_path=tmp_path / "config.yaml", history_dir=tmp_path / "hist")
+    c = Controller(cfg, ChannelMap(tmp_path / "channels.json"), devices_path=dev)
+    c.load_devices()
+    st = c.sticks[0]
+    assert isinstance(st, SamsungStick) and st.packages == {"youtubetv": YTTV} and st.deeplink["youtubetv"] == "path"
+
+
+def test_auto_backs_off_when_you_open_netflix_and_heads_up_is_on_the_phone(tmp_path):
+    async def go():
+        cfg = Config(user_path=tmp_path / "config.yaml", history_dir=tmp_path / "hist")
+        cfg.update({"mode": {"dry_run": False}})
+        e = Engine(cfg, Store(tmp_path / "rz.db"))
+        tv = FakeSamsung()
+        await tv.connect()
+        await tv.identify()
+        tv.screen = YTTV
+        e.control.sticks = [tv]
+        e.control.on_app = "youtubetv"
+        assert e.tv.heads_up_s() == 5      # no banner on a Samsung, but the phone shows it with Stay
+        e.tv._next_look = 0
+        await e.tv.step()
+        assert not e.decider.user.paused
+        tv.screen = NETFLIX
+        e.tv._next_look = 0
+        await e.tv.step()
+        assert e.decider.user.paused
+        assert e.snapshot()["mode"]["backed_off"]["why"] == "you opened Netflix"
+    run(go())

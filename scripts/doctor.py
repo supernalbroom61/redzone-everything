@@ -45,6 +45,14 @@ def local_network() -> tuple[str | None, ipaddress.IPv4Network | None, str]:
         prefix = bin(mask).count("1")
         return ip, ipaddress.ip_network(f"{ip}/{prefix}", strict=False), iface
     except Exception:
+        pass
+    try:   # Windows / Linux: ask the OS which address it would use (no packet is sent), assume a /24
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.connect(("192.168.1.1", 9))
+            ip = so.getsockname()[0]
+        return ip, ipaddress.ip_network(f"{ip}/24", strict=False), "network"
+    except Exception:
         return None, None, ""
 
 
@@ -99,25 +107,37 @@ async def main() -> None:
         return
 
     print("\nRedZone Everything — setup check\n")
-    print("1. Your Mac")
+    for f in (sys.stdout, sys.stderr):
+        try:
+            f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    win = sys.platform == "win32"
+    print("1. Your computer")
     v = sys.version_info
     say(OK if v >= (3, 12) else BAD, f"Python {v.major}.{v.minor} " + ("" if v >= (3, 12) else "(need 3.12+)"))
-    say(OK if shutil.which("brew") else WARN, "Homebrew " + ("found" if shutil.which("brew") else "not found"))
+    if not win:
+        say(OK if shutil.which("brew") else WARN, "Homebrew " + ("found" if shutil.which("brew") else "not found"))
     adb = await adb_available()
-    say(OK if adb else BAD, "adb " + ("found" if adb else "missing — run: brew install --cask android-platform-tools"))
-    say(OK, f"macOS {platform.mac_ver()[0]}")
+    say(OK if adb else WARN, "adb " + ("found" if adb else "not found (only needed for Fire TV sticks; "
+                                       "a Samsung TV on its own uses scripts/samsung_probe.py)"))
+    say(OK, f"Windows {platform.release()}" if win else f"macOS {platform.mac_ver()[0]}" if platform.mac_ver()[0]
+        else platform.platform())
 
     print("\n2. Network")
     ip, net, iface = local_network()
     if not ip:
         say(BAD, "Couldn't find your network connection")
         return
-    say(OK, f"Mac is {ip} on {iface} ({net})")
+    say(OK, f"This computer is {ip} on {iface} ({net})")
     if ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10"):
         say(WARN, "This looks like a campus/hotspot/apartment network, not a home router. "
                   "The sticks and TV must be on this same Wi-Fi, and some of these networks block "
                   "devices from talking to each other.")
-    vpn = subprocess.run(["scutil", "--nc", "list"], capture_output=True, text=True).stdout
+    try:
+        vpn = subprocess.run(["scutil", "--nc", "list"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        vpn = ""
     for line in vpn.splitlines():
         if "(Connected)" in line:
             name = re.search(r'"([^"]+)"', line)
@@ -171,7 +191,9 @@ async def main() -> None:
                 tvs.append(info)
                 say(OK, f"{info['name']} ({info['model']}) at {h} — {info['os']}, power {info['power']}")
     if not tvs:
-        say(WARN, "No Samsung TV found (it must be on, same Wi-Fi). Only needed for two-stick mode.")
+        say(WARN, "No Samsung TV found (it must be on, same Wi-Fi).")
+    else:
+        say(OK, "No stick? Run scripts/samsung_probe.py to drive the TV's own YouTube TV and Prime apps.")
 
     print("\n5. NFL Sunday Ticket")
     say(OK, "Sunday Ticket + RedZone: yes (set in settings)")
@@ -180,7 +202,7 @@ async def main() -> None:
     old = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
     if sticks:
         controllable = [s for s in sticks if s["controllable"]]
-        agents = [s for s in old.get("sticks", []) if s.get("kind") == "agent"]
+        agents = [s for s in old.get("sticks", []) if s.get("kind") in ("agent", "samsung")]
         agent_ips = {s["host"].split(":")[0] for s in agents}
         # A stick paired with the agent app is driven by the app, not adb.
         old["sticks"] = agents + [s for s in controllable + [s for s in sticks if not s["controllable"]]

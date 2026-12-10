@@ -26,6 +26,7 @@ from typing import Callable
 from redzone.channels import ChannelMap
 from redzone.tuners.adb import Stick, adb_available
 from redzone.tuners.agent import AgentStick
+from redzone.tuners.samsung import SamsungStick
 from redzone.tuners.tuners import TUNERS, TuneResult
 from redzone.tv import SamsungTV
 
@@ -84,7 +85,10 @@ class Controller:
             except ValueError:
                 d = {}
         for s in d.get("sticks", []):
-            if s.get("kind") == "agent":
+            if s.get("kind") == "samsung":
+                st = SamsungStick(s["host"], name=s.get("name", ""), model=s.get("model", ""),
+                                  deeplink=s.get("deeplink") or {})
+            elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
                                 model=s.get("model", ""), os=s.get("os", ""))
             else:
@@ -105,7 +109,7 @@ class Controller:
         for s in self.sticks:
             if s.kind == "adb" and not self.adb_ok:
                 continue
-            if s.state != "connected" or time.time() - s.last_ok > 60:
+            if s.state != "connected" or time.time() - s.last_ok > (20 if s.kind == "samsung" else 60):
                 if await s.connect() and not s.packages:
                     await s.identify()
 

@@ -32,7 +32,10 @@ async def main() -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):   # Windows
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
     task = asyncio.create_task(server.serve())
     logging.info("RedZone cloud listening on :%s (data in %s)", port, data)
     await stop.wait()

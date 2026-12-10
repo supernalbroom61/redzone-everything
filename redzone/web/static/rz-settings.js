@@ -51,7 +51,7 @@ export function renderSettings(root) {
   const head = screenHead("Settings", "Everything saves to the Mac");
   const tv = `${sec("TV control", { key: "s-tv" })}<div class="card set" data-key="tv" id="tv-control">
     <div class="set-r"><span class="ic ic--red">${icon("power")}</span><div class="grow"><div class="t1">Control the TV</div>
-      <div class="t2">${dry ? "Dry run: it shows what it <i>would</i> do. The TV isn't touched." : "Live: it changes channels on your Fire TV by itself."}</div></div>
+      <div class="t2">${dry ? "Dry run: it shows what it <i>would</i> do. The TV isn't touched." : "Live: it changes channels on your TV by itself."}</div></div>
       <label class="switch switch--danger"><input type="checkbox" data-change="tv-control" ${dry ? "" : "checked"} aria-label="Control the TV"><span></span></label></div>
     <div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Status</div><div class="t2">${m.two_stick ? "Two sticks: the hidden one pre-tunes the next game for instant flips." : "One stick."}${m.tv_control ? " Connected to the TV." : ""}</div></div>
       <span class="tv-state ${dry ? "tv-state--off" : "tv-state--on"}"><i></i>${dry ? "Dry run" : "On air"}</span></div>

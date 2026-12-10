@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from redzone.tuners.adb import (APPLETV_PACKAGES, ESPN_PACKAGES, PARAMOUNT_PACKAGES, PEACOCK_PACKAGES,
                                 PRIME_PACKAGES, YOUTUBE_PACKAGES, YTTV_PACKAGES)
+from redzone.tuners.samsung import OTHER_APPS, SAMSUNG_HOME, TIZEN_APPS
 
 if TYPE_CHECKING:
     from redzone.engine import Engine
@@ -27,8 +28,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SPORTS_PKGS = set(YTTV_PACKAGES + PRIME_PACKAGES + YOUTUBE_PACKAGES + ESPN_PACKAGES + PEACOCK_PACKAGES
-                  + PARAMOUNT_PACKAGES + APPLETV_PACKAGES)
-HOME_PKGS = {"com.amazon.tv.launcher", "com.amazon.firehomestarter", "com.amazon.tv.leanbacklauncher"}
+                  + PARAMOUNT_PACKAGES + APPLETV_PACKAGES) | {i for ids in TIZEN_APPS.values() for i in ids}
+HOME_PKGS = {"com.amazon.tv.launcher", "com.amazon.firehomestarter", "com.amazon.tv.leanbacklauncher", SAMSUNG_HOME}
 # Things that pop up over the video without you leaving it: our own banner, system bars, the screensaver.
 IGNORE_PKGS = {"com.redzone.agent", "com.android.systemui", "android", "com.amazon.tv.notificationcenter",
                "com.amazon.bueller.photos", "com.amazon.ftv.screensaver", "com.amazon.tv.settings.v2.overlay",
@@ -36,7 +37,8 @@ IGNORE_PKGS = {"com.redzone.agent", "com.android.systemui", "android", "com.amaz
 APP_NAMES = {"com.netflix.ninja": "Netflix", "com.disney.disneyplus": "Disney+", "com.hulu.plus": "Hulu",
              "com.amazon.firetv.youtube": "YouTube", "com.google.android.youtube.tv": "YouTube",
              "com.amazon.tv.settings.v2": "Settings", "com.amazon.venezia": "the Appstore",
-             "com.wbd.stream": "Max", "com.spotify.tv.android": "Spotify", "com.plexapp.android": "Plex"}
+             "com.wbd.stream": "Max", "com.spotify.tv.android": "Spotify", "com.plexapp.android": "Plex",
+             **OTHER_APPS}
 NAV_KEYS = {"DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "DPAD_CENTER", "ENTER", "MENU", "BACK",
             "CHANNEL_UP", "CHANNEL_DOWN", "GUIDE", "HOME"}
 KEY_WINDOW_S = 20.0       # back_off_keys presses within this many seconds = you're using the TV
@@ -75,8 +77,9 @@ class TvWatch:
     # ------------------------------------------------------------------ heads-up before a switch
     def heads_up_s(self) -> float:
         st = self.stick
-        if st is None or st.kind not in ("agent", "relay"):
+        if st is None or st.kind not in ("agent", "relay", "samsung"):
             return 0.0   # no banner and no Back button to read: switch straight away
+        # A Samsung TV can't show the banner, but the phone shows it with a Stay button.
         return float(self._on("heads_up_s", 5) or 0)
 
     def hold(self, gid: str, before: str | None, submit) -> bool:

@@ -1,0 +1,300 @@
+"""Drive a Samsung smart TV's own apps (YouTube TV, Prime Video) with no stick plugged in.
+
+The computer running RedZone talks to the TV over your home Wi-Fi:
+  - launch an app, with a deep link where the app takes one (websocket on port 8002; the TV asks you
+    to "Allow" RedZone once, and the token is saved in data/tv_token.txt)
+  - press remote keys (same websocket)
+  - see which app is on screen (REST on port 8001: /api/v2/applications/<id> says running/visible)
+
+Same surface as tuners.adb.Stick, so the tuners and the controller don't care which one they drive.
+
+What a Samsung can't do (Tizen doesn't let other devices see this): banners over the video, read your
+remote presses, report what a video is playing or whether it's paused. So:
+  - playback() is "playing" when the app is on screen: a tune is confirmed by the app opening, not the video
+  - heads-up and Stay are on the phone only; back-off works on "you opened another app / went home"
+
+Which deep-link format each app accepts on YOUR TV is found by scripts/samsung_probe.py and saved in
+data/devices.json ("deeplink": {"youtubetv": "url" | "path" | "v" | "none"}).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+from redzone.tuners.adb import RunResult
+
+log = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parent.parent.parent
+TOKEN_FILE = ROOT / "data" / "tv_token.txt"
+
+# Tizen app IDs. Several apps have more than one (older and newer TVs); the probe keeps the installed one.
+TIZEN_APPS: dict[str, list[str]] = {
+    "youtubetv": ["PvWgqxV3Xa.YouTubeTV"],
+    "prime": ["3201512006785", "org.tizen.ignition", "3201910019365"],
+    "youtube": ["111299001912"],
+    "espn": ["3201708014618"],
+    "peacock": ["3202006020991"],
+    "paramount": ["3201710015037"],
+    "appletv": ["3201807016597"],
+}
+OTHER_APPS: dict[str, str] = {   # apps that aren't games: opening one means you're using the TV
+    "3201907018807": "Netflix", "11101200001": "Netflix", "3201901017640": "Disney+",
+    "3201601007625": "Hulu", "3202301029760": "Max", "3201601007230": "Max", "3201606009684": "Spotify",
+    "3201512006963": "Plex", "org.tizen.browser": "the web browser",
+}
+SAMSUNG_HOME = "samsung.home"    # what foreground() says when no known app is on screen
+
+# Fire TV key names (what the tuners and the phone send) -> Samsung remote keys.
+KEYMAP = {
+    "KEYCODE_DPAD_UP": "KEY_UP", "KEYCODE_DPAD_DOWN": "KEY_DOWN", "KEYCODE_DPAD_LEFT": "KEY_LEFT",
+    "KEYCODE_DPAD_RIGHT": "KEY_RIGHT", "KEYCODE_DPAD_CENTER": "KEY_ENTER", "KEYCODE_ENTER": "KEY_ENTER",
+    "KEYCODE_BACK": "KEY_RETURN", "KEYCODE_HOME": "KEY_HOME", "KEYCODE_MENU": "KEY_MENU",
+    "KEYCODE_MEDIA_PLAY_PAUSE": "KEY_PLAY", "KEYCODE_MEDIA_PLAY": "KEY_PLAY", "KEYCODE_MEDIA_PAUSE": "KEY_PAUSE",
+    "KEYCODE_MEDIA_REWIND": "KEY_REWIND", "KEYCODE_MEDIA_FAST_FORWARD": "KEY_FF",
+    "KEYCODE_VOLUME_UP": "KEY_VOLUP", "KEYCODE_VOLUME_DOWN": "KEY_VOLDOWN", "KEYCODE_VOLUME_MUTE": "KEY_MUTE",
+    "KEYCODE_WAKEUP": None,   # a TV that's off has no Wi-Fi to hear it; turn it on with its own remote
+}
+
+
+def deep_link_meta(style: str, url: str) -> str | None:
+    """The meta_tag to send for a deep link, by the style the probe found works. None = just open the app."""
+    if style == "url":
+        return url
+    p = urlparse(url)
+    if style == "path":
+        return p.path.lstrip("/") + (f"?{p.query}" if p.query else "")
+    if style == "v":
+        code = p.path.rstrip("/").rsplit("/", 1)[-1]
+        if "gti=" in p.query:
+            code = p.query.split("gti=", 1)[1].split("&", 1)[0]
+        return f"v={code}"
+    return None
+
+
+@dataclass
+class SamsungStick:
+    host: str                       # the TV's IP
+    name: str = ""
+    model: str = ""
+    os: str = "Tizen"
+    packages: dict[str, str] = field(default_factory=dict)    # role -> Tizen app ID
+    deeplink: dict[str, str] = field(default_factory=dict)    # role -> url | path | v | none
+    state: str = "unknown"          # connected | offline | unauthorized | unknown
+    last_ok: float = 0.0
+    kind: str = "samsung"
+    perms: dict = field(default_factory=dict)
+    token_file: Path = TOKEN_FILE
+    _ws: object = None
+    _next_retry: float = 0.0
+    _backoff: float = 10.0
+    _launched: dict[str, float] = field(default_factory=dict)  # app ID -> when we opened it
+    _visible_ok: bool | None = None  # does this TV report "visible"? (some firmware always says False)
+
+    @property
+    def controllable(self) -> bool:
+        return self.state == "connected"
+
+    # --- plumbing ------------------------------------------------------------------
+
+    def _remote(self):
+        if self._ws is None:
+            from samsungtvws import SamsungTVWS
+            self.token_file.parent.mkdir(parents=True, exist_ok=True)
+            self._ws = SamsungTVWS(host=self.host, port=8002, token_file=str(self.token_file),
+                                   name="RedZone Everything", timeout=8)
+        return self._ws
+
+    async def _ws_call(self, fn, timeout: float = 15.0):
+        """Run fn(client) on the websocket. The TV drops idle connections, so one retry on a fresh one."""
+        for attempt in (1, 2):
+            try:
+                return await asyncio.wait_for(asyncio.to_thread(fn, self._remote()), timeout)
+            except Exception as e:
+                log.debug("samsung %s websocket failed: %s", self.host, e)
+                try:
+                    if self._ws is not None:
+                        self._ws.close()
+                except Exception:
+                    pass
+                self._ws = None
+                if "unauthorized" in type(e).__name__.lower() or "unauthorized" in str(e).lower():
+                    self.state = "unauthorized"
+                    raise
+                if attempt == 2:
+                    raise
+
+    async def pair(self, wait_s: float = 45.0) -> bool:
+        """Open the websocket and wait while the TV asks you to Allow RedZone. Saves the token."""
+        from samsungtvws import SamsungTVWS
+        self.token_file.parent.mkdir(parents=True, exist_ok=True)
+        tv = SamsungTVWS(host=self.host, port=8002, token_file=str(self.token_file),
+                         name="RedZone Everything", timeout=wait_s)
+        try:
+            await asyncio.wait_for(asyncio.to_thread(tv.open), wait_s + 5)
+        except Exception as e:
+            log.info("samsung pairing failed: %s", e)
+            if "unauthorized" in type(e).__name__.lower():
+                self.state = "unauthorized"
+            return False
+        finally:
+            try:
+                tv.close()
+            except Exception:
+                pass
+        self.state = "connected"
+        return True
+
+    async def _rest(self, method: str, path: str, timeout: float = 4.0) -> dict | None:
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as c:
+                r = await c.request(method, f"http://{self.host}:8001{path}")
+        except (httpx.HTTPError, OSError):
+            return None
+        if r.status_code != 200:
+            return {"_status": r.status_code}
+        self.last_ok = time.time()
+        try:
+            return r.json()
+        except ValueError:
+            return {}
+
+    async def app_status(self, app_id: str) -> dict | None:
+        """{"running": bool, "visible": bool} or None if the app isn't installed / the TV didn't answer."""
+        d = await self._rest("GET", f"/api/v2/applications/{app_id}")
+        if not d or "_status" in d:
+            return None
+        return d
+
+    # --- same surface as adb.Stick ----------------------------------------------------
+
+    async def connect(self) -> bool:
+        now = time.time()
+        if now < self._next_retry:
+            return self.state == "connected"
+        d = await self._rest("GET", "/api/v2/", timeout=3)
+        dev = (d or {}).get("device") if d else None
+        if dev:
+            self.name = self.name or dev.get("name") or "Samsung TV"
+            self.model = dev.get("modelName") or self.model
+            if dev.get("PowerState", "on") not in ("on", None):
+                self.state = "offline"   # standby: answers REST but can't open apps
+            else:
+                self.state = "connected" if self.state != "unauthorized" else "unauthorized"
+                self._backoff = 10.0
+                return self.state == "connected"
+        else:
+            self.state = "offline"
+        self._next_retry = now + self._backoff
+        self._backoff = min(60.0, self._backoff * 2)
+        return False
+
+    async def identify(self) -> None:
+        """Find which of the known app IDs are installed (keeps any already saved)."""
+        for role, ids in TIZEN_APPS.items():
+            if self.packages.get(role):
+                continue
+            for app_id in ids:
+                if await self.app_status(app_id) is not None:
+                    self.packages[role] = app_id
+                    break
+
+    async def run(self, *args: str, timeout: float = 8.0) -> RunResult:
+        return RunResult(False, "a Samsung TV doesn't run shell commands", 0.0)
+
+    async def shell(self, cmd: str, timeout: float = 8.0) -> RunResult:
+        return RunResult(False, "a Samsung TV doesn't run shell commands", 0.0)
+
+    async def foreground(self) -> str:
+        """The Tizen app ID on screen, SAMSUNG_HOME if none of the apps we know is, "" if we can't tell."""
+        ids = list(dict.fromkeys(list(self.packages.values()) + list(OTHER_APPS)))
+        statuses = await asyncio.gather(*(self.app_status(i) for i in ids))
+        if all(s is None for s in statuses) and self.state != "connected":
+            return ""
+        seen = {i: s for i, s in zip(ids, statuses) if s}
+        if any(s.get("visible") for s in seen.values()):
+            self._visible_ok = True
+        if not self._visible_ok:
+            return ""    # this TV never says "visible": don't guess, or Auto would back off for nothing
+        for i, s in seen.items():
+            if s.get("visible"):
+                return i
+        return SAMSUNG_HOME
+
+    async def playback(self, package: str | None = None) -> dict:
+        """The TV can't tell us about the video itself: an app on screen counts as playing."""
+        if not package:
+            fg = await self.foreground()
+            return {"state": "none", "pkg": fg or None, "position": None}
+        s = await self.app_status(package)
+        if not s:
+            return {"state": "none", "pkg": None, "position": None}
+        visible = s.get("visible")
+        if visible is None or (visible is False and not self._visible_ok):
+            # firmware that doesn't report visibility: running and opened by us in the last minute will do
+            visible = s.get("running") and time.time() - self._launched.get(package, 0) < 60
+        return {"state": "playing" if visible else "none", "pkg": package if visible else None, "position": None}
+
+    async def screen_text(self) -> str:
+        return ""
+
+    async def hdmi_port(self) -> str | None:
+        return None
+
+    async def key(self, *codes: str) -> None:
+        keys = [k for k in (KEYMAP.get(c, c if c.startswith("KEY_") else None) for c in codes) if k]
+        if not keys:
+            return
+
+        def send(tv):
+            for k in keys:
+                tv.send_key(k)
+                time.sleep(0.25)
+        try:
+            await self._ws_call(send)
+        except Exception:
+            pass
+
+    async def view(self, url: str, package: str, style: str | None = None) -> RunResult:
+        """Open the app on this link. The deep-link style per app comes from the probe."""
+        t0 = time.monotonic()
+        role = next((r for r, p in self.packages.items() if p == package), "")
+        style = style or self.deeplink.get(role, "url")
+        meta = deep_link_meta(style, url)
+        if meta is None and role == "youtubetv":
+            # the probe found this TV can't jump to a channel: don't pretend we switched
+            return RunResult(False, "this TV can't jump YouTube TV channels (see scripts/samsung_probe.py)",
+                             time.monotonic() - t0)
+        try:
+            if meta:
+                await self._ws_call(lambda tv: tv.run_app(package, "DEEP_LINK", meta))
+            else:
+                await self._ws_call(lambda tv: tv.run_app(package, "NATIVE_LAUNCH", ""))
+        except Exception as e:
+            # websocket refused (not allowed yet?): REST can still open the app, without the link
+            d = await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)
+            if d is None or "_status" in d:
+                return RunResult(False, f"couldn't open the app: {e}", time.monotonic() - t0)
+            self._launched[package] = time.time()
+            return RunResult(True, "opened the app (no deep link: allow RedZone on the TV)", time.monotonic() - t0)
+        self._launched[package] = time.time()
+        return RunResult(True, f"launched {style}", time.monotonic() - t0)
+
+    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+        presses = max(1, int(round(seconds / max(step_s, 1))))
+        await self.key(*["KEY_REWIND"] * min(presses, 12))
+        return True
+
+    async def cec_wake(self) -> bool:
+        return False
+
+    async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False) -> bool:
+        return False    # Tizen has no way for another device to draw over the video
+
+    async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
+        return since_ms, []
