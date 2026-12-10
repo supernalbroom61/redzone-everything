@@ -71,6 +71,9 @@ score:
     golfer_contending: 20  # ...and within 3 shots of the lead on the weekend
     fpl_player: 4          # each Fantasy Premier League player of yours in the match (captain counts double)
     fpl_cap: 16            # most a match gets from your FPL players
+    fantasy_live_player: 3   # NBA/NHL: each of your fantasy starters playing in a live game
+    fantasy_live_opponent: 1.5  # ...each of your opponent's
+    fantasy_live_cap: 12     # most an NBA/NHL game gets from fantasy players
     manual_boost: 15
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
@@ -157,6 +160,14 @@ fantasy:                   # follow your fantasy football players from game to g
     teams: []              # which of your fantasy teams to follow ("sleeper:<league id>", "espn:<league id>"); empty = all
     only: []               # just these of your starters (ESPN athlete id, or name); empty = all your starters
     players: []            # extra players to follow, on your fantasy team or not (Sleeper player ids)
+    nba_plays: clutch      # NBA plays worth catching: clutch (last 2:00, within 5) | threes (+ threes and dunks) | off
+  nba:                     # fantasy basketball (Sleeper leagues load from your Sleeper username)
+    league_id: ""          # ESPN fantasy basketball league id (empty = no ESPN basketball)
+    team_id: 0             # 0 = figure it out from your ESPN_SWID cookie
+    sleeper: true          # also follow your Sleeper basketball leagues
+  nhl:                     # fantasy hockey (ESPN only: Sleeper has no hockey)
+    league_id: ""          # ESPN fantasy hockey league id (empty = off)
+    team_id: 0
   fpl:                     # Fantasy Premier League: follow your squad from match to match
     team_id: 0             # your FPL team id (the number in fantasy.premierleague.com/entry/<id>/...); 0 = off
     players: []            # extra Premier League players to follow (FPL player ids)

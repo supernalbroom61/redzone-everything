@@ -3,9 +3,9 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=33";
-import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=33";
-import { situation, wpBar } from "./rz-viz.js?v=33";
+} from "./rz-core.js?v=34";
+import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=34";
+import { situation, wpBar } from "./rz-viz.js?v=34";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {
@@ -245,7 +245,7 @@ function teamColorByAbbr(abbr) {
   return t ? ink(t) : "#4a5163";
 }
 const feedEmoji = (x) => (/^your golfer/i.test(String(x.label)) ? "⛳"
-  : get(games().find((g) => (g.id || g.game_id) === x.game), "league") === "soccer" ? "⚽" : "🏈");
+  : ({ soccer: "⚽", nba: "🏀", nhl: "🏒" })[get(games().find((g) => (g.id || g.game_id) === x.game), "league")] || "🏈");
 /** Fantasy Premier League: your squad this gameweek, who's playing now, and their goals/assists/cards. */
 export function fplCard(f) {
   if (!f) return "";

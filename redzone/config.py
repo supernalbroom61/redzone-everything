@@ -37,6 +37,8 @@ LIMITS: dict[str, tuple[float, float]] = {
     "delay": (0, 180),
     "replay": (0, 7200),
     "fantasy.team_id": (0, 100),
+    "fantasy.nba.team_id": (0, 100),
+    "fantasy.nhl.team_id": (0, 100),
     "fantasy.season": (2020, 2100),
     "fantasy.follow.min_yards": (1, 99),
     "fantasy.fpl.team_id": (0, 99_999_999),

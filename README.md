@@ -140,6 +140,20 @@ Every play-by-play line names who made the play. RedZone matches those names to 
 
 All the usual rules still apply: never mid-play, never out of a locked moment for something small.
 
+**Basketball and hockey fantasy** (Settings → Fantasy → Basketball and hockey): ESPN fantasy basketball
+and hockey leagues by league ID (private leagues use the same ESPN cookies), and your Sleeper basketball
+leagues from your Sleeper username (Sleeper has no hockey). They sit next to your football leagues in
+Who to follow.
+- A live NBA or NHL game gets `score.personal.fantasy_live_player` (3) for each of your starters in it,
+  `fantasy_live_opponent` (1.5) for each of your opponent's, up to `fantasy_live_cap` (12). No red zone in
+  these sports: every minute your players are on the floor or the ice is points.
+- **Hockey:** your players' goals and assists are follow plays (caught live or replayed, with a 🏒
+  banner). Your opponent's: goals only, as with football.
+- **Basketball:** a made basket is too common to chase, so by default only clutch buckets count (last
+  2:00 of the 4th or overtime, within 5). `fantasy.follow.nba_plays`: `clutch` | `threes` (also threes and
+  dunks any time) | `off`.
+- "Also follow any player" search is still NFL only.
+
 ## 4c. March Madness and golf (teams and golfers you pick, not fantasy)
 
 **College basketball** (men's, ESPN) is a sport of its own, built for the NCAA tournament:

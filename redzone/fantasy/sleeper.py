@@ -1,4 +1,5 @@
-"""Sleeper fantasy football: free public API, no login, no cookies.
+"""Sleeper fantasy football and basketball: free public API, no login, no cookies.
+(Sleeper has no fantasy hockey; NHL fantasy is ESPN only.)
 
 Setup: Settings → Fantasy → Sleeper: your Sleeper username and the league id (the number in the league's
 URL on sleeper.com, or leave it empty to follow every NFL league you're in this season).
@@ -25,6 +26,9 @@ TEAM_FIX = {"WAS": "WSH", "JAC": "JAX", "LA": "LAR", "OAK": "LV", "SD": "LAC"}  
 
 _players: dict | None = None
 _players_at = 0.0
+_nba: dict | None = None
+_nba_at = 0.0
+NBA_POS = ("PG", "SG", "SF", "PF", "C", "G", "F")
 
 
 def team_abbr(t: str | None) -> str:
@@ -83,6 +87,45 @@ def trim_players(raw: dict) -> dict:
     return out
 
 
+async def nba_players(client: httpx.AsyncClient, cache: Path = Path("data/sleeper_nba_players.json")) -> dict:
+    """Sleeper's NBA player list, trimmed and cached for a day like the NFL one."""
+    global _nba, _nba_at
+    now = time.time()
+    if _nba is not None and now - _nba_at < PLAYERS_MAX_AGE_S:
+        return _nba
+    if cache.exists() and now - cache.stat().st_mtime < PLAYERS_MAX_AGE_S:
+        try:
+            _nba, _nba_at = json.loads(cache.read_text()), cache.stat().st_mtime
+            return _nba
+        except ValueError:
+            pass
+    try:
+        raw = await _get(client, "/players/nba")
+    except Exception:
+        if cache.exists():
+            _nba, _nba_at = json.loads(cache.read_text()), now
+            return _nba
+        raise
+    _nba, _nba_at = trim_nba(raw), now
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(_nba))
+    except OSError:
+        log.warning("couldn't cache Sleeper NBA players")
+    return _nba
+
+
+def trim_nba(raw: dict) -> dict:
+    out = {}
+    for pid, p in (raw or {}).items():
+        pos = p.get("position") or next(iter(p.get("fantasy_positions") or []), "")
+        if pos not in NBA_POS or not p.get("team"):
+            continue
+        out[pid] = {"name": p.get("full_name") or f"{p.get('first_name', '')} {p.get('last_name', '')}".strip(),
+                    "pos": pos, "team": p.get("team") or "", "espn_id": str(p.get("espn_id") or "")}
+    return out
+
+
 async def user_id(client: httpx.AsyncClient, username: str) -> str:
     u = await _get(client, f"/user/{username.strip()}")
     if not u or not u.get("user_id"):
@@ -90,20 +133,22 @@ async def user_id(client: httpx.AsyncClient, username: str) -> str:
     return str(u["user_id"])
 
 
-async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "") -> list[Matchup]:
-    """Your matchup in one league (league_id) or in every NFL league you're in this season."""
+async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "", sport: str = "nfl") -> list[Matchup]:
+    """Your matchup in one league (league_id) or in every league of that sport you're in this season."""
     try:
-        state = await _get(client, "/state/nfl")
+        state = await _get(client, f"/state/{sport}")
         week = int(state.get("week") or state.get("display_week") or 1)
         season = str(state.get("league_season") or state.get("season") or "")
         uid = await user_id(client, username)
         if league_id:
             leagues = [await _get(client, f"/league/{league_id.strip()}")]
         else:
-            leagues = await _get(client, f"/user/{uid}/leagues/nfl/{season}") or []
-        pmap = await players(client)
+            leagues = await _get(client, f"/user/{uid}/leagues/{sport}/{season}") or []
+        if sport != "nfl" and not leagues:
+            return []    # no basketball leagues: nothing to say
+        pmap = await (players(client) if sport == "nfl" else nba_players(client))
     except (httpx.HTTPError, RuntimeError, ValueError) as e:
-        return [Matchup(fetched=time.time(), error=f"Sleeper: {e}", provider="sleeper")]
+        return [Matchup(fetched=time.time(), error=f"Sleeper {sport.upper()}: {e}", provider="sleeper")]
     out = []
     for lg in leagues:
         lid = str(lg.get("league_id") or "")
@@ -118,6 +163,7 @@ async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "") -
         m.provider, m.league, m.key = "sleeper", lg.get("name") or f"Sleeper {lid}", f"sleeper:{lid}"
         for s in m.starters:
             s.league = m.league
+            s.sport = sport
         out.append(m)
     return out or [Matchup(fetched=time.time(), error="Sleeper: no NFL leagues this season", provider="sleeper")]
 

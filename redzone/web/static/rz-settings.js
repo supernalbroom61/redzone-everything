@@ -3,13 +3,13 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=33";
-import { patch } from "./rz-dom.js?v=33";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=33";
-import { confirmSheet, toast } from "./rz-sheet.js?v=33";
-import { api, act } from "./rz-api.js?v=33";
-import { loadTeams, teamList } from "./rz-detail.js?v=33";
-import { showTeams } from "./rz-games.js?v=33";
+} from "./rz-core.js?v=34";
+import { patch } from "./rz-dom.js?v=34";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=34";
+import { confirmSheet, toast } from "./rz-sheet.js?v=34";
+import { api, act } from "./rz-api.js?v=34";
+import { loadTeams, teamList } from "./rz-detail.js?v=34";
+import { showTeams } from "./rz-games.js?v=34";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -92,6 +92,17 @@ export function renderSettings(root) {
     <input id="fan-league" class="input" inputmode="numeric" placeholder="e.g. 1234567" value="${attr(cfg("fantasy.league_id") ?? "")}" data-input="fan" autocomplete="off">
     <label class="overline" for="fan-team" style="display:block;margin:12px 0 6px">Team number <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(0 = figure it out)</span></label>
     <input id="fan-team" class="input" inputmode="numeric" placeholder="0" value="${attr(cfg("fantasy.team_id") ?? 0)}" data-input="fan" autocomplete="off">
+    <details class="adv" style="margin-top:14px"${ui.fanMore ? " open" : ""} data-keep-open><summary data-act="fan-more">Basketball and hockey ${icon("chevron-down")}</summary>
+      <label class="overline" for="fan-nba-league" style="display:block;margin:10px 0 6px">ESPN fantasy basketball league ID</label>
+      <input id="fan-nba-league" class="input" inputmode="numeric" placeholder="optional" value="${attr(cfg("fantasy.nba.league_id") ?? "")}" data-input="fan" autocomplete="off">
+      <label class="overline" for="fan-nhl-league" style="display:block;margin:12px 0 6px">ESPN fantasy hockey league ID</label>
+      <input id="fan-nhl-league" class="input" inputmode="numeric" placeholder="optional" value="${attr(cfg("fantasy.nhl.league_id") ?? "")}" data-input="fan" autocomplete="off">
+      <div class="set-r"><div class="grow"><div class="t1">Sleeper basketball leagues</div><div class="t2 muted" style="font-size:12.5px">From your Sleeper username. Sleeper has no hockey.</div></div>
+        <label class="switch"><input id="fan-nba-sleeper" type="checkbox" ${cfg("fantasy.nba.sleeper") === false ? "" : "checked"} aria-label="Sleeper basketball leagues"><span></span></label></div>
+      <div class="overline" style="margin:12px 0 6px">NBA plays worth switching for</div>
+      ${seg([["clutch", "Clutch only"], ["threes", "+ threes & dunks"], ["off", "Off"]].map(([v, l]) => ({ v, html: esc(l) })), cfg("fantasy.follow.nba_plays") || "clutch", { act: "nba-plays", label: "NBA plays" })}
+      <div class="t2 muted" style="font-size:12.5px;margin-top:6px">Hockey: your players' goals and assists. Basketball: buckets in the last 2:00 of a close game (every basket would be dozens a night). Games with your players get a boost either way.</div>
+    </details>
     <button class="btn btn--primary btn--block" style="margin-top:14px" data-act="fan-save">Save fantasy league</button></div>`;
 
   const sliders = `${sec("How it picks", { key: "s-pick" })}<div class="card set" data-key="pick">${SIMPLE.map(([path, label, help, lo, hi, step]) => {
@@ -318,7 +329,7 @@ function followCard(F) {
   const only = cfg("fantasy.follow.only") || [];
   const teamRows = teams.length > 1 ? `<div class="overline" style="margin:4px 0 2px">Fantasy teams</div>${teams.map((t) => {
     const on = !selTeams.length || selTeams.includes(t.key);
-    return `<div class="set-r"><div class="grow"><div class="t1">${esc(t.me || "My team")}</div><div class="t2 muted" style="font-size:12.5px">${esc(t.league)} · ${esc(t.provider === "sleeper" ? "Sleeper" : "ESPN")}</div></div>
+    return `<div class="set-r"><div class="grow"><div class="t1">${esc(t.me || "My team")}</div><div class="t2 muted" style="font-size:12.5px">${esc(t.league)} · ${esc(t.provider === "sleeper" ? "Sleeper" : "ESPN")}${t.sport && t.sport !== "nfl" ? ` · ${esc(t.sport.toUpperCase())}` : ""}</div></div>
       <label class="switch"><input type="checkbox" data-change="follow-team" data-key="${attr(t.key)}" ${on ? "checked" : ""} aria-label="Follow ${attr(t.me || t.league)}"><span></span></label></div>`;
   }).join("")}` : "";
   const players = roster.length ? `<div class="overline" style="margin:14px 0 2px">Your starters <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(${only.length ? `following ${roster.filter((p) => only.includes(p.key)).length} of ${roster.length}` : "following all"})</span></div>
@@ -461,6 +472,8 @@ ACTIONS["settings-undo"] = async () => {
 };
 ACTIONS["settings-reload"] = () => { app.settings = null; loadSettings(true); };
 ACTIONS["edit-teams"] = (el) => { showTeams(el.dataset.lg); hooks.go("games"); };
+ACTIONS["fan-more"] = (el) => { setTimeout(() => { ui.fanMore = !!el.closest("details").open; }, 0); };
+ACTIONS["nba-plays"] = (el) => { setPending("fantasy.follow.nba_plays", el.dataset.v); rerender(); };
 ACTIONS["go-fantasy"] = () => { hooks.go("settings"); setTimeout(() => { const f = document.getElementById("fantasy"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" }); }, 350); };
 ACTIONS["go-tv"] = () => { hooks.go("settings"); setTimeout(() => { const f = document.getElementById("tv-control"); if (f) f.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350); };
 ACTIONS["fan-save"] = async (el) => {
@@ -470,8 +483,12 @@ ACTIONS["fan-save"] = async (el) => {
   try {
     const sleeperUser = ((document.getElementById("fan-sleeper") || {}).value || "").trim();
     const sleeperLeague = ((document.getElementById("fan-sleeper-league") || {}).value || "").trim();
+    const val = (id) => ((document.getElementById(id) || {}).value || "").trim();
+    const nbaSleeper = document.getElementById("fan-nba-sleeper");
     const r = await api("/api/settings", { body: { changes: { fantasy: { league_id: league.trim(), team_id: Number.isFinite(team) ? team : 0,
-      sleeper: { username: sleeperUser, league_id: sleeperLeague } } } } });
+      sleeper: { username: sleeperUser, league_id: sleeperLeague },
+      nba: { league_id: val("fan-nba-league"), sleeper: nbaSleeper ? nbaSleeper.checked : true },
+      nhl: { league_id: val("fan-nhl-league") } } } } });
     toast((r && r.message) || "Saved", r && r.ok === false ? "warn" : "ok");
     if (!r || r.ok !== false) { app.settings = null; loadSettings(true); }
   } catch (e) { toast(e.message, "error"); }

@@ -184,6 +184,21 @@ class Engine:
                                                str(self.cfg.get("fantasy.sleeper.league_id", "") or ""))
                 except Exception:
                     log.exception("Sleeper fantasy failed")
+                if self.cfg.get("fantasy.nba.sleeper", True):
+                    try:
+                        got += await sleeper.fetch(self.fetcher._client, user, "", sport="nba")
+                    except Exception:
+                        log.exception("Sleeper basketball failed")
+            from redzone.fantasy import espn as espn_fan
+            for sport in ("nba", "nhl"):
+                slid = str(self.cfg.get(f"fantasy.{sport}.league_id", "") or "").strip()
+                if not slid:
+                    continue
+                try:
+                    got.append(await espn_fan.fetch(self.fetcher._client, slid, espn_fan.season_for(sport),
+                                                    self.cfg.get(f"fantasy.{sport}.team_id", 0) or None, sport))
+                except Exception:
+                    log.exception("ESPN fantasy %s failed", sport)
             self.fantasy_leagues = got
             await self._load_fpl()
             if self.cfg.get("fantasy.follow.players") or user:
@@ -273,7 +288,7 @@ class Engine:
             for st in m.starters:
                 if st.mine and st.key not in seen:
                     seen.add(st.key)
-                    out.append({"key": st.key, "name": st.name, "pos": st.pos, "team": st.team, "league": m.league,
+                    out.append({"key": st.key, "name": st.name, "pos": st.pos, "team": st.team, "league": m.league, "sport": st.sport,
                                 "on": not only or st.key in only})
         return out
 
@@ -292,8 +307,10 @@ class Engine:
             return {}
         else:
             from redzone import fantasy
-            labels, emoji = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
-                                                  str(self.cfg.get("fantasy.follow.opponent", "td_only"))), "🏈"
+            labels = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
+                                           str(self.cfg.get("fantasy.follow.opponent", "td_only")),
+                                           str(self.cfg.get("fantasy.follow.nba_plays", "clutch")))
+            emoji = {League.NBA: "🏀", League.NHL: "🏒"}.get(g.league, "🏈")
         for pid, label in labels.items():
             if (g.game_id, pid) in self._follow_seen:
                 continue
@@ -594,7 +611,10 @@ class Engine:
             for g in self.merger.games.values():
                 b = fantasy.boosts(fm, g, self.cfg.get("score.personal.fantasy_mine"),
                                    self.cfg.get("score.personal.fantasy_opponent"))
-                pb = fantasy.picked_boost(fm, g, self.cfg.get("score.personal.picked_on_field", 0))
+                pb = fantasy.picked_boost(fm, g, self.cfg.get("score.personal.picked_on_field", 0)) \
+                    or fantasy.live_boost(fm, g, self.cfg.get("score.personal.fantasy_live_player", 3),
+                                          self.cfg.get("score.personal.fantasy_live_opponent", 1.5),
+                                          self.cfg.get("score.personal.fantasy_live_cap", 12))
                 if b and pb:
                     b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
                 if b or pb:
@@ -1017,7 +1037,7 @@ class Engine:
             return None
         return {"me": f.me, "opponent": f.opponent, "my_points": f.my_points, "opp_points": f.opp_points,
                 "error": f.error, "has_matchup": bool(self.fantasy_leagues and f.me),
-                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league,
+                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league, "sport": x.sport,
                               "picked": x.picked} for x in f.starters],
                 "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)]}
 
@@ -1026,6 +1046,8 @@ class Engine:
         pd = self.player_dir or {}
         teams = set(self.cfg.get("fantasy.follow.teams") or ())
         return {"teams": [{"key": m.key, "league": m.league, "me": m.me, "provider": m.provider,
+                           "sport": next((x.sport for x in m.starters), "nba" if "-nba" in m.key else
+                                         "nhl" if "-nhl" in m.key else "nfl"),
                            "on": not teams or m.key in teams} for m in self.fantasy_leagues if not m.error and m.key],
                 "errors": [m.error for m in self.fantasy_leagues if m.error],
                 "roster": self.fantasy_roster(),

@@ -1,4 +1,4 @@
-"""Fantasy football: follow YOUR players (and your opponent's) across every game on TV.
+"""Fantasy football, basketball and hockey: follow YOUR players (and your opponent's) across every game on TV.
 
 Two jobs:
   1. boosts()     - a game gets a boost while one of the matchup's starters has the ball in the red zone.
@@ -13,7 +13,8 @@ give each player's ESPN athlete id, which is how a play-by-play line is matched 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+import unicodedata
+from dataclasses import dataclass, field, replace
 
 from redzone.models import GameState, League, Phase, Play
 
@@ -27,6 +28,8 @@ class Starter:
     espn_id: str = ""  # ESPN athlete id; "" = match by name
     league: str = ""   # which of your fantasy leagues (when you follow more than one)
     picked: bool = False  # you chose this player specifically (Settings → Fantasy → Who to follow)
+    sport: str = "nfl"    # nfl | nba | nhl
+    team_id: str = ""     # ESPN team id when known (ESPN fantasy pro-team ids are ESPN's team ids)
 
     @property
     def key(self) -> str:
@@ -87,15 +90,15 @@ def select(leagues: list[Matchup], teams: list[str] | None = None, only: list[st
                        base.error, base.provider, base.league, base.key, base.others)
     if only:
         want = set(only)
-        base.starters = [s if not s.mine else Starter(s.name, s.pos, s.team, True, s.espn_id, s.league, True)
+        base.starters = [s if not s.mine else replace(s, picked=True)
                          for s in base.starters if not s.mine or s.key in want]
     have = {s.key: i for i, s in enumerate(base.starters) if s.mine}
     for p in picks or []:
         if p.key in have:
             s = base.starters[have[p.key]]
-            base.starters[have[p.key]] = Starter(s.name, s.pos, s.team, True, s.espn_id, s.league, True)
+            base.starters[have[p.key]] = replace(s, picked=True)
         else:
-            base.starters.append(Starter(p.name, p.pos, p.team, True, p.espn_id, p.league or "your picks", True))
+            base.starters.append(replace(p, mine=True, picked=True, league=p.league or "your picks"))
             have[p.key] = len(base.starters) - 1
     if picks and base.error and not chosen:
         base.error = ""
@@ -111,7 +114,7 @@ def boosts(m: Matchup | None, g: GameState, mine_pts: float, opp_pts: float) -> 
         return None
     best = None
     for st in m.starters:
-        if st.team != s.possession or st.pos in ("D/ST", "K"):
+        if st.sport != "nfl" or st.team != s.possession or st.pos in ("D/ST", "K"):
             continue
         pts = mine_pts if st.mine else opp_pts
         label = f"{'your' if st.mine else 'their'} {st.pos} {_last(st.name)} in the red zone"
@@ -181,13 +184,17 @@ def notable(p: Play, st: Starter, min_yards: int, opponent_mode: str) -> bool:
 
 
 def follow_labels(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mode: str = "td_only",
-                  ) -> dict[str, str]:
+                  nba_mode: str = "clutch") -> dict[str, str]:
     """play id -> label ("your WR Chase: 34-yd catch") for recent plays a followed player made.
     Pure: never touches the Play objects, which the cloud shares between subscribers."""
-    if m is None or not m.starters or g.league != League.NFL:
+    if m is None or not m.starters:
+        return {}
+    if g.league in (League.NBA, League.NHL):
+        return _hoops_hockey_labels(m, g, opponent_mode, nba_mode)
+    if g.league != League.NFL:
         return {}
     teams = {g.home.abbr, g.away.abbr}
-    here = [s for s in m.starters if s.team in teams and s.pos != "D/ST"]
+    here = [s for s in m.starters if s.sport == "nfl" and s.team in teams and s.pos != "D/ST"]
     if not here:
         return {}
     out: dict[str, str] = {}
@@ -226,7 +233,7 @@ def on_field(m: Matchup | None, g: GameState, picked_only: bool = False) -> list
     """Your starters in this game whose team has the ball right now (with picked_only: just the ones you chose)."""
     if m is None or g.league != League.NFL or g.phase != Phase.LIVE or not g.situation.possession:
         return []
-    return [s for s in m.starters if s.mine and (s.picked or not picked_only)
+    return [s for s in m.starters if s.mine and s.sport == "nfl" and (s.picked or not picked_only)
             and s.team == g.situation.possession and s.pos not in ("D/ST", "K")]
 
 
@@ -237,6 +244,117 @@ def picked_boost(m: Matchup | None, g: GameState, pts: float) -> tuple[float, st
         return None
     names = ", ".join(_last(s.name) for s in here[:2])
     return pts, f"{names} on the field"
+
+
+# --- basketball and hockey ---------------------------------------------------------
+
+SPORT = {League.NFL: "nfl", League.NBA: "nba", League.NHL: "nhl"}
+# The same team, spelled differently by ESPN's scoreboard, ESPN fantasy and Sleeper.
+_TEAM_ALIASES = [{"GS", "GSW"}, {"NY", "NYK"}, {"NO", "NOP", "NOR"}, {"SA", "SAS"}, {"UTAH", "UTA", "UTH"},
+                 {"WSH", "WAS"}, {"PHX", "PHO"}, {"BKN", "BRK", "BKO"}, {"PHI", "PHL"}, {"LA", "LAK"},
+                 {"NJ", "NJD"}, {"SJ", "SJS"}, {"TB", "TBL"}, {"VGK", "VEG", "VGS"}, {"MTL", "MON"},
+                 {"CBJ", "CLS"}, {"CHA", "CHO"}]
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", s).split())
+
+
+def team_match(abbr: str, team_abbr: str) -> bool:
+    a, b = (abbr or "").upper(), (team_abbr or "").upper()
+    if not a or not b:
+        return False
+    return a == b or any(a in grp and b in grp for grp in _TEAM_ALIASES)
+
+
+def in_game(st: Starter, g: GameState) -> bool:
+    if st.sport != SPORT.get(g.league):
+        return False
+    if st.team_id and st.team_id in (g.home.id, g.away.id):
+        return True
+    return team_match(st.team, g.home.abbr) or team_match(st.team, g.away.abbr)
+
+
+def _in_text(st: Starter, text: str) -> int:
+    """Where the player's full name is in the play text (-1 if not)."""
+    n = _norm(st.name)
+    return _norm(text).find(n) if n else -1
+
+
+def _hoops_hockey_labels(m: Matchup, g: GameState, opponent_mode: str, nba_mode: str) -> dict[str, str]:
+    """NHL: your players' goals and assists (rare, and the biggest fantasy swing in hockey).
+    NBA: by default only clutch buckets (last 2:00 of the 4th or OT, within 5): every made basket
+    would be dozens a night; "threes" adds made threes and dunks any time; "off" turns it off."""
+    here = [s for s in m.starters if in_game(s, g)]
+    if not here or (g.league == League.NBA and nba_mode == "off"):
+        return {}
+    out: dict[str, str] = {}
+    plays = list(g.recent_plays)
+    if g.last_play and all(p.id != g.last_play.id for p in plays):
+        plays.append(g.last_play)
+    for p in plays:
+        if not p.id or p.id in out:
+            continue
+        text = p.text or ""
+        if g.league == League.NHL:
+            if p.kind != "goal":
+                continue
+            low = _norm(text)
+            cut = low.find("assist")
+            hits = []
+            for s in here:
+                if not s.mine and opponent_mode == "off":
+                    continue
+                at = s.espn_id and p.athletes and s.espn_id in p.athletes
+                i = _in_text(s, text)
+                if not at and i < 0:
+                    continue
+                first = (p.athletes and p.athletes[0] == s.espn_id) if at else (cut < 0 or i < cut)
+                if not s.mine and not first and opponent_mode != "all":
+                    continue    # your opponent's players: their goals, not their assists (unless "all")
+                hits.append((not s.mine, not first, s, "goal" if first else "assist"))
+            if hits:
+                hits.sort(key=lambda h: h[:2])
+                _, _, s, what = hits[0]
+                out[p.id] = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}: {what}"
+            continue
+        # NBA
+        if not p.scoring:
+            continue
+        late = (g.period or 0) >= 4 and g.clock_s is not None and g.clock_s <= 120 \
+            and abs((g.home.score or 0) - (g.away.score or 0)) <= 5
+        big = p.kind == "three" or "dunk" in text.lower()
+        if not (late or (nba_mode == "threes" and big)):
+            continue
+        for s in sorted(here, key=lambda s: not s.mine):
+            if not s.mine and opponent_mode != "all":
+                continue
+            # The scorer comes first: in the play's athletes, and at the start of ESPN's text.
+            if (p.athletes[0] == s.espn_id) if (s.espn_id and p.athletes) else _in_text(s, text) == 0:
+                what = ("clutch three" if p.kind == "three" else "clutch bucket") if late else \
+                       ("three" if p.kind == "three" else "dunk")
+                out[p.id] = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}: {what}"
+                break
+    return out
+
+
+def live_boost(m: Matchup | None, g: GameState, mine_each: float, opp_each: float, cap: float
+               ) -> tuple[float, str] | None:
+    """NBA/NHL: a live game with your fantasy players in it, per player (your opponent's count less), capped.
+    Basketball and hockey have no red zone: every minute your players are on the floor is points."""
+    if m is None or g.league not in (League.NBA, League.NHL) or g.phase != Phase.LIVE:
+        return None
+    here = [s for s in m.starters if in_game(s, g)]
+    if not here:
+        return None
+    mine = [s for s in here if s.mine]
+    pts = min(cap, mine_each * len(mine) + opp_each * (len(here) - len(mine)))
+    if pts <= 0:
+        return None
+    who = mine or here
+    names = ", ".join(_last(s.name) for s in who[:3]) + (f" +{len(who) - 3}" if len(who) > 3 else "")
+    return pts, f"{'your' if mine else 'their'} {SPORT[g.league].upper()} fantasy: {names}"
 
 
 # Back-compat: `fantasy.parse` / `fantasy.fetch` are ESPN's.

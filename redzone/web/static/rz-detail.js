@@ -3,13 +3,13 @@
 import {
   app, ACTIONS, hooks, store, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, raw, onColor, lum,
   gameById, games, fmtStart, whereLabel, teamBy, imgSrc, vibrate,
-} from "./rz-core.js?v=33";
-import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=33";
-import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=33";
-import { board, gameCard, golfRows } from "./rz-cards.js?v=33";
-import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=33";
-import { api, act } from "./rz-api.js?v=33";
-import { pop } from "./rz-dom.js?v=33";
+} from "./rz-core.js?v=34";
+import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=34";
+import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=34";
+import { board, gameCard, golfRows } from "./rz-cards.js?v=34";
+import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=34";
+import { api, act } from "./rz-api.js?v=34";
+import { pop } from "./rz-dom.js?v=34";
 
 /* ====================================================================== game detail */
 async function loadDetail(gid, force = false) {
