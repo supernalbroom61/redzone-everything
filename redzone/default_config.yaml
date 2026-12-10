@@ -4,7 +4,7 @@
 
 mode:
   dry_run: true            # true = show what it WOULD do, never touch the TV
-  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, ncaaw: true, soccer: true, golf: true}
+  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, ncaaw: true, ncaaf: true, soccer: true, golf: true}
 
 sunday_ticket: true        # you have NFL Sunday Ticket (+ RedZone) on YouTube TV
 market: raleigh-durham
@@ -20,10 +20,16 @@ teams:                     # your teams: biggest boost
   ncaam: []                # teams to follow: your bracket picks (ESPN abbreviations, e.g. DUKE, UNC)
   ncaaw: []                # women's bracket picks (women's college counts NCAA tournament games only)
   soccer: []               # soccer clubs (ESPN abbreviations, e.g. ARS, LIV)
+  ncaaf: []                # college football teams (ESPN abbreviations, e.g. UGA, OSU, ND)
 
 ncaam:                     # men's college basketball: March Madness
   scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
                            # the NCAA tournament and the teams you follow always count
+
+ncaaf:                     # college football (FBS)
+  scope: ranked            # which games count: playoff (College Football Playoff and bowls) | ranked (+ top 25) | all
+                           # the Playoff and the teams and players you follow always count
+  players: []              # college players to follow: "espn id|Name|TEAM" (set on the phone)
 
 soccer:
   competitions: [eng.1, uefa.champions, usa.1]   # ESPN slugs: Premier League, Champions League, MLS
@@ -95,6 +101,8 @@ score:
   ncaam:                   # runs on the NBA model (2nd half's last 10:00 = Q4), plus:
     upset_alert: 22        # an underdog (3+ seed lines, or 4+ point spread) ahead or within 4 late
                            # (women's college uses this too, on its four quarters)
+  ncaaf:                   # runs on the NFL model, plus:
+    upset_alert: 20        # an underdog (unranked vs ranked, or 7+ point spread) ahead or within a score late
   soccer:
     time: {early: 8, m30: 12, m60: 20, m75: 30, m85: 42, stoppage: 52, extra_time: 55, shootout: 75}
     penalty: 45            # a penalty awarded and about to be taken (switch now: it's a minute or two away)

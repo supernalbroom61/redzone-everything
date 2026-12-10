@@ -906,7 +906,7 @@ class Decider:
         """Is the first snap after this game's break worth a few seconds of ad to see live?
         Yes in crunch time (every snap matters) or when that snap is a big play. Always outside
         football: there the first logged event comes well after play has resumed."""
-        if x.scored.league != League.NFL:
+        if x.scored.league not in (League.NFL, League.NCAAF):
             return True
         tl = self.timelines.get(gid)
         snap = resume_play(tl) if tl else None

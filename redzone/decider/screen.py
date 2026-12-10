@@ -21,7 +21,7 @@ from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
 CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF, League.SOCCER}
 FEED_LAG_GUESS_S = 6.0  # used only when a feed gives no wallclock
-PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.NCAAW: 0.0,
+PLAY_LEN_S = {League.NFL: 10.0, League.NCAAF: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.NCAAW: 0.0,
               League.GOLF: 0.0, League.SOCCER: 0.0}
 AFTER_PLAY_BUFFER_S = 3.0
 FIRST_POLL_RECENT_S = 60.0  # on a game's first poll, plays newer than this may not have aired yet

@@ -127,6 +127,7 @@ class Hub:
         out: set[str] = set()
         for t in self.tenants.values():
             out |= set(t.engine.cfg.get("teams.ncaam") or ()) | set(t.engine.cfg.get("teams.ncaaw") or ())
+            out |= set(t.engine.cfg.get("teams.ncaaf") or ()) | t.engine.college_player_teams()
         return out
 
     async def poll_once(self) -> None:

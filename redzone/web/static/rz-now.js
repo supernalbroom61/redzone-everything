@@ -4,12 +4,12 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=34";
-import { patch } from "./rz-dom.js?v=34";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=34";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=34";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=34";
-import { act } from "./rz-api.js?v=34";
+} from "./rz-core.js?v=35";
+import { patch } from "./rz-dom.js?v=35";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=35";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=35";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=35";
+import { act } from "./rz-api.js?v=35";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };

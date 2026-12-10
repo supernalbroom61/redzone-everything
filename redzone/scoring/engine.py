@@ -35,6 +35,8 @@ def hoops_view(g: GameState) -> GameState:
     Women's college already plays four (10-minute) quarters: only the league changes."""
     if g.league == League.NCAAW:
         return dataclasses.replace(g, league=League.NBA)
+    if g.league == League.NCAAF:
+        return dataclasses.replace(g, league=League.NFL)   # college football: the NFL model, as is
     if g.league != League.NCAAM:
         return g
     p, clk = g.period or 0, g.clock_s
@@ -219,7 +221,7 @@ class Scorer:
 
         v = hoops_view(g)   # college basketball runs on the NBA model
         fn = {League.NFL: _nfl, League.NBA: _nba, League.NHL: _nhl, League.MLB: _mlb, League.NCAAM: _college,
-              League.NCAAW: _college, League.SOCCER: _soccer}[g.league]
+              League.NCAAW: _college, League.NCAAF: _cfb, League.SOCCER: _soccer}[g.league]
         m, parts, lock, pre = fn(g, h, k, now, c)
         # Garbage time: decided games stop competing for the TV — your team's included.
         was = h.garbage
@@ -527,7 +529,17 @@ def underdog(g: GameState) -> tuple | None:
     hs, as_ = g.home.seed, g.away.seed
     if hs and as_ and abs(hs - as_) >= 3:
         return (g.home, g.away, hs - as_) if hs > as_ else (g.away, g.home, as_ - hs)
-    if g.spread is not None and abs(g.spread) >= 4:
+    football = g.league == League.NCAAF
+    if football and g.spread is None:
+        # No line: an unranked team against a ranked one, or ranks 10+ apart.
+        hr, ar = g.home.rank, g.away.rank
+        if hr and not ar:
+            return g.away, g.home, 4
+        if ar and not hr:
+            return g.home, g.away, 4
+        if hr and ar and abs(hr - ar) >= 10:
+            return (g.home, g.away, 5) if hr > ar else (g.away, g.home, 5)
+    if g.spread is not None and abs(g.spread) >= (7 if football else 4):
         # spread is the home line: negative = home favored
         return (g.away, g.home, abs(g.spread) / 2) if g.spread < 0 else (g.home, g.away, abs(g.spread) / 2)
     return None
@@ -535,12 +547,12 @@ def underdog(g: GameState) -> tuple | None:
 
 def second_half(g: GameState) -> bool:
     """Men's college plays two halves; women's college four quarters."""
-    return (g.period or 0) >= (3 if g.league == League.NCAAW else 2)
+    return (g.period or 0) >= (3 if g.league in (League.NCAAW, League.NCAAF) else 2)
 
 
 def final_period(g: GameState) -> bool:
     """The 2nd half (men) or 4th quarter (women), or overtime."""
-    return (g.period or 0) >= (4 if g.league == League.NCAAW else 2)
+    return (g.period or 0) >= (4 if g.league in (League.NCAAW, League.NCAAF) else 2)
 
 
 def upset_alert(g: GameState) -> tuple[float, str] | None:
@@ -555,7 +567,7 @@ def upset_alert(g: GameState) -> tuple[float, str] | None:
     late = second_half(g)
     if not late and lead <= 0:
         return None
-    if lead < -4:
+    if lead < (-8 if g.league == League.NCAAF else -4):   # football: within one score
         return None
     size = 0.6 + 0.4 * min(1.0, gap / 8)
     level = (1.0 if lead > 0 else 0.75 if lead == 0 else 0.5) * size * (1.0 if late else 0.4)
@@ -590,6 +602,23 @@ def _college(g, h, k, now, c):
         m += bonus
         parts.append((bonus + 30, phrase))
         if final_period(g) and clk is not None and clk <= 240 and level >= 0.5 and pre is None:
+            pre = "upset brewing"
+    return m, parts, lock, pre
+
+
+def _cfb(g, h, k, now, c):
+    """College football: the NFL model (downs, red zone, two-minute drill), plus bowls, the Playoff
+    and upsets (an unranked team or a big underdog ahead or within a score late)."""
+    m, parts, lock, pre = _nfl(hoops_view(g), h, k, now, c)
+    if g.round_name:
+        parts.append((12 if g.tournament else 4, g.round_name))
+    ua = upset_alert(g)
+    if ua:
+        level, phrase = ua
+        bonus = c.get("score.ncaaf.upset_alert", 0) * level
+        m += bonus
+        parts.append((bonus + 30, phrase))
+        if g.period and g.period >= 4 and (g.clock_s is None or g.clock_s <= 300) and level >= 0.5 and pre is None:
             pre = "upset brewing"
     return m, parts, lock, pre
 

@@ -303,6 +303,11 @@ class Engine:
         if g.league == League.SOCCER:
             from redzone.fantasy import fpl
             labels, emoji = fpl.follow_labels(self.fpl, g, bool(self.cfg.get("fantasy.fpl.cards", True))), "⚽"
+        elif g.league == League.NCAAF:
+            from redzone import fantasy
+            labels = fantasy.follow_labels(self.college_players(), g,
+                                           int(self.cfg.get("fantasy.follow.min_yards", 15)), "off")
+            emoji = "🏈"
         elif self.fantasy is None:
             return {}
         else:
@@ -368,6 +373,50 @@ class Engine:
                             "to_par": golfsrc.fmt_par(p.get("to_par")), "event": g.event_name,
                             "headshot": p.get("headshot") or ""})
         out.sort(key=lambda x: x["name"])
+        return out[:limit]
+
+    def college_players(self):
+        """College football players you follow (ncaaf.players: "espn id|Name|TEAM|POS"), as followable starters."""
+        from redzone import fantasy
+        out = []
+        for x in self.cfg.get("ncaaf.players") or []:
+            pid, name, team, pos = (str(x).split("|") + ["", "", "", ""])[:4]
+            if pid and team:
+                out.append(fantasy.Starter(name or pid, pos, team, True, pid, "college", True, sport="ncaaf"))
+        return fantasy.Matchup(league="college players", starters=out) if out else None
+
+    async def ncaaf_players(self, q: str = "", limit: int = 25) -> list[dict]:
+        """Search the rosters of college teams in this week's games you'd see, and of teams you follow."""
+        q = " ".join(q.lower().split())
+        if len(q) < 2:
+            return []
+        mine = set(self.cfg.get("teams.ncaaf") or ())
+        teams: dict[str, str] = {}
+        for g in self.merger.games.values():
+            if g.league == League.NCAAF and (self.in_scope(g) or g.involves(mine)):
+                for t in (g.home, g.away):
+                    if t.id:
+                        teams[t.id] = t.abbr
+        ids = list(teams)[:60]
+        datas = await asyncio.gather(*(self.fetcher.get_json(views.ROSTER_URL.format(espn.PATH[League.NCAAF], tid),
+                                                             min_interval=21600) for tid in ids), return_exceptions=True)
+        out, seen = [], set()
+        for tid, data in zip(ids, datas):
+            if isinstance(data, Exception) or not data:
+                continue
+            for grp in espn._get(data, "athletes") or []:
+                items = grp.get("items") if isinstance(grp, dict) and "items" in grp else [grp]
+                for a in items or []:
+                    if not isinstance(a, dict) or not a.get("id") or str(a["id"]) in seen:
+                        continue
+                    name = a.get("displayName") or a.get("fullName") or ""
+                    if q not in name.lower():
+                        continue
+                    seen.add(str(a["id"]))
+                    out.append({"id": str(a["id"]), "name": name, "team": teams[tid],
+                                "pos": espn._get(a, "position", "abbreviation") or "",
+                                "jersey": a.get("jersey") or ""})
+        out.sort(key=lambda x: (not x["name"].lower().startswith(q), x["name"]))
         return out[:limit]
 
     def personal_golfers(self) -> set[str]:
@@ -535,6 +584,14 @@ class Engine:
         The NCAA tournament and teams you follow always count; then ncaam.scope decides the rest."""
         if g.league == League.NCAAW:
             return g.tournament   # women's college: March Madness only
+        if g.league == League.NCAAF:
+            scope = self.cfg.get("ncaaf.scope", "ranked")
+            if scope == "all" or g.tournament or "bowl" in (g.round_name or "").lower():
+                return True
+            mine = set(self.cfg.get("teams.ncaaf") or ()) | self.college_player_teams()
+            if g.involves(mine):
+                return True
+            return scope != "playoff" and bool(g.home.rank or g.away.rank)
         if g.league != League.NCAAM:
             return True
         scope = self.cfg.get("ncaam.scope", "ranked")
@@ -543,6 +600,9 @@ class Engine:
         if g.involves(set(self.cfg.get("teams.ncaam") or ())):
             return True
         return scope != "tournament" and bool(g.home.rank or g.away.rank)
+
+    def college_player_teams(self) -> set[str]:
+        return {(str(x).split("|") + ["", "", ""])[2] for x in self.cfg.get("ncaaf.players") or []} - {""}
 
     def _college_polled(self, g: GameState) -> bool:
         if self.in_scope(g):
@@ -615,6 +675,18 @@ class Engine:
                     or fantasy.live_boost(fm, g, self.cfg.get("score.personal.fantasy_live_player", 3),
                                           self.cfg.get("score.personal.fantasy_live_opponent", 1.5),
                                           self.cfg.get("score.personal.fantasy_live_cap", 12))
+                if b and pb:
+                    b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
+                if b or pb:
+                    fan[g.game_id] = b or pb
+        cm = self.college_players()
+        if cm is not None:
+            from redzone import fantasy
+            for g in self.merger.games.values():
+                if g.league != League.NCAAF:
+                    continue
+                b = fantasy.boosts(cm, g, self.cfg.get("score.personal.fantasy_mine"), 0)
+                pb = fantasy.picked_boost(cm, g, self.cfg.get("score.personal.picked_on_field", 0))
                 if b and pb:
                     b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
                 if b or pb:

@@ -1,11 +1,11 @@
 /* RedZone Everything — Bets: sweat meters, add-bet flow (sheet), delete with confirm. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=34";
-import { patch } from "./rz-dom.js?v=34";
-import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=34";
-import { fantasyCard } from "./rz-cards.js?v=34";
-import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=34";
-import { api } from "./rz-api.js?v=34";
+import { app, ACTIONS, INPUTS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=35";
+import { patch } from "./rz-dom.js?v=35";
+import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=35";
+import { fantasyCard } from "./rz-cards.js?v=35";
+import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=35";
+import { api } from "./rz-api.js?v=35";
 
 const ui = app.ui;
 ui.bet = ui.bet || { game: null, kind: "spread", team: null, line: "", side: "over", note: "" };

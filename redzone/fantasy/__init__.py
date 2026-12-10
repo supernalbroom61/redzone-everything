@@ -107,14 +107,14 @@ def select(leagues: list[Matchup], teams: list[str] | None = None, only: list[st
 
 def boosts(m: Matchup | None, g: GameState, mine_pts: float, opp_pts: float) -> tuple[float, str] | None:
     """(points, label) when one of the matchup's starters is with the ball in the red zone."""
-    if m is None or g.league != League.NFL or g.phase != Phase.LIVE:
+    if m is None or g.league not in FOOTBALL or g.phase != Phase.LIVE:
         return None
     s = g.situation
     if not s.possession or s.yards_to_goal is None or s.yards_to_goal > 20:
         return None
     best = None
     for st in m.starters:
-        if st.sport != "nfl" or st.team != s.possession or st.pos in ("D/ST", "K"):
+        if st.sport != SPORT[g.league] or st.team != s.possession or st.pos in ("D/ST", "K"):
             continue
         pts = mine_pts if st.mine else opp_pts
         label = f"{'your' if st.mine else 'their'} {st.pos} {_last(st.name)} in the red zone"
@@ -145,6 +145,8 @@ def pbp_name(full: str) -> str:
 def _named(st: Starter, p: Play) -> bool:
     if st.espn_id and p.athletes:
         return st.espn_id in p.athletes
+    if st.sport == "ncaaf":   # college play text spells out full names
+        return _in_text(st, _PARENS.sub("", p.text or "")) >= 0
     key = pbp_name(st.name)
     # Tacklers are named in parentheses; they didn't make the play.
     return bool(key) and key in _PARENS.sub("", p.text or "").replace(" ", "")
@@ -191,10 +193,10 @@ def follow_labels(m: Matchup | None, g: GameState, min_yards: int = 15, opponent
         return {}
     if g.league in (League.NBA, League.NHL):
         return _hoops_hockey_labels(m, g, opponent_mode, nba_mode)
-    if g.league != League.NFL:
+    if g.league not in FOOTBALL:
         return {}
     teams = {g.home.abbr, g.away.abbr}
-    here = [s for s in m.starters if s.sport == "nfl" and s.team in teams and s.pos != "D/ST"]
+    here = [s for s in m.starters if s.sport == SPORT[g.league] and s.team in teams and s.pos != "D/ST"]
     if not here:
         return {}
     out: dict[str, str] = {}
@@ -209,7 +211,8 @@ def follow_labels(m: Matchup | None, g: GameState, min_yards: int = 15, opponent
             continue
         hits.sort(key=lambda s: not s.mine)   # your guy first
         s = hits[0]
-        out[p.id] = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}: {_what(p, s)}"
+        who = f"{'your' if s.mine else 'their'} {s.pos} {_last(s.name)}" if s.pos else f"{s.name}"
+        out[p.id] = f"{who}: {_what(p, s)}"
     return out
 
 
@@ -231,9 +234,9 @@ def tag_plays(m: Matchup | None, g: GameState, min_yards: int = 15, opponent_mod
 
 def on_field(m: Matchup | None, g: GameState, picked_only: bool = False) -> list[Starter]:
     """Your starters in this game whose team has the ball right now (with picked_only: just the ones you chose)."""
-    if m is None or g.league != League.NFL or g.phase != Phase.LIVE or not g.situation.possession:
+    if m is None or g.league not in FOOTBALL or g.phase != Phase.LIVE or not g.situation.possession:
         return []
-    return [s for s in m.starters if s.mine and s.sport == "nfl" and (s.picked or not picked_only)
+    return [s for s in m.starters if s.mine and s.sport == SPORT[g.league] and (s.picked or not picked_only)
             and s.team == g.situation.possession and s.pos not in ("D/ST", "K")]
 
 
@@ -248,7 +251,8 @@ def picked_boost(m: Matchup | None, g: GameState, pts: float) -> tuple[float, st
 
 # --- basketball and hockey ---------------------------------------------------------
 
-SPORT = {League.NFL: "nfl", League.NBA: "nba", League.NHL: "nhl"}
+SPORT = {League.NFL: "nfl", League.NBA: "nba", League.NHL: "nhl", League.NCAAF: "ncaaf"}
+FOOTBALL = (League.NFL, League.NCAAF)
 # The same team, spelled differently by ESPN's scoreboard, ESPN fantasy and Sleeper.
 _TEAM_ALIASES = [{"GS", "GSW"}, {"NY", "NYK"}, {"NO", "NOP", "NOR"}, {"SA", "SAS"}, {"UTAH", "UTA", "UTH"},
                  {"WSH", "WAS"}, {"PHX", "PHO"}, {"BKN", "BRK", "BKO"}, {"PHI", "PHL"}, {"LA", "LAK"},

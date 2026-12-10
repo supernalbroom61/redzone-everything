@@ -12,9 +12,9 @@ import math
 
 from redzone.models import GameState, League, Phase
 
-UNIT = {League.NFL: 7.0, League.NBA: 4.0, League.NHL: 1.0, League.MLB: 1.5, League.NCAAM: 4.0, League.NCAAW: 4.0, League.SOCCER: 0.8}
-REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4, League.SOCCER: 2}
-PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.NCAAM: 1200, League.NCAAW: 600, League.SOCCER: 2700}
+UNIT = {League.NFL: 7.0, League.NCAAF: 7.0, League.NBA: 4.0, League.NHL: 1.0, League.MLB: 1.5, League.NCAAM: 4.0, League.NCAAW: 4.0, League.SOCCER: 0.8}
+REGULATION = {League.NFL: 4, League.NCAAF: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4, League.SOCCER: 2}
+PERIOD_S = {League.NFL: 900, League.NCAAF: 900, League.NBA: 720, League.NHL: 1200, League.NCAAM: 1200, League.NCAAW: 600, League.SOCCER: 2700}
 
 
 def progress(g: GameState) -> float:

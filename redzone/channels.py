@@ -43,6 +43,9 @@ NETWORKS = {
     "usa network": "usa", "paramount plus": "paramount", "cbs sports golazo network": "paramount",
     "apple tv+": "appletv", "mls season pass": "appletv", "apple mls season pass": "appletv",
     "peacock premium": "peacock",
+    "sec network": "secn", "secn": "secn", "acc network": "accn", "accn": "accn",
+    "big ten network": "btn", "btn": "btn", "the cw": "cw", "cw network": "cw", "cw": "cw",
+    "pac-12 network": "pac12", "espnu ": "espnu",
 }
 # Where each channel key is watchable for you.
 APP_FOR = {
@@ -274,11 +277,13 @@ PRETTY = {"espn": "ESPN", "espn2": "ESPN2", "espnu": "ESPNU", "abc": "ABC", "fox
           "cbs": "CBS", "nbc": "NBC", "nflnetwork": "NFL Network", "tnt": "TNT", "trutv": "truTV",
           "tbs": "TBS", "nbatv": "NBA TV", "nhlnetwork": "NHL Network", "mlbnetwork": "MLB Network",
           "usa": "USA", "redzone": "NFL RedZone", "st": "Sunday Ticket", "cbssn": "CBS Sports Net",
-          "fs2": "FS2", "espnews": "ESPNews", "nbcsn": "NBCSN", "golf": "Golf Channel"}
+          "fs2": "FS2", "espnews": "ESPNews", "nbcsn": "NBCSN", "golf": "Golf Channel",
+          "secn": "SEC Network", "accn": "ACC Network", "btn": "Big Ten Network", "cw": "The CW"}
 
 # Channels to ask for in the setup helper, most useful first.
 SETUP_CHANNELS = ["espn", "espn2", "abc", "cbs", "fox", "nbc", "nflnetwork", "redzone", "nbcsn", "tnt", "trutv",
-                  "tbs", "nbatv", "nhlnetwork", "fs1", "mlbnetwork", "usa", "espnu", "cbssn", "golf"]
+                  "tbs", "nbatv", "nhlnetwork", "fs1", "mlbnetwork", "usa", "espnu", "cbssn", "golf",
+                  "secn", "btn", "accn", "cw"]
 
 
 def describe(target: str | None) -> str:

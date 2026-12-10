@@ -17,14 +17,16 @@ class League(str, Enum):
     MLB = "mlb"
     NCAAM = "ncaam"   # men's college basketball: March Madness
     NCAAW = "ncaaw"   # women's college basketball: the NCAA tournament only (four 10-minute quarters)
+    NCAAF = "ncaaf"    # college football (FBS): teams and players you pick, not fantasy
     SOCCER = "soccer"  # Premier League, Champions League, MLS... (ESPN competition slug in GameState.competition)
     GOLF = "golf"     # PGA Tour: a tournament is one "game"; see sources/golf.py
 
 
 HOOPS = {League.NBA, League.NCAAM, League.NCAAW}
-COLLEGE = {League.NCAAM, League.NCAAW}
+COLLEGE = {League.NCAAM, League.NCAAW, League.NCAAF}
+GRIDIRON = {League.NFL, League.NCAAF}   # downs, red zone, drives: one football model
 # Periods in regulation (college basketball plays two 20-minute halves).
-REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4,
+REGULATION = {League.NFL: 4, League.NCAAF: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4,
               League.SOCCER: 2, League.GOLF: 4}
 
 

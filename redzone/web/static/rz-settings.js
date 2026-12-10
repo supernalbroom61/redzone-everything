@@ -3,13 +3,13 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=34";
-import { patch } from "./rz-dom.js?v=34";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=34";
-import { confirmSheet, toast } from "./rz-sheet.js?v=34";
-import { api, act } from "./rz-api.js?v=34";
-import { loadTeams, teamList } from "./rz-detail.js?v=34";
-import { showTeams } from "./rz-games.js?v=34";
+} from "./rz-core.js?v=35";
+import { patch } from "./rz-dom.js?v=35";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=35";
+import { confirmSheet, toast } from "./rz-sheet.js?v=35";
+import { api, act } from "./rz-api.js?v=35";
+import { loadTeams, teamList } from "./rz-detail.js?v=35";
+import { showTeams } from "./rz-games.js?v=35";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -120,7 +120,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + teams + leagues + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
+  patch(root, head + tv + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
@@ -194,6 +194,64 @@ function healthSec(S) {
   }
   return `${sec("Health", { key: "s-health" })}<div class="card set" data-key="health">${rows.join("") || `<div class="health-r"><span class="hdot"></span><span class="muted" style="font-size:13px">Waiting for the first health report…</span></div>`}</div>`;
 }
+
+/* ---------- College football: teams and players you pick (not fantasy) ---------- */
+const CFB_SCOPES = [["playoff", "Playoff & bowls"], ["ranked", "+ Top 25"], ["all", "All FBS"]];
+function cfbPicks() {
+  return arr(cfg("ncaaf.players")).map((x) => { const [id, name, team, pos] = String(x).split("|"); return { id, name: name || id, team: team || "", pos: pos || "", raw: x }; });
+}
+function collegeFootballCard() {
+  const picks = cfbPicks();
+  const ids = picks.map((p) => p.id);
+  const results = arr(ui.cfbResults);
+  return `${sec("College football", { key: "s-cfb" })}<div class="card card-pad" data-key="cfb" id="cfb">
+    <div class="overline" style="margin-bottom:6px">Games to watch</div>
+    ${seg(CFB_SCOPES.map(([v, l]) => ({ v, html: esc(l) })), cfg("ncaaf.scope") || "ranked", { act: "ncaaf-scope", label: "College football games" })}
+    <div class="t2 muted" style="font-size:12.5px;margin-top:6px">The Playoff and bowl games, your teams and your players' teams always count. Upsets in the making (an unranked team or a big underdog ahead or within a score late) jump the line.</div>
+    <button class="btn btn--sm" style="margin-top:10px" data-act="edit-teams" data-lg="ncaaf">${icon("star")}Your college teams</button>
+    <div class="overline" style="margin:18px 0 6px">Players to follow</div>
+    <input class="input" placeholder="Search this week's teams, e.g. Arch Manning" value="${attr(ui.cfbQ || "")}" data-input="cfb-q" autocomplete="off" autocapitalize="off" aria-label="Search college football players">
+    ${results.length ? `<div style="margin-top:6px">${results.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc([p.pos, p.team, p.jersey ? `#${p.jersey}` : ""].filter(Boolean).join(" · "))}</div></div>
+      ${ids.includes(p.id) ? `<span class="muted" style="font-size:13px">Following</span>` : `<button class="btn btn--sm" data-act="ncaaf-add" data-id="${attr(p.id)}" data-name="${attr(p.name)}" data-team="${attr(p.team)}" data-pos="${attr(p.pos)}">Follow</button>`}</div>`).join("")}</div>`
+      : ui.cfbQ && ui.cfbQ.trim().length >= 2 && !ui.cfbBusy ? `<div class="muted" style="font-size:13px;margin-top:8px">No player by that name on this week's teams. Or open a team (Games → Teams → College Football) and follow from its roster.</div>` : ""}
+    ${picks.length ? `<div class="overline" style="margin:14px 0 2px">Your players</div>${picks.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">🏈 ${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc([p.pos, p.team].filter(Boolean).join(" · "))}</div></div>
+      <button class="btn btn--sm" data-act="ncaaf-remove" data-id="${attr(p.id)}">Remove</button></div>`).join("")}`
+      : `<div class="t2 muted" style="font-size:12.5px;margin-top:8px">Their touchdowns, big plays and turnovers are caught live or replayed, and their game gets a boost while they have the ball (more in the red zone).</div>`}
+  </div>`;
+}
+ACTIONS["ncaaf-scope"] = (el) => { setPending("ncaaf.scope", el.dataset.v); rerender(); };
+INPUTS["cfb-q"] = (el) => {
+  ui.cfbQ = el.value;
+  clearTimeout(INPUTS["cfb-q"].t);
+  INPUTS["cfb-q"].t = setTimeout(async () => {
+    const q = (ui.cfbQ || "").trim();
+    if (q.length < 2) { ui.cfbResults = []; rerender(); return; }
+    ui.cfbBusy = true;
+    try {
+      const r = await api(`/api/ncaaf/players?q=${encodeURIComponent(q)}`);
+      if (q !== (ui.cfbQ || "").trim()) return;
+      ui.cfbResults = arr(r && r.players);
+    } catch (e) { ui.cfbResults = []; }
+    finally { ui.cfbBusy = false; rerender(); }
+  }, 300);
+};
+async function saveCfb(list, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { ncaaf: { players: list } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(msg, "ok"); vibrate(15);
+    app.settings = null; await loadSettings(true);
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["ncaaf-add"] = (el) => {
+  const d = el.dataset;
+  const keep = cfbPicks().filter((p) => p.id !== d.id).map((p) => p.raw);
+  saveCfb([...keep, [d.id, d.name, d.team, d.pos || ""].join("|")], `Following ${d.name}`);
+};
+ACTIONS["ncaaf-remove"] = (el) => {
+  const p = cfbPicks().find((x) => x.id === el.dataset.id);
+  saveCfb(cfbPicks().filter((x) => x.id !== el.dataset.id).map((x) => x.raw), `Stopped following ${p ? p.name : "player"}`);
+};
 
 /* ---------- March Madness + golf: teams and golfers you pick (not fantasy) ---------- */
 const SCOPES = [["tournament", "Tournament only"], ["ranked", "+ Top 25"], ["all", "Every game"]];

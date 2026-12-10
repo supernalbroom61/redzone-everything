@@ -154,7 +154,7 @@ Who to follow.
   dunks any time) | `off`.
 - "Also follow any player" search is still NFL only.
 
-## 4c. March Madness and golf (teams and golfers you pick, not fantasy)
+## 4c. College sports and golf (teams and players you pick, not fantasy)
 
 **College basketball** (men's, ESPN) is a sport of its own, built for the NCAA tournament:
 - **Which games count** (Settings → March Madness & golf): `tournament` (NCAA tournament only),
@@ -173,6 +173,21 @@ Who to follow.
   upset alerts and pick-in-trouble boost on its four 10-minute quarters (the "second half" is Q3 on).
   Most of the women's tournament is on ESPN, ESPN2 and ABC.
 
+**College football** (FBS, ESPN) runs on the NFL model: downs, the red zone, the two-minute drill and
+overtime all count the same way.
+- **Which games count** (Settings → College football): `playoff` (the College Football Playoff and bowl
+  games), `ranked` (also any top-25 team, the default) or `all` of FBS. The Playoff, bowls, your teams and
+  your players' teams always count.
+- **Your teams:** star them in Games → Teams → College Football. They get the your-team boost.
+- **Players you follow:** search this week's teams in Settings → College football, or open a team and
+  tap Follow on its roster. Their touchdowns, big gains (`fantasy.follow.min_yards`) and turnovers are
+  caught live or replayed, like your NFL fantasy players. Their game gets a boost while they have the ball,
+  more in the red zone. Not fantasy: no league needed.
+- **Upset alert:** an unranked team against a ranked one, ranks 10+ apart, or a 7+ point underdog, ahead
+  or within a score late (`score.ncaaf.upset_alert`, 20). Playoff games get win-or-go-home stakes.
+- SEC Network, ACC Network, Big Ten Network and The CW are YouTube TV channels to set up in Settings →
+  Channels like the others. Games on ESPN+ or Peacock work as they do for other sports.
+
 **Golf** (PGA Tour, ESPN) treats each tournament as one "game" with a leaderboard:
 - **How exciting:** the round (the final round counts most, a playoff most of all), how tight the top
   of the board is, and the leaders reaching the back nine and closing holes on Sunday. The majors and
@@ -186,7 +201,7 @@ Who to follow.
 - Golf goes to Golf Channel when the feed lists no TV (`golf.channel`). Set CBS/NBC by hand on weekend
   afternoons.
 
-The college and golf feed formats were written from ESPN's usual (undocumented) response shapes but **not yet checked
+The college and golf feed formats (college football included) were written from ESPN's usual (undocumented) response shapes but **not yet checked
 against a live tournament**: watch the first one before relying on it.
 
 ## 4d. Soccer and Fantasy Premier League

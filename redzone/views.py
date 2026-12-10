@@ -57,7 +57,7 @@ def clock_text(g: GameState) -> str:
 def situation(g: GameState) -> dict:
     s = g.situation
     text = ""
-    if g.league == League.NFL and s.down and s.possession:
+    if g.league in (League.NFL, League.NCAAF) and s.down and s.possession:
         ytg = s.yards_to_goal
         spot = (f"& goal at the {ytg}" if s.goal_to_go else
                 f"& {s.distance} at {'OPP' if ytg and ytg < 50 else 'OWN'} {ytg if ytg and ytg < 50 else 100 - (ytg or 50)}")
@@ -201,7 +201,8 @@ async def teams(fetcher, my_teams: dict[str, list[str]], soccer_comps: list[str]
         if lg == League.SOCCER:
             return lg.value, await soccer_teams(fetcher, soccer_comps or ["eng.1"],
                                                 set(my_teams.get(lg.value, [])))
-        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else "")
+        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else
+                                               "?limit=500&groups=80" if lg == League.NCAAF else "")
         data = await fetcher.get_json(url, min_interval=86400)
         raw = espn._get(data, "sports", 0, "leagues", 0, "teams") or []
         mine = set(my_teams.get(lg.value, []))

@@ -1,17 +1,17 @@
 /* RedZone Everything — sports graphics: NFL field, MLB diamond, NHL rink, period progress,
    win-probability bar + sparkline, linescore. All inline SVG/HTML, sized by the container. */
 
-import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=34";
-import { logo } from "./rz-ui.js?v=34";
+import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=35";
+import { logo } from "./rz-ui.js?v=35";
 
-const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2, ncaaw: 4, soccer: 2 };
-const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20, ncaaw: 10, soccer: 45 };
+const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2, ncaaw: 4, soccer: 2, ncaaf: 4 };
+const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20, ncaaw: 10, soccer: 45, ncaaf: 15 };
 
 /** League-appropriate live situation graphic, or "" when there is nothing to draw. */
 export function situation(g, { dark = true } = {}) {
   if (!g || g.phase !== "live") return "";
   const lg = g.league;
-  if (lg === "nfl") return nflField(g) || progress(g);
+  if (lg === "nfl" || lg === "ncaaf") return nflField(g) || progress(g);
   if (lg === "mlb") return diamond(g);
   if (lg === "nhl") return rink(g) + progress(g);
   if (lg === "nba") return court(g);

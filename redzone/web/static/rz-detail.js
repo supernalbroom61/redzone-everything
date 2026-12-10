@@ -3,13 +3,13 @@
 import {
   app, ACTIONS, hooks, store, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, raw, onColor, lum,
   gameById, games, fmtStart, whereLabel, teamBy, imgSrc, vibrate,
-} from "./rz-core.js?v=34";
-import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=34";
-import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=34";
-import { board, gameCard, golfRows } from "./rz-cards.js?v=34";
-import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=34";
-import { api, act } from "./rz-api.js?v=34";
-import { pop } from "./rz-dom.js?v=34";
+} from "./rz-core.js?v=35";
+import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=35";
+import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=35";
+import { board, gameCard, golfRows } from "./rz-cards.js?v=35";
+import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=35";
+import { api, act } from "./rz-api.js?v=35";
+import { pop } from "./rz-dom.js?v=35";
 
 /* ====================================================================== game detail */
 async function loadDetail(gid, force = false) {
@@ -282,6 +282,11 @@ export function openTeam(lg, id) {
   loadRoster(lg, id).then(() => s.update());
   if (!app.teams) loadTeams();
 }
+function collegeFollowBtn(p, t) {
+  const on = arr(get(app.settings, "config.ncaaf.players")).some((x) => String(x).split("|")[0] === String(p.id));
+  return on ? `<div class="pos" style="font-weight:700">Following</div>`
+    : `<button class="btn btn--sm" style="margin-top:4px" data-act="ncaaf-add" data-id="${attr(p.id)}" data-name="${attr(p.name)}" data-team="${attr(t.abbr)}" data-pos="${attr(p.position || "")}">Follow</button>`;
+}
 function teamSheet(lg, id) {
   const det = (app.rosters.get(`${lg}:${id}`) || {}).data || null;
   const base = teamEntry(lg, id) || {};
@@ -308,7 +313,7 @@ function teamSheet(lg, id) {
   else if (!arr(det.roster).length) roster = empty("roster", "No roster yet", "ESPN hasn't published one for this team.", "", "empty--sm", "ro-none");
   else {
     roster = `<div class="roster">${arr(det.roster).map((p) => `<div class="pc"><div class="ph">${avatar(p, { size: 70, ring: tink })}${p.jersey ? `<span class="num" style="--tc-ink:${tink};--on-ink:${onColor(tink)}">${esc(p.jersey)}</span>` : ""}</div>
-      <div class="nm">${esc(p.short || p.name)}</div><div class="pos">${esc(p.position, "")}</div></div>`).join("")}</div>`;
+      <div class="nm">${esc(p.short || p.name)}</div><div class="pos">${esc(p.position, "")}</div>${lg === "ncaaf" ? collegeFollowBtn(p, t) : ""}</div>`).join("")}</div>`;
   }
   return `${hero}${gameSec}<div class="sheet-sec"><h4>Roster</h4><small>${det && arr(det.roster).length ? `${arr(det.roster).length} players` : ""}</small></div>${roster}<div style="height:12px"></div>`;
 }

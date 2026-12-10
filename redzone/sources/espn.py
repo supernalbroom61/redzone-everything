@@ -14,25 +14,27 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from redzone.models import HOOPS, REGULATION, GameState, League, Phase, Play, Situation, Stoppage, Team
+from redzone.models import GRIDIRON, HOOPS, REGULATION, GameState, League, Phase, Play, Situation, Stoppage, Team
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports"
-PATH = {League.NFL: "football/nfl", League.NBA: "basketball/nba",
+PATH = {League.NFL: "football/nfl", League.NCAAF: "football/college-football", League.NBA: "basketball/nba",
         League.NHL: "hockey/nhl", League.MLB: "baseball/mlb",
         League.NCAAM: "basketball/mens-college-basketball",
         League.NCAAW: "basketball/womens-college-basketball", League.GOLF: "golf/pga",
         League.SOCCER: "soccer/eng.1"}   # soccer: per competition, see sources/soccer.py
-PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.NCAAW: 600,
+PERIOD_S = {League.NFL: 900, League.NCAAF: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.NCAAW: 600,
             League.GOLF: 0, League.SOCCER: 2700}
-OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.NCAAW: 300, League.GOLF: 0, League.SOCCER: 900}
+OT_S = {League.NFL: 600, League.NCAAF: 0, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.NCAAW: 300, League.GOLF: 0, League.SOCCER: 900}
 # ESPN's image folders for college use "ncaa"; golf headshots are under "golf".
-IMG = {League.NCAAM: "ncaa", League.NCAAW: "ncaa"}
+IMG = {League.NCAAM: "ncaa", League.NCAAW: "ncaa", League.NCAAF: "ncaa"}
 
 
 def scoreboard_url(league: League, date: str | None = None) -> str:
     q = []
     if league in (League.NCAAM, League.NCAAW):
         q.append("groups=50&limit=400")   # all of Division I, not just ESPN's featured games
+    if league == League.NCAAF:
+        q.append("groups=80&limit=400")   # all of FBS
     if date:
         q.append(f"dates={date}")
     return f"{BASE}/{PATH[league]}/scoreboard" + ("?" + "&".join(q) if q else "")
@@ -120,7 +122,8 @@ def _team(league: League, comp: dict) -> Team:
                 seed=seed if seed and 1 <= seed <= 16 else None, rank=rank if rank and 1 <= rank <= 25 else None)
 
 
-NCAA_TOURNAMENT = re.compile(r"men's basketball championship|ncaa tournament|first four|march madness", re.I)
+NCAA_TOURNAMENT = re.compile(r"men's basketball championship|ncaa tournament|first four|march madness|"
+                             r"college football playoff|cfp\b|national championship", re.I)
 
 
 def _notes(g: GameState, comp: dict, ev: dict) -> None:
@@ -231,7 +234,7 @@ def _parse_event(league: League, ev: dict) -> GameState | None:
     g.period = _int(status.get("period")) or None
     disp = status.get("displayClock")
     g.clock_s = _clock_s(disp) if g.phase == Phase.LIVE and league != League.MLB else None
-    if league in (League.NCAAM, League.NCAAW):
+    if league in (League.NCAAM, League.NCAAW, League.NCAAF):
         _notes(g, comp, ev)
     g.status_text = _get(status, "type", "shortDetail") or _get(status, "type", "detail") or ""
     g.start_time = _ts(ev.get("date"))
@@ -253,7 +256,7 @@ def _parse_event(league: League, ev: dict) -> GameState | None:
         g.stoppage = Stoppage.UNKNOWN
 
     sit = comp.get("situation") or {}
-    if league == League.NFL and sit:
+    if league in GRIDIRON and sit:
         poss_id = str(sit.get("possession") or "")
         g.situation.possession = (g.home.abbr if poss_id == g.home.id else
                                   g.away.abbr if poss_id == g.away.id else None)
@@ -291,7 +294,7 @@ def _float(v) -> float | None:
 # --- summary / play-by-play ---------------------------------------------------
 
 def flatten_plays(league: League, data: dict) -> list[dict]:
-    if league == League.NFL:
+    if league in GRIDIRON:
         plays = []
         for dr in _get(data, "drives", "previous") or []:
             plays.extend(dr.get("plays") or [])
@@ -311,7 +314,7 @@ def _kind(league: League, p: dict) -> str:
     t = (_get(p, "type", "text") or "").lower()
     if league in HOOPS and "team rebound" in (p.get("text") or "").lower():
         return "team_rebound"  # ball out of bounds / between free throws: a dead ball, not live play
-    if league == League.NFL:
+    if league in GRIDIRON:
         if "touchdown" in t:
             return "td"
         if "field goal good" in t:
@@ -333,7 +336,7 @@ def stoppage_for(league: League, p: dict) -> Stoppage:
     """What the game is doing right AFTER this play."""
     t = (_get(p, "type", "text") or "").lower()
     text = (p.get("text") or "").lower()
-    if league == League.NFL:
+    if league in GRIDIRON:
         if t in ("timeout", "official timeout"):
             return Stoppage.TIMEOUT
         if t.startswith("two-minute warning"):
@@ -416,7 +419,7 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
                   home=_team(league, home), away=_team(league, away))
     ids = {g.home.id: g.home.abbr, g.away.id: g.away.abbr}
     g.broadcasts, g.national_tv = _broadcasts(comp)
-    if league in (League.NCAAM, League.NCAAW):
+    if league in (League.NCAAM, League.NCAAW, League.NCAAF):
         _notes(g, comp, _get(data, "header") or {})
     pc = _get(data, "pickcenter", 0) or {}
     g.spread = _float(pc.get("spread"))
@@ -471,11 +474,11 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
     if roster:
         for raw, pl in zip(cut[-8:], g.recent_plays):
             pl.athletes = play_athlete_ids(raw, roster)
-            pl.yards = _int(raw.get("statYardage")) if league == League.NFL else None
+            pl.yards = _int(raw.get("statYardage")) if league in GRIDIRON else None
         if g.recent_plays and g.recent_plays[-1].id == g.last_play.id:
             g.last_play.athletes, g.last_play.yards = g.recent_plays[-1].athletes, g.recent_plays[-1].yards
 
-    if league == League.NFL:
+    if league in GRIDIRON:
         _nfl_situation(g, p, ids)
     elif league == League.MLB:
         _mlb_situation(g, p, cut)
@@ -619,7 +622,7 @@ def _live_overrides(g: GameState, data: dict, comp: dict, ids: dict) -> None:
     """Live summaries carry a richer `situation` and current possession; prefer them."""
     sit = data.get("situation") or {}
     s = g.situation
-    if g.league == League.NFL and sit:
+    if g.league in GRIDIRON and sit:
         down = _int(sit.get("down"))
         ytg = _int(sit.get("yardsToEndzone") or (100 - _int(sit.get("yardLine")) if _int(sit.get("yardLine")) else None))
         if down and down > 0:
