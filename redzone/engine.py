@@ -571,6 +571,19 @@ class Engine:
                 return None
             return [g for c, b in zip(comps, boards) if b and not isinstance(b, Exception)
                     for g in soccersrc.parse_scoreboard(c, b, time.time())]
+        if lg == League.NCAAF:   # all of Division I: FBS and FCS boards, one list
+            boards = await asyncio.gather(*(self.fetcher.get_json(espn.scoreboard_url(lg, group=gr), min_interval=8)
+                                            for gr in espn.NCAAF_GROUPS), return_exceptions=True)
+            if all(isinstance(b, Exception) or not b for b in boards):
+                return None
+            seen, out = set(), []
+            for b in boards:
+                if b and not isinstance(b, Exception):
+                    for g in espn.parse_scoreboard(lg, b):
+                        if g.game_id not in seen:   # an FBS-vs-FCS game is on both boards
+                            seen.add(g.game_id)
+                            out.append(g)
+            return out
         golf = lg == League.GOLF
         data = await self.fetcher.get_json(espn.scoreboard_url(lg), min_interval=20 if golf else 8)
         if not data:
@@ -585,7 +598,7 @@ class Engine:
         if g.league == League.NCAAW:
             return g.tournament   # women's college: March Madness only
         if g.league == League.NCAAF:
-            scope = self.cfg.get("ncaaf.scope", "ranked")
+            scope = self.cfg.get("ncaaf.scope", "all")
             if scope == "all" or g.tournament or "bowl" in (g.round_name or "").lower():
                 return True
             mine = set(self.cfg.get("teams.ncaaf") or ()) | self.college_player_teams()

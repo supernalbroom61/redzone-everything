@@ -173,6 +173,29 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
             return {"ok": False, "message": "Couldn't reach Fantasy Premier League", "players": []}
         return {"ok": True, "players": fpl.search(engine.fpl_dir, q)}
 
+    @app.get("/api/follow")
+    async def follow_list(engine: Engine = Depends(current)):
+        """Every team and player you follow (the Follow tab)."""
+        from redzone import follow
+        return {"ok": True, "following": follow.following(engine)}
+
+    @app.get("/api/follow/search")
+    async def follow_search(q: str = "", engine: Engine = Depends(current)):
+        """One search across every sport's teams and players."""
+        from redzone import follow
+        return {"ok": True, "results": await follow.search(engine, q)}
+
+    @app.post("/api/follow")
+    async def follow_set(body: dict, engine: Engine = Depends(current)):
+        from redzone import follow
+        try:
+            msg = follow.set_follow(engine, body.get("item") or {}, bool(body.get("on", True)))
+        except (ValueError, ConfigError) as e:
+            return {"ok": False, "message": str(e)}
+        engine.decide()
+        engine.broadcast()
+        return {"ok": True, "message": msg, "following": follow.following(engine)}
+
     @app.get("/api/ncaaf/players")
     async def ncaaf_players(q: str = "", engine: Engine = Depends(current)):
         """College football players to follow: rosters of this week's teams you'd see and of your teams."""

@@ -201,14 +201,14 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--sp-3) var(--gutter
 .tabbar {
   position: fixed; z-index: 45; left: 0; right: 0; bottom: 0;
   padding: 6px max(8px, calc((100vw - var(--maxw)) / 2)) calc(6px + var(--safe-b));
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--bg-0) 80%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
   border-top: 1px solid var(--line-1);
 }
 .tab-ind {
   position: absolute; top: 6px; left: max(8px, calc((100vw - var(--maxw)) / 2)); height: 52px;
-  width: calc((100% - 2 * max(8px, calc((100vw - var(--maxw)) / 2))) / 5);
+  width: calc((100% - 2 * max(8px, calc((100vw - var(--maxw)) / 2))) / 6);
   transform: translateX(calc(var(--i) * 100%)); transition: transform var(--t-4) var(--ease-spring);
   pointer-events: none;
 }
@@ -1118,3 +1118,44 @@ details.adv[open] > summary .ico { transform: rotate(180deg); }
 .glf--dark .glf-r { color: #fff; }
 .glf--dark .glf-r .pos, .glf--dark .glf-r .thru { color: rgba(255, 255, 255, .65); }
 .glf-gap { text-align: center; color: var(--text-3); font-size: 12px; line-height: 1; }
+
+/* ---------- Follow tab ---------- */
+.fl-search { position: relative; margin-top: var(--sp-3); }
+.fl-search > .ico { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-3); pointer-events: none; }
+.fl-search .input { padding-left: 42px; padding-right: 44px; }
+.fl-search .input::-webkit-search-cancel-button { display: none; }
+.fl-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--text-3); }
+.fl-clear .ico { width: 16px; height: 16px; }
+.fl-note { padding: 12px 4px 2px; font-size: 13.5px; }
+.fl-list { margin-top: var(--sp-3); padding: 2px 14px; }
+.fl-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; }
+.fl-row + .fl-row { border-top: 1px solid var(--line-1); }
+.fl-row .t1 { font-weight: 650; }
+.fl-row .t2 { font-size: 12.5px; margin-top: 2px; }
+.fl-row .btn { flex: none; gap: 5px; }
+.fl-row .btn .ico { width: 15px; height: 15px; }
+.fl-row .btn[aria-busy="true"] { opacity: .55; pointer-events: none; }
+.fl-on { background: var(--surface-2); color: var(--text-1); }
+.fl-on .ico { color: var(--success); }
+.fl-av { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line-1); font: 700 12.5px/1 var(--font-ui); color: var(--text-2); }
+.fl-grp { display: flex; align-items: center; gap: 8px; padding: 14px 0 4px; font: 700 11.5px/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.fl-grp + .fl-row { border-top: 0; }
+.fl-help { font-size: 13px; margin: 2px 0 0; }
+.fl-chips { margin-bottom: 4px; }
+.fl-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: var(--sp-3); }
+.fl-game { background: var(--surface-1); border: 1px solid var(--line-1); border-radius: var(--r-lg); padding: 12px 12px 12px 14px; transition: border-color var(--t-2), opacity var(--t-2); }
+.fl-game.must { border-color: color-mix(in srgb, var(--mine) 55%, transparent); box-shadow: inset 3px 0 0 var(--mine); }
+.fl-game.skip { opacity: .62; }
+.fl-gtop { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.fl-teams { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.fl-st { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px/1 var(--font-ui); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.fl-st.live { color: var(--text-1); }
+.fl-pick .seg-btn { min-height: 40px; }
+.fl-pick .seg-btn .ico { width: 15px; height: 15px; }
+.fl-game.must .fl-pick .seg-btn[aria-selected="true"] .ico { color: var(--mine); fill: var(--mine); }
+.fl-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; text-align: left; color: var(--text-1); }
+.fl-link + .fl-link { border-top: 1px solid var(--line-1); }
+.fl-link > .ico { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.fl-link b { display: block; font-weight: 650; font-size: 15px; }
+.fl-link small { display: block; color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+.fl-pick .seg-btn { white-space: nowrap; gap: 4px; font-size: 13px; padding: 0 4px; }

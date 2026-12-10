@@ -201,10 +201,19 @@ async def teams(fetcher, my_teams: dict[str, list[str]], soccer_comps: list[str]
         if lg == League.SOCCER:
             return lg.value, await soccer_teams(fetcher, soccer_comps or ["eng.1"],
                                                 set(my_teams.get(lg.value, [])))
-        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else
-                                               "?limit=500&groups=80" if lg == League.NCAAF else "")
-        data = await fetcher.get_json(url, min_interval=86400)
-        raw = espn._get(data, "sports", 0, "leagues", 0, "teams") or []
+        base = TEAMS_URL.format(espn.PATH[lg])
+        urls = ([f"{base}?limit=500&groups={gr}" for gr in espn.NCAAF_GROUPS] if lg == League.NCAAF   # FBS + FCS
+                else [base + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else "")])
+        datas = await asyncio.gather(*(fetcher.get_json(u, min_interval=86400) for u in urls), return_exceptions=True)
+        raw, ids = [], set()
+        for data in datas:
+            if isinstance(data, Exception):
+                continue
+            for x in espn._get(data, "sports", 0, "leagues", 0, "teams") or []:
+                tid = (x.get("team") or {}).get("id")
+                if tid not in ids:
+                    ids.add(tid)
+                    raw.append(x)
         mine = set(my_teams.get(lg.value, []))
         rows = [_team_entry(lg, x.get("team") or {}, mine) for x in raw]
         return lg.value, sorted([r for r in rows if r["abbr"]], key=lambda r: r["name"])

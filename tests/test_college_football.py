@@ -1,4 +1,4 @@
-"""College football (FBS): teams and players you pick to follow, not fantasy.
+"""College football (Division I: FBS and FCS): teams and players you pick to follow, not fantasy.
 
 The ESPN shapes are hand-built (ESPN is unreachable from the build sandbox) on the NFL scoreboard's fields,
 which the college feed shares; check against a live Saturday before relying on them.
@@ -44,6 +44,7 @@ def test_scoreboard_reads_downs_and_red_zone_like_the_nfl():
     assert g.away.rank == 3 and g.clock_s == 105
     assert "UGA · 2nd & 6 at OPP 12" == views.situation(g)["text"]
     assert "groups=80" in espn.scoreboard_url(League.NCAAF)
+    assert "groups=81" in espn.scoreboard_url(League.NCAAF, group="81")   # FCS: all of Division I is both
 
 
 def test_playoff_and_bowls():
@@ -83,7 +84,7 @@ def _engine(tmp_path, **cfg):
 
 
 def test_scope_ranked_by_default_with_your_teams_and_players(tmp_path):
-    e = _engine(tmp_path)
+    e = _engine(tmp_path, ncaaf={"scope": "ranked"})
     ranked = _parse()
     plain = _parse(eid="505", arank=None)
     assert e.in_scope(ranked) and not e.in_scope(plain)
@@ -113,3 +114,32 @@ def test_conference_networks_go_to_youtube_tv(tmp_path):
     m = ChannelMap(tmp_path / "ch.json")
     assert m.where(_parse()).target == "youtubetv:secn"
     assert m.where(_parse(eid="508", broadcasts=("Big Ten Network",))).target == "youtubetv:btn"
+
+
+def test_all_of_division_one_fbs_and_fcs_boards_and_teams(tmp_path):
+    import asyncio
+    fbs = {"events": [_event(eid="501"), _event(eid="777")]}   # 777: FBS vs FCS, on both boards
+    fcs = {"events": [_event(eid="777"), _event(eid="900", arank=None, note="FCS Playoffs - First Round")]}
+    teams = {"80": [{"team": {"id": "61", "abbreviation": "UGA", "displayName": "Georgia Bulldogs"}}],
+             "81": [{"team": {"id": "2", "abbreviation": "NDSU", "displayName": "North Dakota State Bison"}},
+                    {"team": {"id": "61", "abbreviation": "UGA", "displayName": "Georgia Bulldogs"}}]}
+    asked = []
+
+    class F:
+        async def get_json(self, url, min_interval=0):
+            asked.append(url)
+            gr = "81" if "groups=81" in url else "80"
+            if "/scoreboard" in url:
+                return fbs if gr == "80" else fcs
+            if "college-football/teams" in url:
+                return {"sports": [{"leagues": [{"teams": teams[gr]}]}]}
+            return {"sports": [{"leagues": [{"teams": []}]}]}
+    e = _engine(tmp_path)
+    e.fetcher = F()
+    gs = asyncio.run(e._scoreboard(League.NCAAF))
+    assert sorted(g.game_id for g in gs) == ["501", "777", "900"]
+    assert next(g for g in gs if g.game_id == "900").tournament   # the FCS playoffs count like the CFP
+    assert e.cfg.get("ncaaf.scope") == "all"
+    rows = asyncio.run(views.teams(F(), {}))["ncaaf"]
+    assert [r["abbr"] for r in rows] == ["UGA", "NDSU"] or sorted(r["abbr"] for r in rows) == ["NDSU", "UGA"]
+    assert len(rows) == 2

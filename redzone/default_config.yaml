@@ -26,8 +26,8 @@ ncaam:                     # men's college basketball: March Madness
   scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
                            # the NCAA tournament and the teams you follow always count
 
-ncaaf:                     # college football (FBS)
-  scope: ranked            # which games count: playoff (College Football Playoff and bowls) | ranked (+ top 25) | all
+ncaaf:                     # college football: all of Division I (FBS and FCS)
+  scope: all               # which games count: playoff (College Football Playoff and bowls) | ranked (+ top 25) | all (every Division I game)
                            # the Playoff and the teams and players you follow always count
   players: []              # college players to follow: "espn id|Name|TEAM" (set on the phone)
 

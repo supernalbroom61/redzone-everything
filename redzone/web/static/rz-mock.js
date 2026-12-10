@@ -2,11 +2,12 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=35";
+import { Q, num, nowS } from "./rz-core.js?v=36";
 
-const J = (p) => fetch(`/static/${p}?v=35`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=36`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
+let DEMO_PLAYERS = {};   // demo build: sample players to search
 
 const CONFIG = {
   mode: { dry_run: true, leagues: { nfl: true, nba: true, nhl: true, mlb: true } },
@@ -123,12 +124,68 @@ function gameForTeam(lg, id) {
   return copy(STATE.games.find((g) => g.league === lg && (g.home.id === id || g.away.id === id)) || null);
 }
 
+/* ---------- Follow tab (mirrors redzone/follow.py) ---------- */
+const FL_NAMES = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaaf: "College Football", ncaam: "Men's NCAA", ncaaw: "Women's NCAA", soccer: "Soccer", golf: "Golf" };
+const FL_KEYS = { nfl: "fantasy.follow.players", ncaaf: "ncaaf.players", golf: "golf.players", soccer: "fantasy.fpl.players" };
+const cget = (path) => path.split(".").reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), CONFIG);
+function cset(path, v) { const ks = path.split("."); let o = CONFIG; for (const k of ks.slice(0, -1)) o = o[k] = o[k] || {}; o[ks[ks.length - 1]] = v; }
+const flPlayer = (src, id) => (DEMO_PLAYERS[src] || []).find((p) => String(p.id) === String(id)) || {};
+function flFollowing() {
+  const out = [];
+  for (const [lg, list] of Object.entries(CONFIG.teams || {})) for (const abbr of list || []) {
+    const t = (TEAMS[lg] || []).find((r) => r.abbr === abbr) || {};
+    out.push({ kind: "team", league: lg, id: abbr, name: t.name || abbr, sub: `${FL_NAMES[lg] || lg} team`, logo: t.logo || "", color: t.color || "" });
+  }
+  for (const id of cget("fantasy.follow.players") || []) { const p = flPlayer("fantasy", id); out.push({ kind: "player", league: "nfl", id: String(id), name: p.name || `Player ${id}`, sub: [p.pos, p.team, "NFL"].filter(Boolean).join(" · ") }); }
+  for (const x of cget("ncaaf.players") || []) { const [id, name, team, pos] = String(x).split("|"); out.push({ kind: "player", league: "ncaaf", id, name: name || id, sub: [pos, team, "College Football"].filter(Boolean).join(" · ") }); }
+  for (const x of cget("golf.players") || []) { const [id, name] = String(x).split("|"); out.push({ kind: "player", league: "golf", id, name: name || id, sub: "Golf" }); }
+  for (const id of cget("fantasy.fpl.players") || []) { const p = flPlayer("fpl", id); out.push({ kind: "player", league: "soccer", id: String(id), name: p.name || `Player ${id}`, sub: [p.pos, p.team, "Premier League"].filter(Boolean).join(" · ") }); }
+  return out;
+}
+function flSearch(q) {
+  q = q.toLowerCase().trim();
+  if (q.length < 2) return [];
+  const mine = new Set(flFollowing().map((x) => `${x.kind}:${x.league}:${x.id}`));
+  const out = [];
+  for (const [lg, rows] of Object.entries(TEAMS)) for (const t of rows || []) {
+    if ((t.name || "").toLowerCase().includes(q) || (t.abbr || "").toLowerCase() === q || (t.short || "").toLowerCase().includes(q))
+      out.push({ kind: "team", league: lg, id: t.abbr, name: t.name || t.abbr, team: t.abbr, sub: `${FL_NAMES[lg] || lg} team`, logo: t.logo || "", color: t.color || "" });
+  }
+  const P = { fantasy: ["nfl", "NFL"], ncaaf: ["ncaaf", "College Football"], golf: ["golf", "Golf"], fpl: ["soccer", "Premier League"] };
+  for (const [src, [lg, nm]] of Object.entries(P)) for (const p of DEMO_PLAYERS[src] || []) {
+    if (!p.name.toLowerCase().includes(q)) continue;
+    out.push({ kind: "player", league: lg, id: String(p.id), name: p.name, team: p.team || "", pos: lg === "golf" ? "" : p.pos || "",
+      sub: lg === "golf" ? ["Golf", p.event].filter(Boolean).join(" · ") : [p.pos, p.team, nm].filter(Boolean).join(" · ") });
+  }
+  for (const r of out) r.following = mine.has(`${r.kind}:${r.league}:${r.id}`);
+  const pre = (r) => (r.name.toLowerCase().startsWith(q) ? 0 : 1);
+  return out.sort((a, b) => pre(a) - pre(b) || (a.kind !== "team") - (b.kind !== "team") || a.name.localeCompare(b.name)).slice(0, 30);
+}
+function flSet(item, on) {
+  const { kind, league: lg } = item, id = String(item.id || ""), name = String(item.name || id).replace(/\|/g, " ");
+  if (!id) return { ok: false, message: "Nothing to follow" };
+  if (kind === "team") {
+    CONFIG.teams = CONFIG.teams || {};
+    const cur = (CONFIG.teams[lg] || []).filter((x) => x !== id);
+    CONFIG.teams[lg] = on ? [...cur, id] : cur;
+  } else if (kind === "player" && FL_KEYS[lg]) {
+    const cur = (cget(FL_KEYS[lg]) || []).map(String).filter((x) => x.split("|")[0] !== id);
+    if (on) cur.push(lg === "ncaaf" ? `${id}|${name}|${item.team || ""}|${item.pos || ""}` : lg === "golf" ? `${id}|${name}` : id);
+    cset(FL_KEYS[lg], cur);
+  } else return { ok: false, message: "Can't follow that" };
+  applyConfig(); emit();
+  return { ok: true, message: on ? `Following ${name}` : `Stopped following ${name}`, following: flFollowing() };
+}
+
 export async function mockApi(path, { method, body } = {}) {
   await sleep(140 + Math.random() * 160);
   const m = (method || (body !== undefined ? "POST" : "GET")).toUpperCase();
   const b = body || {};
   let x;
   if (path === "/api/state") return copy(STATE);
+  if (path === "/api/follow" && m === "GET") return { ok: true, following: flFollowing() };
+  if (path === "/api/follow") return flSet(b.item || {}, b.on !== false);
+  if ((x = path.match(/^\/api\/follow\/search\?q=(.*)$/))) return { ok: true, results: flSearch(decodeURIComponent(x[1])) };
   if ((x = path.match(/^\/api\/game\/([^/?]+)/))) {
     const g = byId(x[1]);
     const d = (GAMES.games && GAMES.games[x[1]]) || GAMES.default || { plays: [], wp_series: [], linescore: { home: [], away: [], labels: [] }, leaders: { home: [], away: [] }, venue: {} };

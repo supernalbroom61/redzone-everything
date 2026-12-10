@@ -173,11 +173,11 @@ Who to follow.
   upset alerts and pick-in-trouble boost on its four 10-minute quarters (the "second half" is Q3 on).
   Most of the women's tournament is on ESPN, ESPN2 and ABC.
 
-**College football** (FBS, ESPN) runs on the NFL model: downs, the red zone, the two-minute drill and
+**College football** (all of Division I, FBS and FCS, from ESPN) runs on the NFL model: downs, the red zone, the two-minute drill and
 overtime all count the same way.
 - **Which games count** (Settings → College football): `playoff` (the College Football Playoff and bowl
-  games), `ranked` (also any top-25 team, the default) or `all` of FBS. The Playoff, bowls, your teams and
-  your players' teams always count.
+  games, plus the FCS playoffs), `ranked` (also any top-25 team) or `all` Division I games (the default).
+  The Playoff, bowls, your teams and your players' teams always count.
 - **Your teams:** star them in Games → Teams → College Football. They get the your-team boost.
 - **Players you follow:** search this week's teams in Settings → College football, or open a team and
   tap Follow on its roster. Their touchdowns, big gains (`fantasy.follow.min_yards`) and turnovers are

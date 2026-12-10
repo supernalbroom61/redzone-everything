@@ -17,7 +17,7 @@ class League(str, Enum):
     MLB = "mlb"
     NCAAM = "ncaam"   # men's college basketball: March Madness
     NCAAW = "ncaaw"   # women's college basketball: the NCAA tournament only (four 10-minute quarters)
-    NCAAF = "ncaaf"    # college football (FBS): teams and players you pick, not fantasy
+    NCAAF = "ncaaf"    # college football (Division I: FBS and FCS): teams and players you pick, not fantasy
     SOCCER = "soccer"  # Premier League, Champions League, MLS... (ESPN competition slug in GameState.competition)
     GOLF = "golf"     # PGA Tour: a tournament is one "game"; see sources/golf.py
 

@@ -6,20 +6,21 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=35";
-import { patch, flash } from "./rz-dom.js?v=35";
-import { icon } from "./rz-ui.js?v=35";
-import { startStream, act } from "./rz-api.js?v=35";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=35";
-import { renderNow, countdown } from "./rz-now.js?v=35";
-import { renderGames } from "./rz-games.js?v=35";
-import { renderBets } from "./rz-bets.js?v=35";
-import { renderLab, loadLab } from "./rz-lab.js?v=35";
-import { renderSettings, announce } from "./rz-settings.js?v=35";
-import { loadTeams } from "./rz-detail.js?v=35";
+} from "./rz-core.js?v=36";
+import { patch, flash } from "./rz-dom.js?v=36";
+import { icon } from "./rz-ui.js?v=36";
+import { startStream, act } from "./rz-api.js?v=36";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=36";
+import { renderNow, countdown } from "./rz-now.js?v=36";
+import { renderGames } from "./rz-games.js?v=36";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=36";
+import { renderBets } from "./rz-bets.js?v=36";
+import { renderLab, loadLab } from "./rz-lab.js?v=36";
+import { renderSettings, announce } from "./rz-settings.js?v=36";
+import { loadTeams } from "./rz-detail.js?v=36";
 
-const TABS = ["now", "games", "bets", "lab", "settings"];
-const SCREENS = { now: renderNow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
+const TABS = ["now", "follow", "games", "bets", "lab", "settings"];
+const SCREENS = { now: renderNow, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
 const scrollY = {};
 const $ = (id) => document.getElementById(id);
 
@@ -130,6 +131,7 @@ function go(tab, { initial = false } = {}) {
   bar.style.setProperty("--i", TABS.indexOf(tab));
   for (const b of bar.querySelectorAll(".tab")) b.setAttribute("aria-selected", String(b.dataset.go === tab));
   if (tab === "lab") loadLab();
+  if (tab === "follow") loadFollow(true);
   renderScreen(tab);
   window.scrollTo({ top: initial ? 0 : scrollY[tab] || 0 });
 }

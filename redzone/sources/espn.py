@@ -29,12 +29,16 @@ OT_S = {League.NFL: 600, League.NCAAF: 0, League.NBA: 300, League.NHL: 300, Leag
 IMG = {League.NCAAM: "ncaa", League.NCAAW: "ncaa", League.NCAAF: "ncaa"}
 
 
-def scoreboard_url(league: League, date: str | None = None) -> str:
+# College football is two ESPN groups: FBS (80) and FCS (81). Both together are all of Division I.
+NCAAF_GROUPS = ("80", "81")
+
+
+def scoreboard_url(league: League, date: str | None = None, group: str | None = None) -> str:
     q = []
     if league in (League.NCAAM, League.NCAAW):
         q.append("groups=50&limit=400")   # all of Division I, not just ESPN's featured games
     if league == League.NCAAF:
-        q.append("groups=80&limit=400")   # all of FBS
+        q.append(f"groups={group or NCAAF_GROUPS[0]}&limit=400")   # FBS or FCS: see NCAAF_GROUPS
     if date:
         q.append(f"dates={date}")
     return f"{BASE}/{PATH[league]}/scoreboard" + ("?" + "&".join(q) if q else "")
@@ -123,7 +127,8 @@ def _team(league: League, comp: dict) -> Team:
 
 
 NCAA_TOURNAMENT = re.compile(r"men's basketball championship|ncaa tournament|first four|march madness|"
-                             r"college football playoff|cfp\b|national championship", re.I)
+                             r"college football playoff|cfp\b|national championship|"
+                             r"fcs (?:championship|playoffs?)|division i football championship", re.I)
 
 
 def _notes(g: GameState, comp: dict, ev: dict) -> None:

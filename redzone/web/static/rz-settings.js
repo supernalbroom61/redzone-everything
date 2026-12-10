@@ -3,13 +3,13 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=35";
-import { patch } from "./rz-dom.js?v=35";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=35";
-import { confirmSheet, toast } from "./rz-sheet.js?v=35";
-import { api, act } from "./rz-api.js?v=35";
-import { loadTeams, teamList } from "./rz-detail.js?v=35";
-import { showTeams } from "./rz-games.js?v=35";
+} from "./rz-core.js?v=36";
+import { patch } from "./rz-dom.js?v=36";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=36";
+import { confirmSheet, toast } from "./rz-sheet.js?v=36";
+import { api, act } from "./rz-api.js?v=36";
+import { loadTeams, teamList } from "./rz-detail.js?v=36";
+import { showTeams } from "./rz-games.js?v=36";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -196,7 +196,7 @@ function healthSec(S) {
 }
 
 /* ---------- College football: teams and players you pick (not fantasy) ---------- */
-const CFB_SCOPES = [["playoff", "Playoff & bowls"], ["ranked", "+ Top 25"], ["all", "All FBS"]];
+const CFB_SCOPES = [["playoff", "Playoff & bowls"], ["ranked", "+ Top 25"], ["all", "All Division I"]];
 function cfbPicks() {
   return arr(cfg("ncaaf.players")).map((x) => { const [id, name, team, pos] = String(x).split("|"); return { id, name: name || id, team: team || "", pos: pos || "", raw: x }; });
 }
