@@ -9,6 +9,7 @@ home Wi-Fi, instead of controlling the stick through adb:
 | is video playing? | `dumpsys media_session` | the stick's media sessions (needs *Notification access*) |
 | what's on screen? | `uiautomator dump` | an accessibility service (needs *Accessibility*) |
 | press OK / Down | `input keyevent` | the accessibility service (focused button) and media keys |
+| your remote presses | (not possible) | the accessibility service's key filter: hold ▶❚❚ / ⏩ shortcuts, Back during a heads-up, "you're using the TV" (`GET /remote_events`) |
 | rewind for a replay | N × rewind key | an exact seek in the app's own player, else rewind keys |
 | — | — | **a banner over the video**: "🏈 your WR Chase: 34-yd catch · CIN @ BAL" (needs *Draw over apps*) |
 

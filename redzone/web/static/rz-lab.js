@@ -1,11 +1,11 @@
 /* RedZone Everything — Lab: Screen Lab labeling, stream delay + "I just saw it", auto-tuner, backtests, votes. */
 
-import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=37";
-import { patch } from "./rz-dom.js?v=37";
-import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=37";
-import { toast } from "./rz-sheet.js?v=37";
-import { api, act } from "./rz-api.js?v=37";
-import { timeline } from "./rz-now.js?v=37";
+import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=38";
+import { patch } from "./rz-dom.js?v=38";
+import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=38";
+import { toast } from "./rz-sheet.js?v=38";
+import { api, act } from "./rz-api.js?v=38";
+import { timeline } from "./rz-now.js?v=38";
 
 let loading = null;
 export async function loadLab(force = false) {

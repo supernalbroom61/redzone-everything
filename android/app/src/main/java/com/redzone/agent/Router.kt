@@ -12,7 +12,9 @@ interface Device {
     fun screenText(): String
     fun keys(codes: List<String>): Boolean
     fun seekBack(seconds: Double, key: String, stepS: Double): Boolean
-    fun overlay(text: String, seconds: Double): Boolean
+    fun overlay(text: String, seconds: Double, captureBack: Boolean = false): Boolean
+    /** Remote presses after `since` (ms since the epoch): {t, key, long, captured}. */
+    fun remoteEvents(since: Long): JSONArray
 }
 
 object Apps {
@@ -70,7 +72,9 @@ class Router(private val token: () -> String, private val device: Device) {
             "POST /seek_back" -> ok(device.seekBack(body.optDouble("seconds", 0.0).coerceIn(0.0, 3600.0),
                 body.optString("key", "KEYCODE_MEDIA_REWIND"), body.optDouble("step_s", 10.0).coerceIn(1.0, 60.0)), "")
             "POST /overlay" -> ok(device.overlay(body.optString("text").take(140),
-                body.optDouble("seconds", 8.0).coerceIn(1.0, 30.0)), "")
+                body.optDouble("seconds", 8.0).coerceIn(1.0, 30.0), body.optBoolean("capture_back", false)), "")
+            "GET /remote_events" -> Response.json(JSONObject().put("now", System.currentTimeMillis())
+                .put("events", device.remoteEvents(r.query["since"]?.toLongOrNull() ?: 0L)).toString())
             "POST /cec_wake" -> ok(false, "apps can't send HDMI-CEC; use the TV's network remote")
             else -> Response.error(404, "no such endpoint: ${r.method} ${r.path}")
         }

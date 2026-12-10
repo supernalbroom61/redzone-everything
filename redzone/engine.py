@@ -32,6 +32,7 @@ from redzone.sources.http import Fetcher
 from redzone.sources.merge import Merger
 from redzone.recorder import Recorder
 from redzone.store import Store
+from redzone.tvwatch import TvWatch
 
 log = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
@@ -58,6 +59,7 @@ class Engine:
         self.delays = DelayBook(self.cfg.get("delay.default"), self.cfg.get("delay.sigma_default"))
         self.decider = Decider(self.cfg, self.delays)
         self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
+        self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
         self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
@@ -69,6 +71,8 @@ class Engine:
         self._follow_memo: dict[str, str] = {}         # play id -> label, kept so a play stays tagged
         self.boosted: set[str] = set()
         self.skipped: dict[str, float] = {}   # game -> skip expires at
+        self.live_since: dict[str, float] = {}   # game -> when we first saw it live (for "just started")
+        self.suggest_seen: set[str] = set()      # "add to Auto?" prompts you answered or dismissed
         self.scored: dict[str, Scored] = {}
         self.where: dict[str, object] = {}
         self.last_decision = None
@@ -97,7 +101,7 @@ class Engine:
         await self.control.start()
         if self.cfg.get("screen.mic_calibration", False):
             self.set_mic(True)
-        loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop()]
+        loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop(), self._tv_loop()]
         if self.feed is None:
             loops.append(self._poll_loop())
         await asyncio.gather(*loops)
@@ -134,6 +138,15 @@ class Engine:
             except Exception:
                 log.exception("decide failed")
                 self.decider.note_error()
+            await asyncio.sleep(1.0)
+
+    async def _tv_loop(self) -> None:
+        """Every second: the remote, what's on screen, and any switch waiting out its heads-up."""
+        while True:
+            try:
+                await self.tv.step()
+            except Exception:
+                log.exception("tv watch failed")
             await asyncio.sleep(1.0)
 
     async def _links_loop(self) -> None:
@@ -783,6 +796,7 @@ class Engine:
             self.where[gid] = w
             if g.phase != Phase.LIVE:
                 continue
+            self.live_since.setdefault(gid, min(now, g.start_time or now))   # kickoff, not when we noticed
             # In dry run, "likely" targets count so you can see what it would do.
             target = w.target if (w.tunable or dry) else None
             if target and not self.channel_ok(target):
@@ -837,6 +851,60 @@ class Engine:
                 return True
         return False
 
+    def auto_on(self, gid: str, g: GameState | None = None) -> bool:
+        """Would Auto switch to this game on its own? (Not skipped, on an allowed channel, in what you picked.)"""
+        g = g or self.merger.games.get(gid)
+        u = self.decider.user
+        if g is None or gid in u.muted:
+            return False
+        if not self.channel_ok(getattr(self.where.get(gid), "target", None)):
+            return False
+        groups = set(self.cfg.get("autopilot.groups") or [])
+        if not (u.only or groups):
+            return True   # nothing picked: every game
+        return gid in u.only or bool(groups and self.in_groups(g, groups))
+
+    SUGGEST_FOR_S = 900   # a game counts as "just started" for its first 15 minutes live
+
+    def _suggest_view(self) -> list[dict]:
+        """Games that just went live, that you'd likely want, but that Auto won't switch to: ask first."""
+        now, out = time.time(), []
+        for gid, at in self.live_since.items():
+            g = self.merger.games.get(gid)
+            if (g is None or g.phase != Phase.LIVE or now - at > self.SUGGEST_FOR_S or gid in self.suggest_seen
+                    or g.league not in self._leagues() or not self.in_scope(g) or self.auto_on(gid, g)):
+                continue
+            why = ("your fantasy players are in it" if self.in_groups(g, {"fantasy"}) else
+                   "you follow this team" if self.in_groups(g, {"myteams"}) else
+                   "you have a bet on it" if self.in_groups(g, {"bets"}) else "")
+            if not why:
+                continue
+            out.append({"game_id": gid, "matchup": g.matchup, "league": g.league.value, "why": why, "since": at,
+                        "home": views.team(g.home), "away": views.team(g.away)})
+        return sorted(out, key=lambda x: -x["since"])[:3]
+
+    def set_auto(self, gid: str, on: bool) -> tuple[bool, str]:
+        """One game's Auto switch. On: Auto may go there. Off: it won't (you can still pick it yourself)."""
+        g = self.merger.games.get(gid)
+        if g is None:
+            return False, "That game isn't on today's list"
+        u = self.decider.user
+        name = self._name(gid)
+        if on:
+            u.muted.discard(gid)
+            self.skipped.pop(gid, None)
+            if not self.auto_on(gid, g):
+                u.only.add(gid)   # you've narrowed Auto down: add this one to it
+            if not self.auto_on(gid, g):
+                return True, f"{name} is on a channel Auto doesn't use. Allow its channel under What Auto switches between"
+            return True, f"Auto can switch to {name}"
+        u.only.discard(gid)
+        self.boosted.discard(gid)
+        self.skipped.pop(gid, None)   # a 5-minute skip mustn't turn it back on later
+        if self.auto_on(gid, g):
+            u.muted.add(gid)      # still covered by "every game" or one of your groups: skip it
+        return True, f"Auto won't switch to {name}"
+
     def channel_ok(self, target: str | None) -> bool:
         """autopilot.channels: the channels Auto may switch to (empty = any)."""
         allowed = self.cfg.get("autopilot.channels") or []
@@ -864,8 +932,10 @@ class Engine:
         live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE and g.league in self._leagues()
                 and self.in_scope(g)]
         counts = {k: sum(self.in_groups(g, {k}) for g in live) for k in self.AUTO_GROUPS}
+        on_live = [g.game_id for g in live if self.auto_on(g.game_id, g)]
         return {"only": sorted(u.only), "channels": allowed, "channels_today": chans,
-                "groups": groups, "group_live": counts}
+                "groups": groups, "group_live": counts, "live": len(live), "live_on": len(on_live),
+                "everything": not (u.only or groups or allowed or u.muted)}
 
     def _redzone_target(self, sunday_ticket: bool, dry: bool) -> str | None:
         """NFL RedZone's tuner target while it's on the air (and you've pasted its link)."""
@@ -891,7 +961,10 @@ class Engine:
                 self.decider.note_error()
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
             self.broadcast()
-        self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before))
+        def go():
+            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before))
+        if not self.tv.hold(d.target, before, go):
+            go()
 
     def _start_st_scan(self) -> tuple[bool, str]:
         codes = self.channels.st_codes
@@ -1000,6 +1073,38 @@ class Engine:
             n = len(u.only)
             return True, (f"Auto switches between {n} game{'s' if n != 1 else ''}" if n
                           else "Auto switches between all games again")
+        if action == "auto":    # a game's Auto switch
+            if not gid:
+                return False, "Pick a game"
+            self.suggest_seen.add(gid)
+            return self.set_auto(gid, bool(value))
+        if action == "suggest_dismiss":   # "Not now" on an "add to Auto?" prompt
+            if gid:
+                self.suggest_seen.add(gid)
+            return True, "OK, not adding it"
+        if action == "must":    # the star: Must watch (also turns its Auto switch on)
+            if not gid:
+                return False, "Pick a game"
+            if value:
+                self.set_auto(gid, True)
+                self.boosted.add(gid)
+                return True, f"Must watch: {self._name(gid)}"
+            self.boosted.discard(gid)
+            return True, f"{self._name(gid)} is a normal game again"
+        if action == "auto_all":   # every game, every group: back to the start
+            u.only.clear()
+            u.muted.clear()
+            self.skipped.clear()
+            self.cfg.update({"autopilot": {"groups": []}})
+            return True, "Auto can switch to every game"
+        if action == "auto_none":  # switch everything off, then turn on just the ones you want
+            u.only.clear()
+            for xid, g in self.merger.games.items():
+                if g.phase != Phase.POST:
+                    u.muted.add(xid)
+            self.boosted.clear()
+            self.cfg.update({"autopilot": {"groups": []}})
+            return True, "Auto is off for every game: turn on the ones you want"
         if action == "only_clear":
             u.only.clear()
             return True, "Auto switches between all games again"
@@ -1014,10 +1119,16 @@ class Engine:
             return True, "Unlocked"
         if action == "pause":
             u.paused = True
+            self.tv.backed_off = None   # you paused it, not "you're using the TV"
+            if self.tv.pending:
+                self.tv.stay()
             return True, "Auto-switching paused"
         if action == "resume":
             dec.resume()
+            self.tv.resumed()
             return True, "Back on autopilot"
+        if action == "stay":   # "press Back to stay": call off the switch the TV banner announced
+            return self.tv.stay()
         if action == "skip":
             if not dec.current:
                 return False, "Nothing to skip"
@@ -1068,6 +1179,7 @@ class Engine:
         return False, f"Unknown action {action}"
 
     def _act_manual(self, gid: str, replay: Missed | None = None) -> None:
+        self.tv.pending = None   # you picked something yourself: that beats the switch Auto announced
         w = self.where.get(gid)
         target = getattr(w, "target", None)
         back = None
@@ -1126,7 +1238,7 @@ class Engine:
                       "tunable": getattr(w, "tunable", False), "target": getattr(w, "target", None)},
             "odds": g.odds_text, "mine": g.involves(set((self.cfg.get("teams") or {}).get(g.league.value, []))),
             "boosted": gid in self.boosted, "muted": gid in dec.user.muted, "focus": gid == dec.user.focus_game,
-            "in_auto": gid in dec.user.only, "channel": channel_key(getattr(self.where.get(gid), "target", None)),
+            "in_auto": gid in dec.user.only, "auto_on": self.auto_on(gid, g), "channel": channel_key(getattr(self.where.get(gid), "target", None)),
             "stale": self.merger.is_stale(gid), "start_time": g.start_time, "on_now": gid == dec.current,
             "wp": g.home_win_prob, "situation": views.situation(g), "leaders": g.leaders,
             "spotlight": g.spotlight, "venue": g.venue_info,
@@ -1198,10 +1310,12 @@ class Engine:
                      "focus_game": dec.user.focus_game, "focus_mode": dec.user.focus_mode.value,
                      "locked_game": dec.user.locked_game, "state": d.state.value if d else "idle",
                      "tv_control": self.control.live_control, "two_stick": self.control.two_stick,
-                     "control_note": self.control.note, "mic": self.mic is not None, "announcer_hint": ""},
+                     "control_note": self.control.note, "mic": self.mic is not None, "announcer_hint": "",
+                     "backed_off": self.tv.view(), "pending_switch": self.tv.pending_view()},
             "now": now, "next": nxt, "standby": self._standby_view(), "games": games,
             "autopilot": self._autopilot_view(),
             "big_plays": self._big_plays_view(),
+            "suggest": self._suggest_view(),
             "queue": [self._queue_item(m) for m in sorted(dec.queue, key=lambda m: -m.value)[:10]],
             "log": self._log(),
             "server_time": time.time(),

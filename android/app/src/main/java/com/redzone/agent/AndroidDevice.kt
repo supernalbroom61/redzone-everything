@@ -103,8 +103,9 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("pkg", JSONObject.NULL).put("position", JSONObject.NULL)
             .put("note", if (notificationsOn()) "" else "notification access is off")
         val st = c.playbackState
+        val title = c.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
         return JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
-            .put("position", st?.position ?: JSONObject.NULL)
+            .put("position", st?.position ?: JSONObject.NULL).put("title", title ?: JSONObject.NULL)
     }
 
     override fun foreground(): String = ControlService.foreground
@@ -172,7 +173,10 @@ class AndroidDevice(private val ctx: Context) : Device {
 
     // --- banner over the video -------------------------------------------------------
 
-    override fun overlay(text: String, seconds: Double): Boolean {
+    override fun remoteEvents(since: Long) = ControlService.remote.since(since)
+
+    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean {
+        if (captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (seconds * 1000).toLong()
         if (!overlayOn()) return false
         main.post { showBanner(text, (seconds * 1000).toLong()) }
         return true

@@ -1,7 +1,10 @@
 package com.redzone.agent
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.media.AudioManager
 import android.os.Build
+import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -17,10 +20,24 @@ class ControlService : AccessibilityService() {
             private set
         @Volatile var foreground: String = ""
             private set
+        /** Remote presses for the brain (GET /remote_events). Lives here so it survives service restarts. */
+        @Volatile var remote: RemoteKeys = RemoteKeys()
     }
 
     override fun onServiceConnected() {
         instance = this
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // A short Play/Pause or Fast-forward was held back to see if it was a long press: hand it to the app now.
+        remote = RemoteKeys(passOn = { code ->
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }).also { it.captureBackUntil = remote.captureBackUntil }
+    }
+
+    /** Needs flagRequestFilterKeyEvents (res/xml/accessibility.xml). Returning true keeps the key from the app. */
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        val e = event ?: return false
+        return remote.handle(e.action, e.keyCode, e.repeatCount)
     }
 
     override fun onDestroy() {

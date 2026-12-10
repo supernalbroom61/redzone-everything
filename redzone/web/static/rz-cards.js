@@ -3,9 +3,10 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=37";
-import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=37";
-import { situation, wpBar } from "./rz-viz.js?v=37";
+} from "./rz-core.js?v=38";
+import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=38";
+import { situation, wpBar } from "./rz-viz.js?v=38";
+import { autoCtl } from "./rz-auto.js?v=38";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {
@@ -79,7 +80,7 @@ function golfCard(g, key) {
   const st = status(g);
   const reason = ph === "live" ? cleanReason(g.reason) : "";
   const chips = stateChips(g) + tagChips(g);
-  return `<article class="gc gc--${ph} gc--golf ${g.mine ? "gc--mine" : ""} ${g.on_now ? "gc--now" : ""} ${g.muted ? "gc--muted" : ""}" ${key ? `data-key="g:${attr(g.id)}"` : ""} data-act="open-game" data-gid="${attr(g.id)}" role="button" tabindex="0" aria-label="${attr(`${g.event || g.matchup}, ${st.text}`)}">
+  return `<article class="gc gc--${ph} gc--golf ${g.mine ? "gc--mine" : ""} ${g.on_now ? "gc--now" : ""} ${g.muted || g.auto_on === false ? "gc--muted" : ""}" ${key ? `data-key="g:${attr(g.id)}"` : ""} data-act="open-game" data-gid="${attr(g.id)}" role="button" tabindex="0" aria-label="${attr(`${g.event || g.matchup}, ${st.text}`)}">
     <i class="gc-fx"></i>
     <header class="gc-head">${leagueImg(g.league)}<span class="gc-status ${ph === "live" ? "gc-status--live" : ""}">${esc(st.text)}</span>${ph === "live" ? heat(g.score) : ""}</header>
     <div class="glf-title">${esc(g.event || g.matchup)}</div>
@@ -140,6 +141,7 @@ export function gameCard(g, { key = true } = {}) {
     ${reason ? `<p class="gc-reason ${ph === "live" && isComeback(g) ? "gc-reason--hot" : ""}">${esc(reason)}</p>` : ""}
     ${chips || ph !== "post" ? `<footer class="gc-foot">${chips}${ph !== "post" ? whereChip(g) : ""}</footer>` : ""}
     ${leaders.length ? `<div class="gc-lead">${leaders.map((l) => leaderMini(l, g)).join("")}</div>` : ""}
+    ${ph !== "post" ? `<div class="gc-auto">${autoCtl(g)}</div>` : ""}
   </article>`;
 }
 

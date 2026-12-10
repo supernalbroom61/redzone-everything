@@ -195,6 +195,13 @@ fantasy:                   # follow your fantasy football players from game to g
 screen:
   mic_calibration: false   # let the Mac's mic hear crowd roars to measure your delay (nothing is recorded)
 
+remote:                    # sharing the TV with Auto (needs the RedZone app on the stick for the remote and banners)
+  back_off: true           # pause Auto when you use the TV yourself: another app, the home screen, changing the channel
+  back_off_keys: 4         # this many remote presses within 20 s also counts as using the TV
+  resume_after_min: 0      # after backing off, turn Auto back on once you've been on a game this long; 0 = only when you tap Resume
+  shortcuts: true          # hold Play/Pause on the remote to pause or resume Auto; hold Fast-forward to skip the game
+  heads_up_s: 5            # banner on the TV before Auto switches ("press Back to stay"); 0 = off
+
 agent:                     # the RedZone app on the stick (android/): used instead of adb when set up
   overlay: true            # banner over the video when one of your fantasy players makes a play
 

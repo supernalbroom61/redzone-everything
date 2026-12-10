@@ -194,8 +194,11 @@ class Stick:
         r = await self.shell("cmd hdmi_control onetouchplay", timeout=5)
         return r.ok and "unknown" not in r.out.lower() and "error" not in r.out.lower()
 
-    async def overlay(self, text: str, seconds: float = 8.0) -> bool:
+    async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False) -> bool:
         return False   # only the on-stick agent can draw over the video
+
+    async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
+        return since_ms, []   # only the on-stick agent sees the remote
 
     async def view(self, url: str, package: str) -> RunResult:
         url = url.replace("'", "")

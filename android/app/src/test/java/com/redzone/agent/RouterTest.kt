@@ -21,7 +21,9 @@ class FakeDevice : Device {
     override fun screenText() = "Are you still watching? | Continue"
     override fun keys(codes: List<String>): Boolean { pressed += codes; return true }
     override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean { seek = seconds; return true }
-    override fun overlay(text: String, seconds: Double) = true
+    var captured = false
+    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; return true }
+    override fun remoteEvents(since: Long) = org.json.JSONArray().put(JSONObject().put("t", since + 1).put("key", "BACK"))
 }
 
 class RouterTest {
@@ -71,6 +73,14 @@ class RouterTest {
         router.handle(req("POST", "/seek_back", """{"seconds":99999}"""))
         assertEquals(3600.0, dev.seek, 0.0)   // clamped
         assertTrue(JSONObject(router.handle(req("GET", "/screen_text")).body).getString("text").contains("still watching"))
+    }
+
+    @Test fun remoteEventsAndBackCapture() {
+        val r = JSONObject(router.handle(req("GET", "/remote_events", query = mapOf("since" to "100"))).body)
+        assertEquals("BACK", r.getJSONArray("events").getJSONObject(0).getString("key"))
+        assertEquals(101L, r.getJSONArray("events").getJSONObject(0).getLong("t"))
+        router.handle(req("POST", "/overlay", """{"text":"Switching in 5s","seconds":5,"capture_back":true}"""))
+        assertTrue(dev.captured)
     }
 
     @Test fun cecIsHonestlyUnsupported() {
@@ -158,5 +168,58 @@ class RelayProtocolTest {
         val h = JSONObject(RelayProtocol.hello(JSONObject().put("model", "AFTKM")))
         assertEquals("hello", h.getString("type"))
         assertEquals("AFTKM", h.getString("model"))
+    }
+}
+
+class RemoteKeysTest {
+    private var now = 1_000L
+    private val passed = mutableListOf<Int>()
+    private val k = RemoteKeys(clock = { now }, passOn = { passed += it })
+    private fun keys() = k.since(0).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
+    @Test fun shortPlayPauseStillReachesTheApp() {
+        assertTrue(k.handle(RemoteKeys.DOWN, RemoteKeys.PLAY_PAUSE, 0))
+        now += 150
+        assertTrue(k.handle(RemoteKeys.UP, RemoteKeys.PLAY_PAUSE, 0))
+        assertEquals(listOf(RemoteKeys.PLAY_PAUSE), passed)
+        assertFalse(keys().single().getBoolean("long"))
+    }
+
+    @Test fun holdingPlayPauseIsALongPressAndIsKept() {
+        k.handle(RemoteKeys.DOWN, RemoteKeys.PLAY_PAUSE, 0)
+        now += 400; k.handle(RemoteKeys.DOWN, RemoteKeys.PLAY_PAUSE, 1)
+        now += 400; k.handle(RemoteKeys.DOWN, RemoteKeys.PLAY_PAUSE, 2)
+        now += 100; k.handle(RemoteKeys.DOWN, RemoteKeys.PLAY_PAUSE, 3)
+        k.handle(RemoteKeys.UP, RemoteKeys.PLAY_PAUSE, 0)
+        assertTrue(passed.isEmpty())
+        val e = keys().single()
+        assertEquals("PLAY_PAUSE", e.getString("key"))
+        assertTrue(e.getBoolean("long"))
+    }
+
+    @Test fun holdWithoutRepeatsCountsOnRelease() {
+        k.handle(RemoteKeys.DOWN, RemoteKeys.FAST_FORWARD, 0)
+        now += 900
+        k.handle(RemoteKeys.UP, RemoteKeys.FAST_FORWARD, 0)
+        assertTrue(keys().single().getBoolean("long"))
+        assertTrue(passed.isEmpty())
+    }
+
+    @Test fun backIsKeptOnlyWhileTheBannerAsks() {
+        assertFalse(k.handle(RemoteKeys.UP, RemoteKeys.BACK, 0))
+        k.captureBackUntil = now + 5000
+        assertTrue(k.handle(RemoteKeys.DOWN, RemoteKeys.BACK, 0))
+        assertTrue(k.handle(RemoteKeys.UP, RemoteKeys.BACK, 0))
+        assertFalse(k.handle(RemoteKeys.UP, RemoteKeys.BACK, 0))   // only once
+        assertEquals(listOf(false, true, false), keys().map { it.getBoolean("captured") })
+    }
+
+    @Test fun navigationIsReportedNeverKept() {
+        assertFalse(k.handle(RemoteKeys.DOWN, 20, 0))
+        assertFalse(k.handle(RemoteKeys.UP, 20, 0))
+        assertFalse(k.handle(RemoteKeys.UP, 24, 0))   // volume: not reported
+        assertEquals(listOf("DPAD_DOWN"), keys().map { it.getString("key") })
+        now += 10
+        assertEquals(0, k.since(now - 1).length())
     }
 }

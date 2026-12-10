@@ -90,3 +90,28 @@ def test_offline_agent():
     st = _stick(down)
     assert not asyncio.run(st.connect()) and st.state == "offline"
     assert asyncio.run(st.playback()) == {"state": "none", "pkg": None, "position": None}
+
+
+def test_remote_events_and_back_capture_banner():
+    async def go():
+        seen = {}
+
+        def agent(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/remote_events":
+                seen["since"] = req.url.params.get("since")
+                return httpx.Response(200, json={"now": 5000, "events": [{"t": 4990, "key": "BACK", "long": False,
+                                                                           "captured": True}, "junk"]})
+            if req.url.path == "/overlay":
+                seen["overlay"] = json.loads(req.content)
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(404, text="no such endpoint")
+        st = _stick(agent)
+        now, ev = await st.remote_events(4000)
+        assert seen["since"] == "4000" and now == 5000 and ev == [{"t": 4990, "key": "BACK", "long": False, "captured": True}]
+        assert await st.overlay("Switching in 5s", 5, capture_back=True)
+        assert seen["overlay"]["capture_back"] is True
+
+        def old(req):   # an agent app from before remote events
+            return httpx.Response(404, text="no such endpoint")
+        assert await _stick(old).remote_events(77) == (77, [])
+    asyncio.run(go())

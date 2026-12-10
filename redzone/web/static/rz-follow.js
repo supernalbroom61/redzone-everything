@@ -1,13 +1,14 @@
 /* RedZone Everything — Follow: one place to choose what the TV chases.
    1. Search any team or player, in every sport, and tap Follow.
-   2. Today's games: Must watch / Auto / Skip, one tap each.
+   2. Today's games: each with its Auto switch and a Must watch star (rz-auto.js).
    3. Everything you follow, with a one-tap remove. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=37";
-import { patch } from "./rz-dom.js?v=37";
-import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=37";
-import { toast } from "./rz-sheet.js?v=37";
-import { api } from "./rz-api.js?v=37";
+import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=38";
+import { patch } from "./rz-dom.js?v=38";
+import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=38";
+import { toast } from "./rz-sheet.js?v=38";
+import { api } from "./rz-api.js?v=38";
+import { autoCtl } from "./rz-auto.js?v=38";
 
 const ui = app.ui;
 ui.fq = ui.fq || "";
@@ -51,16 +52,14 @@ const PICKS = [["must", "Must watch"], ["auto", "Auto"], ["skip", "Skip"]];
 function pickOf(g) { return g.muted ? "skip" : g.boosted ? "must" : "auto"; }
 export function gameRow(g) {
   const st = status(g);
-  const cur = pickOf(g);
-  const i = PICKS.findIndex(([v]) => v === cur);
+  const cur = g.auto_on === false || g.muted ? "skip" : g.boosted ? "must" : "auto";
   const live = phase(g) === "live";
   const who = g.league === "golf" ? `<div class="t1 ell">${esc(g.event || g.matchup)}</div>`
     : `<div class="fl-teams">${logo(g.away, { size: 22 })}<b>${esc(get(g, "away.abbr"))}</b><span class="muted">@</span>${logo(g.home, { size: 22 })}<b>${esc(get(g, "home.abbr"))}</b></div>`;
   return `<div class="fl-game ${cur}" data-key="fg:${attr(g.id)}">
     <div class="fl-gtop">${who}<span class="fl-st ${live ? "live" : ""}">${live ? '<i class="live-dot"></i>' : ""}${esc(st.text || st.clk)}</span></div>
     ${g.reason && live ? `<div class="t2 muted ell" style="font-size:12.5px;margin:2px 0 8px">${esc(g.reason)}</div>` : ""}
-    <div class="seg seg--sm fl-pick" role="radiogroup" aria-label="${attr(g.matchup || "Game")}" style="--n:3;--i:${i}"><span class="seg-thumb"></span>${PICKS.map(([v, l]) =>
-      `<button class="seg-btn" role="radio" aria-checked="${v === cur}" aria-selected="${v === cur}" data-act="fl-pick" data-v="${v}" data-gid="${attr(g.id)}">${v === "must" ? icon("star") : ""}${esc(l)}</button>`).join("")}</div>
+    <div class="fl-auto">${autoCtl(g)}</div>
   </div>`;
 }
 
@@ -72,9 +71,10 @@ function gamesBlock() {
   const shown = ui.fsport === "all" ? all : all.filter((g) => g.league === ui.fsport);
   const chips = sports.length > 1 ? `<div class="filters fl-chips" role="toolbar" aria-label="Filter by sport" data-key="fl-chips">${["all", ...sports].map((lg) =>
     `<button class="fchip" data-act="fl-sport" data-lg="${attr(lg)}" aria-pressed="${ui.fsport === lg}">${lg === "all" ? "All" : `${leagueImg(lg)}<span>${esc(LEAGUE_NAME[lg] || lg)}</span>`}</button>`).join("")}</div>` : "";
-  const must = all.filter((g) => g.boosted && !g.muted).length, skip = all.filter((g) => g.muted).length;
-  return `${sec("Today's games", { n: all.length || "", key: "fl-sec-g", aside: must || skip ? `${must} must watch · ${skip} skipped` : "" })}
-    <p class="t2 muted fl-help" data-key="fl-help">Must watch: the TV goes there whenever it's close. Skip: it never switches there. Auto: it decides.</p>
+  const off = (g) => g.auto_on === false || g.muted;
+  const must = all.filter((g) => g.boosted && !off(g)).length, skip = all.filter(off).length;
+  return `${sec("Today's games", { n: all.length || "", key: "fl-sec-g", aside: must || skip ? `${must} must watch · ${skip} off` : "" })}
+    <p class="t2 muted fl-help" data-key="fl-help">Auto on: Auto may switch there by itself. Off: it won't (you can still watch it). ★ Must watch: the TV goes there whenever it's close.</p>
     ${chips}${shown.length ? `<div class="fl-games" data-key="fl-games">${shown.map(gameRow).join("")}</div>`
       : `<div class="card" data-key="fl-nog">${empty("plays", "No games left today", "Upcoming games show up here on game day.", "", "empty--sm", "fl-nog")}</div>`}`;
 }

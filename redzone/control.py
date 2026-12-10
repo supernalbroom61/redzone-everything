@@ -34,6 +34,9 @@ DEVICES = Path(__file__).resolve().parent.parent / "data" / "devices.json"
 MAX_SAFE_WAIT_S = 25.0   # how long a flip may wait for a safe moment before giving up
 
 
+SETTLE_S = 8.0   # after a tune, apps are still opening and moving focus: that isn't you using the TV
+
+
 @dataclass
 class Outcome:
     ok: bool
@@ -65,6 +68,8 @@ class Controller:
         self._last_preload = 0.0
         self.adb_ok = False
         self.last: Outcome | None = None
+        self.on_app: str | None = None           # the app the TV is on after our last tune (youtubetv, prime, ...)
+        self.busy_until = 0.0                    # tuning, or just finished: the stick's screen is ours to move
         self.note = ""
 
     # --- devices -----------------------------------------------------------------
@@ -147,6 +152,7 @@ class Controller:
         """Fire-and-forget; the newest command wins."""
         if self._task and not self._task.done():
             self._task.cancel()
+        self.busy_until = float("inf")
         self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut))
 
     async def _run(self, target, replay_back_s, on_done, may_cut) -> None:
@@ -159,6 +165,9 @@ class Controller:
                 log.exception("tune crashed")
                 out = Outcome(False, target, 0.0, f"crashed: {e}", False)
             self.last = out
+            self.busy_until = time.time() + SETTLE_S
+            if out.ok and not out.dry_run and target:
+                self.on_app = target.partition(":")[0]
             if on_done:
                 on_done(out)
 

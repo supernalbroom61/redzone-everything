@@ -3,13 +3,14 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=37";
-import { patch } from "./rz-dom.js?v=37";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=37";
-import { confirmSheet, toast } from "./rz-sheet.js?v=37";
-import { api, act } from "./rz-api.js?v=37";
-import { loadTeams, teamList } from "./rz-detail.js?v=37";
-import { showTeams } from "./rz-games.js?v=37";
+} from "./rz-core.js?v=38";
+import { patch } from "./rz-dom.js?v=38";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=38";
+import { confirmSheet, toast } from "./rz-sheet.js?v=38";
+import { api, act } from "./rz-api.js?v=38";
+import { loadTeams, teamList } from "./rz-detail.js?v=38";
+import { showTeams } from "./rz-games.js?v=38";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=38";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -120,7 +121,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
+  patch(root, head + tv + sharingCard() + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
@@ -458,6 +459,46 @@ ACTIONS["follow-add"] = (el) => {
 ACTIONS["follow-remove"] = (el) => {
   const ids = (get(app.settings, "config.fantasy.follow.players") || []).filter((x) => x !== el.dataset.id);
   savePicks(ids, "Removed");
+};
+
+/* ---------- sharing the TV with Auto (remote.*) ---------- */
+function sharingCard() {
+  const on = (k, d = true) => (cfg(`remote.${k}`) ?? d) !== false;
+  const resume = num(cfg("remote.resume_after_min"), 0), heads = num(cfg("remote.heads_up_s"), 5);
+  const sw = (k, title, body) => `<div class="set-r"><div class="grow"><div class="t1">${title}</div><div class="t2">${body}</div></div>
+    <label class="switch"><input type="checkbox" data-change="remote-toggle" data-k="${k}" ${on(k) ? "checked" : ""} aria-label="${attr(title)}"><span></span></label></div>`;
+  return `${sec("Sharing the TV", { key: "s-share" })}<div class="card set" data-key="share" id="sharing">
+    ${sw("back_off", "Back off when I use the TV", "Opening another app, going to the home screen, changing the channel or browsing with the remote pauses Auto.")}
+    ${on("back_off") ? `<div class="set-r set-r--col"><div class="t1">Turn Auto back on</div>
+      ${seg([[0, "When I tap Resume"], [5, "After 5 min"], [15, "After 15 min"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 5, 15].includes(resume) ? resume : 0), { act: "remote-resume", label: "Turn Auto back on" })}<div class="t2">Timed options count once you're back on a game.</div></div>` : ""}
+    ${sw("shortcuts", "Remote shortcuts", "Hold ▶❚❚ on the Fire TV remote to pause or resume Auto. Hold ⏩ to skip the game. Short presses work as usual.")}
+    <div class="set-r set-r--col"><div class="t1">Heads-up before switching</div><div class="t2">A banner on the TV says where it's going. Press Back on the remote, or Stay on this phone, to stay.</div>
+      ${seg([[0, "Off"], [3, "3 s"], [5, "5 s"], [8, "8 s"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 3, 5, 8].includes(heads) ? heads : 5), { act: "remote-heads", label: "Heads-up before switching" })}</div>
+    <div class="set-r"><div class="grow"><div class="t1">Phone alerts</div><div class="t2">${alertsSupported() ? "When a game you care about starts and Auto isn't switching to it: tap to add it." : "This browser can't show alerts here. You'll still see the card on Now."}</div></div>
+      ${alertsSupported() ? (alertsOn() ? `<button class="btn btn--sm btn--ghost" data-act="alerts-off">Turn off</button>` : `<button class="btn btn--sm" data-act="alerts-on">${icon("bell")}Turn on</button>`) : ""}</div>
+    <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the RedZone app on the Fire TV stick (not adb).</div>
+  </div>`;
+}
+async function saveRemote(changes, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { remote: changes } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(msg, "ok"); vibrate(10);
+    await loadSettings(true); rerender();
+  } catch (e) { toast(e.message, "error"); }
+}
+CHANGES["remote-toggle"] = (el) => {
+  const k = el.dataset.k;
+  const names = { back_off: "Backing off when you use the TV", shortcuts: "Remote shortcuts" };
+  saveRemote({ [k]: el.checked }, `${names[k] || k}: ${el.checked ? "on" : "off"}`);
+};
+ACTIONS["remote-resume"] = (el) => {
+  const v = +el.dataset.v;
+  saveRemote({ resume_after_min: v }, v ? `Auto turns back on after ${v} min on a game` : "Auto stays paused until you tap Resume");
+};
+ACTIONS["remote-heads"] = (el) => {
+  const v = +el.dataset.v;
+  saveRemote({ heads_up_s: v }, v ? `${v}-second heads-up before each switch` : "No heads-up: Auto switches straight away");
 };
 
 /* ---------- pending changes ---------- */

@@ -107,3 +107,69 @@ def test_big_plays_newest_first_and_baskets_left_out(tmp_path):
     big = e.snapshot()["big_plays"]
     assert [x["play_id"] for x in big] == ["b2", "t1"]   # a basket isn't a big play; a 3-yard run isn't either
     assert big[1]["matchup"] == nfl.matchup and big[1]["kind"] == "td"
+
+
+def test_one_switch_per_game(tmp_path):
+    asyncio.run(_test_one_switch_per_game(tmp_path))
+
+
+async def _test_one_switch_per_game(tmp_path):
+    e = _engine(tmp_path)
+    e.decide()
+    nba = [gid for gid, g in e.merger.games.items() if g.league == League.NBA and g.phase == Phase.LIVE]
+    a, b = nba[0], nba[1]
+    item = lambda gid: next(g for g in e.snapshot()["games"] if g["id"] == gid)
+    assert item(a)["auto_on"] and e.snapshot()["autopilot"]["everything"]
+    # nothing picked: turning one off skips just that game
+    assert e.action("auto", game_id=a, value=False)[0]
+    assert not item(a)["auto_on"] and item(b)["auto_on"] and a in e.decider.user.muted
+    assert e.action("auto", game_id=a, value=True)[1].startswith("Auto can switch to")
+    assert item(a)["auto_on"] and a not in e.decider.user.muted
+    # None, then turn on just one: Auto only goes there
+    e.action("auto_none")
+    assert not any(item(x)["auto_on"] for x in nba)
+    e.action("auto", game_id=b, value=True)
+    assert item(b)["auto_on"] and not item(a)["auto_on"]
+    e.decide()
+    assert e.decider.current == b
+    # the star: Must watch also turns Auto on
+    e.action("must", game_id=a, value=True)
+    assert item(a)["auto_on"] and item(a)["boosted"]
+    e.action("auto", game_id=a, value=False)
+    assert not item(a)["boosted"]
+    # with a group picked, a game outside it is added one by one
+    e.action("auto_all")
+    e.cfg.update({"autopilot": {"groups": ["nfl"]}})
+    assert not item(a)["auto_on"]
+    e.action("auto", game_id=a, value=True)
+    assert item(a)["auto_on"] and a in e.decider.user.only
+    v = e.snapshot()["autopilot"]
+    assert v["live_on"] >= 1 and not v["everything"]
+    e.action("auto_all")
+    assert e.cfg.get("autopilot.groups") == [] and item(b)["auto_on"]
+
+
+def test_ask_before_adding_a_game_that_just_started(tmp_path):
+    asyncio.run(_test_ask(tmp_path))
+
+
+async def _test_ask(tmp_path):
+    import time as _t
+    e = _engine(tmp_path)
+    nba = [gid for gid, g in e.merger.games.items() if g.league == League.NBA and g.phase == Phase.LIVE]
+    mine = e.merger.games[nba[0]]
+    e.cfg.update({"teams": {"nba": [mine.home.abbr]}, "autopilot": {"groups": ["nfl"]}})
+    for gid in nba:
+        e.merger.games[gid].start_time = _t.time() - 120
+    e.decide()
+    s = e.snapshot()["suggest"]
+    assert [x["game_id"] for x in s] == [nba[0]] and s[0]["why"] == "you follow this team"
+    e.action("suggest_dismiss", game_id=nba[0])
+    assert e.snapshot()["suggest"] == []
+    # an old game isn't "just started", and adding it answers the prompt
+    e.suggest_seen.clear()
+    e.live_since[nba[0]] = _t.time() - 3600
+    assert e.snapshot()["suggest"] == []
+    e.live_since[nba[0]] = _t.time() - 60
+    e.action("auto", game_id=nba[0], value=True)
+    assert e.snapshot()["suggest"] == []

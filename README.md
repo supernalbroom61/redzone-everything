@@ -90,11 +90,21 @@ nothing is live it lets the Mac sleep normally.
 ## 3. Using the phone page
 
 - **Now** (home) — top to bottom:
+  - **Auto list** (top of the screen): every game today with its own **Auto switch** and a ★. On = Auto may
+    switch there by itself; off = it won't (you can still watch it yourself); ★ = Must watch (the TV goes
+    there whenever it's close; starring a game turns its switch on). "Every game" starts over with
+    everything on; "None" turns everything off so you can switch on just the games you want. The same switch
+    and star are on every game card (Games tab), in each sport row and on the Follow tab. They replace the
+    old Must watch / Auto / Skip buttons;
+  - **"Just started: add to Auto?"**: when a game with your team, your fantasy players or your bet goes live
+    and Auto isn't switching to it, a card asks (Add to Auto / Not now). Turn on **Phone alerts** in
+    Settings → Sharing the TV to also get it as a notification while the page is open in the background
+    (there's no push server, so a closed browser gets no alert; the card is waiting when you open it);
   - the game on your TV, and why, with Go back · Skip · Pause and More (Lock, Mute, Boost, 👍/👎, "I just saw it");
   - **What Auto switches between**: tap the groups Auto may use (your fantasy players, your teams and
     players, your bets, NFL, NCAA Football, NBA, NHL, March Madness, Golf, Soccer, MLB). Nothing picked
     means every game. Groups are saved (`autopilot.groups`), so your last pick stays next time. Under
-    "Single games and channels" you can add games one by one and limit Auto to channels
+    "Single games and channels" you can open the Auto list and limit Auto to channels
     (`autopilot.channels`). Clear all goes back to every game. You can still pick any game yourself;
     this only limits where Auto goes on its own;
   - the fantasy scoreboard: with more than one fantasy team, one row each (points, lead, players playing)
@@ -303,11 +313,32 @@ Most useful knobs:
 Report cards grade: mid-play cuts (must be 0), commercial time, big plays seen (live or replay),
 crunch-time plays seen live, your team's crunch time, switches per hour.
 
+## 5b. Sharing the TV with Auto
+
+Auto should never fight you for the remote. With the RedZone app on the stick (not adb):
+
+- **It backs off when you use the TV.** Open another app (Netflix, YouTube…), go to the home screen, change
+  the channel, or keep pressing buttons, and Auto pauses itself. The phone says "Paused: you're using the TV"
+  with a Resume button. In Settings → Sharing the TV you choose how it comes back: when you tap Resume (or
+  hold ▶❚❚), or by itself after 5 or 15 minutes back on a game (`remote.resume_after_min`).
+  The screensaver and pop-ups don't count; neither does anything during the few seconds after Auto's own tune.
+- **Remote shortcuts** (`remote.shortcuts`): hold ▶❚❚ for about a second to pause or resume Auto; hold ⏩ to
+  skip the game. Short presses still pause or fast-forward the video.
+- **Heads-up before each switch** (`remote.heads_up_s`, default 5 s): a banner on the TV says
+  "Switching to KC @ DAL in 5s · press Back to stay". Press Back on the remote (the app keeps that press, so
+  YouTube TV doesn't leave the player) or tap Stay on the phone, and it stays put for a minute. Off = 0.
+- The TV view (`/#tv`) shows the same banner and a Stay button; A or ≡ on the focused game turns its
+  Auto switch on or off.
+
+After updating, reinstall the agent app on the stick (`scripts/doctor.py --agent-install`) and turn its
+Accessibility service off and on once, so Fire OS grants it the remote's keys.
+
 ## 6. Safety rails
 
 - Dry-run default; TV control needs a confirmed tap.
 - LAN only: the server refuses anything not on your home network. Secrets live in `.env` (git-ignored).
-- Kill switch: Pause. Safe mode kicks in after 3 errors in 5 minutes and holds still until you tap Resume.
+- Kill switch: Pause (phone, TV view, or hold ▶❚❚ on the remote). Auto also pauses itself when you use the
+  TV (section 5b). Safe mode kicks in after 3 errors in 5 minutes and holds still until you tap Resume.
 - Every tune is confirmed by the stick's own playback report; a failed tune retries once, then reports.
 - Config edits are validated against limits and versioned; a broken file falls back to defaults.
 - Feeds: polite polling, caching, backoff on 403/429; a source that goes backwards gets benched.

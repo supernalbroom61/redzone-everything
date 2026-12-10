@@ -194,6 +194,17 @@ class Decider:
         self.frozen_until = 0.0
         self.errors.clear()
 
+    def cancel_switch(self, prev: str) -> None:
+        """A switch was called off before the TV changed ("press Back to stay"): we're still on prev."""
+        now = self._clock()
+        if self.stack and self.stack[-1] == prev:
+            self.stack.pop()
+        self.current = prev
+        self.since = now
+        self.history.append((now, prev, "user"))
+        self._screen_log.append((now, prev))
+        self.user.manual_until = now + self.cfg.get("decider.manual_pause_s")
+
     def manual_switch(self, game_id: str) -> None:
         """You picked a game by hand: go there and keep hands off for a bit."""
         self._commit(game_id, kind="user")

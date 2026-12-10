@@ -43,6 +43,9 @@ LIMITS: dict[str, tuple[float, float]] = {
     "fantasy.follow.min_yards": (1, 99),
     "fantasy.fpl.team_id": (0, 99_999_999),
     "break_lengths_s": (0, 1800),
+    "remote.back_off_keys": (2, 30),
+    "remote.resume_after_min": (0, 240),
+    "remote.heads_up_s": (0, 15),
     "score": (-100, 100),
     "decider": (0, 1000),
 }

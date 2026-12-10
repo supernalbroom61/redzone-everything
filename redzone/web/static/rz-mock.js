@@ -2,14 +2,15 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=37";
+import { Q, num, nowS } from "./rz-core.js?v=38";
 
-const J = (p) => fetch(`/static/${p}?v=37`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=38`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
 
 const CONFIG = {
+  remote: { back_off: true, back_off_keys: 4, resume_after_min: 0, shortcuts: true, heads_up_s: 5 },
   mode: { dry_run: true, leagues: { nfl: true, nba: true, nhl: true, mlb: true } },
   sunday_ticket: true, market: "raleigh-durham",
   teams: { nfl: ["WSH"], nba: ["WSH"], nhl: ["WSH"], mlb: ["WSH"] },
@@ -40,7 +41,27 @@ function shiftTimes(data) {
   })(data);
 }
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const emit = () => H && H.state(copy(STATE));
+const emit = () => { autoFlags(); if (H) H.state(copy(STATE)); };
+/* the brain's engine.auto_on(): would Auto switch to this game by itself? */
+function mockChOf(g) { const [a, ...r] = String((g.where && g.where.target) || "").split(":"); const x = r.join(":"); return g.channel || (a === "youtubetv" ? (x.startsWith("st") ? "sundayticket" : x) : a === "prime" ? x || "prime" : a); }
+function mockInGroup(g, groups) {
+  return groups.includes(g.league) || (groups.includes("ncaa") && ["ncaam", "ncaaw"].includes(g.league))
+    || (groups.includes("myteams") && !!g.mine) || (groups.includes("fantasy") && (g.tags || []).some((t) => /fantasy|your (qb|wr|rb|te)/i.test(String(t.text || t))))
+    || (groups.includes("bets") && (STATE.bets || []).some((b) => b.game_id === g.id));
+}
+function autoFlags() {
+  if (!STATE || !STATE.games) return;
+  const A = STATE.autopilot = STATE.autopilot || {};
+  const groups = A.groups || [], chans = A.channels || [];
+  const picked = STATE.games.some((x) => x.in_auto);
+  for (const g of STATE.games) {
+    const ch = mockChOf(g);
+    g.auto_on = !g.muted && (!chans.length || !ch || chans.includes(ch)) && (!(picked || groups.length) || !!g.in_auto || mockInGroup(g, groups));
+  }
+  const live = STATE.games.filter((g) => g.phase === "live");
+  A.live = live.length; A.live_on = live.filter((g) => g.auto_on).length;
+  A.everything = !picked && !groups.length && !chans.length && !STATE.games.some((g) => g.muted);
+}
 const byId = (id) => STATE.games.find((g) => g.id === id);
 
 export async function startMock(handlers) {
@@ -92,8 +113,9 @@ function simulate() {
       || (groups.includes("bets") && STATE.bets.some((b) => b.game_id === g.id));
     const pool = picked || groups.length;
     const chOf = (g) => { const [a, ...r] = String((g.where && g.where.target) || "").split(":"); const x = r.join(":"); return g.channel || (a === "youtubetv" ? (x.startsWith("st") ? "sundayticket" : x) : a === "prime" ? x || "prime" : a); };
-    const best = live.filter((g) => !g.muted && g.id !== STATE.now.game_id && (!pool || g.in_auto || inGroup(g)) && (!chans.length || chans.includes(chOf(g)))).sort((a, b) => b.score - a.score)[0];
-    if (best && Math.random() < 0.5) switchTo(best.id, "better", `${best.reason || "best game on"}`);
+    autoFlags();
+    const best = live.filter((g) => g.auto_on && g.id !== STATE.now.game_id).sort((a, b) => b.score - a.score)[0];
+    if (best && Math.random() < 0.5 && !STATE.mode.pending_switch) headsUp(best);
   }
   syncNow();
   emit();
@@ -106,6 +128,20 @@ function syncNow() {
     since: STATE.now.since, kind: STATE.now.kind, replay: STATE.now.replay };
   STATE.now = { ...copy(g), ...keep };
   for (const x of STATE.games) x.on_now = x.id === g.id;
+}
+/* the brain's heads-up: a banner for a few seconds before Auto switches; Stay calls it off */
+function headsUp(g) {
+  const s = Number((CONFIG.remote || {}).heads_up_s ?? 5);
+  if (!s || !STATE.now) { switchTo(g.id, "better", g.reason || "best game on"); return; }
+  STATE.mode.pending_switch = { game_id: g.id, matchup: g.matchup, at: nowS() + s, stay_on: STATE.now.matchup };
+  lastSwitch = nowS();
+  setTimeout(() => {
+    const p = STATE.mode.pending_switch;
+    if (!p || p.game_id !== g.id) return;
+    STATE.mode.pending_switch = null;
+    switchTo(g.id, "better", g.reason || "best game on");
+    emit();
+  }, s * 1000);
 }
 function switchTo(id, kind, reason) {
   const g = byId(id);
@@ -296,7 +332,8 @@ function action(b) {
   const g = byId(gid);
   let msg = "Done";
   switch (a) {
-    case "pause": M.paused = true; M.state = "paused"; msg = "Auto-switching paused"; break;
+    case "stay": if (!M.pending_switch) { msg = "Nothing to call off"; break; } msg = `Staying on ${M.pending_switch.stay_on}`; M.pending_switch = null; lastSwitch = nowS(); break;
+    case "pause": M.pending_switch = null; M.paused = true; M.state = "paused"; msg = "Auto-switching paused"; break;
     case "resume": M.paused = false; M.safe = false; M.frozen_until = null; M.state = "watching"; msg = "Back on autopilot"; break;
     case "dry_run": M.dry_run = !!b.value; CONFIG.mode.dry_run = M.dry_run; msg = b.value ? "Dry run on: the TV won't be touched" : "TV control ON"; break;
     case "focus": M.focus_game = gid; M.focus_mode = b.value || "focus"; msg = `Focused on ${g ? g.matchup : "that game"}`; if (g && STATE.now.game_id !== gid) switchTo(gid, "user", "you picked this game"); break;
@@ -307,6 +344,32 @@ function action(b) {
       STATE.autopilot = { ...(STATE.autopilot || {}), only: STATE.games.filter((x) => x.in_auto).map((x) => x.id) };
       msg = n ? `Auto switches between ${n} game${n === 1 ? "" : "s"}` : "Auto switches between all games again"; break;
     }
+    case "suggest_dismiss": STATE.suggest = (STATE.suggest || []).filter((x) => x.game_id !== gid); msg = "OK, not adding it"; break;
+    case "auto": {
+      if (!g) { msg = "Pick a game"; break; }
+      STATE.suggest = (STATE.suggest || []).filter((x) => x.game_id !== gid);
+      if (b.value) { g.muted = false; autoFlags(); if (!g.auto_on) g.in_auto = true; msg = `Auto can switch to ${g.matchup}`; }
+      else { g.in_auto = false; g.boosted = false; autoFlags(); if (g.auto_on) g.muted = true; msg = `Auto won't switch to ${g.matchup}`; }
+      STATE.autopilot = { ...(STATE.autopilot || {}), only: STATE.games.filter((x) => x.in_auto).map((x) => x.id) };
+      break;
+    }
+    case "must": {
+      if (!g) { msg = "Pick a game"; break; }
+      if (b.value) { g.muted = false; autoFlags(); if (!g.auto_on) g.in_auto = true; g.boosted = true; msg = `Must watch: ${g.matchup}`; }
+      else { g.boosted = false; msg = `${g.matchup} is a normal game again`; }
+      break;
+    }
+    case "auto_all":
+      for (const x of STATE.games) { x.muted = false; x.in_auto = false; }
+      CONFIG.autopilot = { ...(CONFIG.autopilot || {}), groups: [] };
+      STATE.autopilot = { ...(STATE.autopilot || {}), only: [], groups: [] };
+      try { localStorage.setItem("rz-mock-autopilot", JSON.stringify({ channels: STATE.autopilot.channels || [], groups: [] })); } catch (e) { /* ignore */ }
+      msg = "Auto can switch to every game"; break;
+    case "auto_none":
+      for (const x of STATE.games) { x.in_auto = false; x.boosted = false; if (x.phase !== "post") x.muted = true; }
+      CONFIG.autopilot = { ...(CONFIG.autopilot || {}), groups: [] };
+      STATE.autopilot = { ...(STATE.autopilot || {}), only: [], groups: [] };
+      msg = "Auto is off for every game: turn on the ones you want"; break;
     case "only_clear": for (const x of STATE.games) x.in_auto = false; STATE.autopilot = { ...(STATE.autopilot || {}), only: [] }; msg = "Auto switches between all games again"; break;
     case "boost": case "unboost": if (g) g.boosted = a === "boost"; msg = `${a === "boost" ? "Boosted" : "Unboosted"} ${g ? g.matchup : ""}`; break;
     case "mute": case "unmute": if (g) g.muted = a === "mute"; msg = `${a === "mute" ? "Muted" : "Unmuted"} ${g ? g.matchup : ""}`; break;

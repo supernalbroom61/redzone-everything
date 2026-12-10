@@ -5,13 +5,15 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=37";
-import { patch } from "./rz-dom.js?v=37";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=37";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=37";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=37";
-import { act } from "./rz-api.js?v=37";
-import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=37";
+} from "./rz-core.js?v=38";
+import { patch } from "./rz-dom.js?v=38";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=38";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=38";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=38";
+import { act } from "./rz-api.js?v=38";
+import { autoListButton } from "./rz-auto.js?v=38";
+import { suggestCards } from "./rz-alerts.js?v=38";
+import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=38";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -32,6 +34,7 @@ export function renderNow(root) {
   const ghost = before && n && before.dataset.gid !== n.game_id ? before.cloneNode(true) : null;
   const html = [
     modeRow(S),
+    suggestCards(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
     dock(S),
     autoBlock(S),
@@ -63,9 +66,9 @@ function modeRow(S) {
       ${focused && fg ? `<span class="logo-pair">${logo(fg.away, { size: 20 })}${logo(fg.home, { size: 20 })}</span>` : icon(focused ? "target" : "autopilot")}
       <span class="lbl"><small>${esc(sub)}</small><span class="ell" style="display:block;max-width:150px">${esc(label)}</span></span>${icon("chevron-down", "chev")}
     </button>
-    <button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button>
     <span class="state-txt" data-s="${attr(st)}">${m.mic ? `${icon("mic", "ico--xs")}` : ""}<i></i>${esc(STATE_LABEL[st] || "Idle")}${liveN ? ` · ${liveN} live` : ""}</span>
-  </div>`;
+  </div>
+  <div class="quick-row" data-key="quick">${autoListButton(S)}<button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button></div>`;
 }
 
 function dock(S) {

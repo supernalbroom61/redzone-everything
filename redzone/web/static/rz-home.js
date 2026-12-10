@@ -4,12 +4,12 @@
    with Must watch / Auto / Skip. Fantasy: which of your teams, and which starters, to follow.
    Plus a short list of your bets, with a link to the Bets tab. */
 
-import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=37";
-import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=37";
-import { toast, confirmSheet } from "./rz-sheet.js?v=37";
-import { api } from "./rz-api.js?v=37";
-import { row, gameRow, loadFollow } from "./rz-follow.js?v=37";
-import { loadTeams, teamList } from "./rz-detail.js?v=37";
+import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=38";
+import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=38";
+import { toast, confirmSheet } from "./rz-sheet.js?v=38";
+import { api } from "./rz-api.js?v=38";
+import { row, gameRow, loadFollow } from "./rz-follow.js?v=38";
+import { loadTeams, teamList } from "./rz-detail.js?v=38";
 
 const ui = app.ui;
 ui.hq = ui.hq || {};       // search text per sport
@@ -58,7 +58,7 @@ function searchBox(sp) {
 function gamesList(sp, list) {
   if (!list.length) return `<div class="muted hs-none">No ${esc(sp.title)} games left today.</div>`;
   const all = ui.hall[sp.k], shown = all ? list : list.slice(0, 4);
-  return `<div class="hs-sub">Today's games <span class="muted">· Must watch, Auto or Skip</span></div>
+  return `<div class="hs-sub">Today's games <span class="muted">· Auto on or off, ★ Must watch</span></div>
     <div class="fl-games hs-games">${shown.map(gameRow).join("")}</div>
     ${list.length > 4 ? `<button class="btn btn--sm btn--block hs-more" data-act="hs-all" data-k="${attr(sp.k)}">${all ? "Show fewer" : `Show all ${list.length} games`}</button>` : ""}`;
 }
@@ -232,15 +232,9 @@ function autoBody(S) {
   const { list, chans, only, allowed } = autoInfo(S);
   const groups = arr(get(S, "autopilot.groups"));
   const sorted = [...list].sort((a, b) => (phase(a) !== "live") - (phase(b) !== "live") || (b.score || 0) - (a.score || 0));
-  const allG = ui.autoAllGames, shownG = allG ? sorted : sorted.slice(0, 6);
-  const gamesList = `<div class="fl-list">${shownG.map((g) => {
-      const on = only.has(g.id), live = phase(g) === "live", k = chOf(g);
-      const name = g.league === "golf" ? (g.event || g.matchup) : g.matchup;
-      return `<label class="hs-sw au-g"><span class="au-lg">${leagueImg(g.league)}</span><div class="grow"><div class="t1 ell">${esc(name)}</div>
-        <div class="t2 muted ell">${live ? '<i class="live-dot"></i> ' : ""}${esc(live ? (g.status_text || "Live") : (g.status_text || "Upcoming"))}${k ? ` · ${esc(chLabel(k))}` : ""}${g.muted ? " · skipped" : ""}</div></div>
-        <input type="checkbox" class="au-check" data-change="auto-game" data-gid="${attr(g.id)}" ${on ? "checked" : ""} aria-label="Auto can switch to ${attr(name)}"></label>`;
-    }).join("") || `<div class="muted hs-none">No games left today.</div>`}</div>
-    ${sorted.length > 6 ? `<button class="btn btn--sm btn--block hs-more" data-act="auto-allgames">${allG ? "Show fewer" : `Show all ${sorted.length} games`}</button>` : ""}`;
+  const onN = sorted.filter((g) => g.auto_on !== false && !g.muted).length;
+  const gamesList = `<button class="r r--tap au-list-link" data-act="open-autolist">${icon("autopilot")}<div class="grow"><div class="t1">Auto list</div>
+      <div class="t2 muted">Every game today with its own Auto switch · ${onN} of ${sorted.length} on</div></div>${icon("chevron-right")}</button>`;
   const chips = `<div class="au-chips">${chans.map((c) => {
       const on = allowed.includes(c.key);
       return `<button class="fchip" data-act="auto-chan" data-k="${attr(c.key)}" aria-pressed="${on}">${on ? icon("check") : ""}<span>${esc(c.label)}</span>${c.live ? `<span class="n">${c.live} live</span>` : c.games ? `<span class="n">${c.games}</span>` : ""}</button>`;

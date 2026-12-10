@@ -114,7 +114,8 @@ class AgentStick:
         d = await self._call("GET", "/playback", params={"package": package} if package else None, timeout=4)
         if not d or "state" not in d:
             return {"state": "none", "pkg": None, "position": None}
-        return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position")}
+        return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
+                "title": d.get("title")}
 
     async def foreground(self) -> str:
         d = await self._call("GET", "/foreground", timeout=4)
@@ -146,6 +147,16 @@ class AgentStick:
         d = await self._call("POST", "/cec_wake", timeout=5)
         return bool(d and d.get("ok"))
 
-    async def overlay(self, text: str, seconds: float = 8.0) -> bool:
-        d = await self._call("POST", "/overlay", json={"text": text, "seconds": seconds}, timeout=4)
+    async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False) -> bool:
+        """A banner over the video. capture_back: while it shows, Back is kept from the app and reported."""
+        d = await self._call("POST", "/overlay", json={"text": text, "seconds": seconds, "capture_back": capture_back},
+                             timeout=4)
         return bool(d and d.get("ok"))
+
+    async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
+        """Remote presses after since_ms: (the stick's clock now, [{t, key, long, captured}]).
+        Older agent apps don't have this; they answer 404 and we get (since_ms, [])."""
+        d = await self._call("GET", "/remote_events", params={"since": str(int(since_ms))}, timeout=3)
+        if not d or "events" not in d:
+            return since_ms, []
+        return int(d.get("now") or since_ms), [e for e in d["events"] if isinstance(e, dict)]

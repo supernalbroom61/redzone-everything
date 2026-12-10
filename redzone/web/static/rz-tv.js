@@ -3,11 +3,11 @@
    Shortcuts: Space or Play/Pause pauses, N or Next skips, P or Previous goes back, F toggles full screen.
    It reads the same live state as the phone screens and re-renders on every update. */
 
-import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=37";
-import { patch } from "./rz-dom.js?v=37";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=37";
-import { board } from "./rz-cards.js?v=37";
-import { act } from "./rz-api.js?v=37";
+import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=38";
+import { patch } from "./rz-dom.js?v=38";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=38";
+import { board } from "./rz-cards.js?v=38";
+import { act } from "./rz-api.js?v=38";
 
 let root = null;
 let focusKey = "";
@@ -62,14 +62,17 @@ export function renderTV() {
   patch(root, `
     <header class="tv-top" data-key="tv-top">
       <div class="tv-brand">RedZone<small>${esc(m.paused ? "Paused" : m.focus_mode && m.focus_mode !== "autopilot" ? "Focus" : "Autopilot")}${live.length ? ` · ${live.length} live` : ""}</small></div>
-      <div class="tv-hint">${icon("chevron-right", "ico--xs")}Arrows to move · OK to watch · Back to leave</div>
+      <div class="tv-hint">${icon("chevron-right", "ico--xs")}Arrows to move · OK to watch · A or ≡ turns a game's Auto on/off · Back to leave</div>
       <div class="tv-clock tnum">${esc(clock)}</div>
     </header>
     <div class="tv-main" data-key="tv-main">
       <section class="tv-now" data-key="tv-now" ${g ? `style="${teamVars(g.away, g.home, true)}"` : ""}>${nowBlock(n, g)}</section>
       <aside class="tv-side" data-key="tv-side">${fantasyBlock(S)}${playsBlock(S)}</aside>
     </div>
+    ${m.pending_switch && num(m.pending_switch.at) > nowS() ? `<div class="tv-note" data-key="tv-pend">Switching to <b>${esc(m.pending_switch.matchup)}</b> in ${Math.ceil(num(m.pending_switch.at) - nowS())}s</div>`
+      : m.paused && m.backed_off ? `<div class="tv-note" data-key="tv-off">Paused: ${esc(m.backed_off.why)}. Resume when you want Auto back.</div>` : ""}
     <div class="tv-ctrl" data-key="tv-ctrl">
+      ${m.pending_switch && num(m.pending_switch.at) > nowS() ? btn("stay", "check", `Stay on ${m.pending_switch.stay_on}`) : ""}
       ${btn("back", "back", "Go back")}
       ${btn("skip", "skip", "Skip", !n)}
       ${btn(m.paused ? "resume" : "pause", m.paused ? "play" : "pause", m.paused ? "Resume" : "Pause")}
@@ -103,7 +106,7 @@ function tile(g, n) {
     ${g.league === "golf" ? `<div class="tv-t-golf">${esc(g.event || g.matchup)}</div>` : `
     <div class="tv-t-row">${logo(g.away, { size: 30, dark: true })}<b class="tv-ab">${esc(get(g, "away.abbr"))}</b><span class="tnum">${sc("away")}</span></div>
     <div class="tv-t-row">${logo(g.home, { size: 30, dark: true })}<b class="tv-ab">${esc(get(g, "home.abbr"))}</b><span class="tnum">${sc("home")}</span></div>`}
-    <div class="tv-t-st">${on ? `<i class="live-dot"></i>On now` : esc(st.text || "Live")}</div>
+    <div class="tv-t-st">${on ? `<i class="live-dot"></i>On now` : esc(st.text || "Live")}<span class="tv-t-auto ${g.auto_on === false ? "off" : ""}">${g.auto_on === false ? "Auto off" : "Auto"}</span></div>
   </button>`;
 }
 
@@ -165,6 +168,18 @@ function key(e) {
   if (k === "MediaTrackNext" || k === "MediaFastForward" || k === "n") { e.preventDefault(); if (cur()) act("skip", { game_id: cur() }); return; }
   if (k === "MediaTrackPrevious" || k === "MediaRewind" || k === "p") { e.preventDefault(); act("back", {}); return; }
   if (k === "f") { e.preventDefault(); fullscreen(!document.fullscreenElement); return; }
+  if (k === "a" || k === "ContextMenu") {   // the focused game's Auto switch (≡ is the menu key on a Fire TV remote)
+    const t = document.activeElement && document.activeElement.closest && document.activeElement.closest(".tv-tile");
+    const g = t && gameById(t.dataset.gid);
+    if (g) {
+      e.preventDefault();
+      const on = g.auto_on === false;
+      g.auto_on = on;
+      act("auto", { game_id: g.id, value: on });
+      renderTV();
+    }
+    return;
+  }
   if (k === "Enter" && !root.contains(document.activeElement)) { e.preventDefault(); move(0, 1); }
 }
 document.addEventListener("keydown", key, true);

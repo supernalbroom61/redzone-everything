@@ -6,19 +6,20 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=37";
-import { patch, flash } from "./rz-dom.js?v=37";
-import { icon } from "./rz-ui.js?v=37";
-import { startStream, act } from "./rz-api.js?v=37";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=37";
-import { renderNow, countdown } from "./rz-now.js?v=37";
-import { renderGames } from "./rz-games.js?v=37";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=37";
-import { renderBets } from "./rz-bets.js?v=37";
-import { renderLab, loadLab } from "./rz-lab.js?v=37";
-import { renderSettings, announce } from "./rz-settings.js?v=37";
-import { loadTeams } from "./rz-detail.js?v=37";
-import { openTV, renderTV } from "./rz-tv.js?v=37";
+} from "./rz-core.js?v=38";
+import { patch, flash } from "./rz-dom.js?v=38";
+import { icon } from "./rz-ui.js?v=38";
+import { startStream, act } from "./rz-api.js?v=38";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=38";
+import { renderNow, countdown } from "./rz-now.js?v=38";
+import { renderGames } from "./rz-games.js?v=38";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=38";
+import { renderBets } from "./rz-bets.js?v=38";
+import { renderLab, loadLab } from "./rz-lab.js?v=38";
+import { renderSettings, announce } from "./rz-settings.js?v=38";
+import { loadTeams } from "./rz-detail.js?v=38";
+import { openTV, renderTV } from "./rz-tv.js?v=38";
+import { notifyNew } from "./rz-alerts.js?v=38";
 
 const TABS = ["now", "follow", "games", "bets", "lab", "settings"];
 const SCREENS = { now: renderNow, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
@@ -64,7 +65,12 @@ function banners(S, m) {
   if (S) {
     if (m.safe) out.push(b("safe", "shield", "Safe mode", "Too many errors in a row, so it stopped switching. Check Health in Settings.", resume));
     else if (m.frozen_until && num(m.frozen_until) > nowS()) out.push(b("frozen", "snow", "Holding still", `It caught itself flip-flopping. Back to normal in <span data-clockdown="${num(m.frozen_until)}" data-own>${esc(countdown(m.frozen_until))}</span>.`, resume));
+    else if (m.paused && m.backed_off) out.push(b("paused", "tv", "Paused: you're using the TV",
+      `${esc(cap(m.backed_off.why))}. ${m.backed_off.resume_after_min ? `Auto turns back on after ${num(m.backed_off.resume_after_min)} min on a game, or tap Resume.` : "Tap Resume, or hold ▶❚❚ on the remote, when you want Auto back."}`, resume));
     else if (m.paused) out.push(b("paused", "pause", "Auto-switching paused", "It'll stay right here until you resume.", resume));
+    if (m.pending_switch && num(m.pending_switch.at) > nowS()) out.push(b("switching", "skip", `Switching to ${m.pending_switch.matchup}`,
+      `in <span data-clockdown="${num(m.pending_switch.at)}" data-own>${esc(countdown(m.pending_switch.at))}</span>. Press Back on the remote or tap Stay.`,
+      `<button class="btn btn--sm" data-act="banner-stay">Stay on ${esc(m.pending_switch.stay_on)}</button>`));
     if (m.control_note) out.push(b("paused", "alert", "Heads up", esc(m.control_note)));
   }
   patch($("banners"), out.join(""));
@@ -82,6 +88,7 @@ function applyState(s) {
   const events = diff(prev, s);
   render();
   play(events);
+  notifyNew(s);
 }
 
 function diff(a, b) {
@@ -198,6 +205,8 @@ function installEvents() {
 }
 
 ACTIONS["banner-resume"] = (el) => act("resume", {}, el);
+ACTIONS["banner-stay"] = (el) => act("stay", {}, el);
+const cap = (s) => { const x = String(s || ""); return x.charAt(0).toUpperCase() + x.slice(1); };
 
 /* ---------- boot ---------- */
 installImages();
