@@ -66,7 +66,7 @@ async def main() -> None:
     engine = Engine(cfg)
     port = int(os.environ.get("PORT") or cfg.get("server.port", 8777))
     url = phone_url(port)
-    print("\n  RedZone Everything is running.")
+    print("\n  Pulse is running.")
     print(f"  On your phone (same Wi-Fi): {url}")
     print(f"  Mode: {'DRY RUN (TV not touched)' if cfg.get('mode.dry_run', True) else 'TV CONTROL ON'}\n")
     print_qr(url)

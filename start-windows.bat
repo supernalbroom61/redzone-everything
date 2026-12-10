@@ -1,9 +1,9 @@
 @echo off
-rem RedZone Everything on Windows: double-click this file. The first run sets things up (2-3 minutes).
+rem Pulse on Windows: double-click this file. The first run sets things up (2-3 minutes).
 cd /d "%~dp0"
 set PYTHONUTF8=1
 if not exist .venv\installed.ok (
-  echo Setting up RedZone the first time, about 2-3 minutes...
+  echo Setting up Pulse the first time, about 2-3 minutes...
   if not exist .venv\Scripts\python.exe (
     py -3.13 -m venv .venv 2>nul || python -m venv .venv
   )
@@ -24,6 +24,6 @@ if not exist .venv\installed.ok (
   echo ok> .venv\installed.ok
 )
 echo.
-echo Leave this window open while you watch. Close it to stop RedZone.
+echo Leave this window open while you watch. Close it to stop Pulse.
 .venv\Scripts\python -m redzone
 pause

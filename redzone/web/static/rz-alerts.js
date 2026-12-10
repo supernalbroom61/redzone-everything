@@ -4,10 +4,10 @@
    allowed it, as a phone notification. Notifications only work while the page is open in the background
    (no push server), so the card is always there too. */
 
-import { app, ACTIONS, hooks, attr, esc, arr, store, vibrate, MOCK } from "./rz-core.js?v=38";
-import { icon, logo } from "./rz-ui.js?v=38";
-import { toast } from "./rz-sheet.js?v=38";
-import { api } from "./rz-api.js?v=38";
+import { app, ACTIONS, hooks, attr, esc, arr, store, vibrate, MOCK } from "./rz-core.js?v=39";
+import { icon, logo } from "./rz-ui.js?v=39";
+import { toast } from "./rz-sheet.js?v=39";
+import { api } from "./rz-api.js?v=39";
 
 const told = new Set(store.get("rz-told", []) || []);
 let reg = null;

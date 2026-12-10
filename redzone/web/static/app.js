@@ -6,20 +6,20 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=38";
-import { patch, flash } from "./rz-dom.js?v=38";
-import { icon } from "./rz-ui.js?v=38";
-import { startStream, act } from "./rz-api.js?v=38";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=38";
-import { renderNow, countdown } from "./rz-now.js?v=38";
-import { renderGames } from "./rz-games.js?v=38";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=38";
-import { renderBets } from "./rz-bets.js?v=38";
-import { renderLab, loadLab } from "./rz-lab.js?v=38";
-import { renderSettings, announce } from "./rz-settings.js?v=38";
-import { loadTeams } from "./rz-detail.js?v=38";
-import { openTV, renderTV } from "./rz-tv.js?v=38";
-import { notifyNew } from "./rz-alerts.js?v=38";
+} from "./rz-core.js?v=39";
+import { patch, flash } from "./rz-dom.js?v=39";
+import { icon } from "./rz-ui.js?v=39";
+import { startStream, act } from "./rz-api.js?v=39";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=39";
+import { renderNow, countdown } from "./rz-now.js?v=39";
+import { renderGames } from "./rz-games.js?v=39";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=39";
+import { renderBets } from "./rz-bets.js?v=39";
+import { renderLab, loadLab } from "./rz-lab.js?v=39";
+import { renderSettings, announce } from "./rz-settings.js?v=39";
+import { loadTeams } from "./rz-detail.js?v=39";
+import { openTV, renderTV } from "./rz-tv.js?v=39";
+import { notifyNew } from "./rz-alerts.js?v=39";
 
 const TABS = ["now", "follow", "games", "bets", "lab", "settings"];
 const SCREENS = { now: renderNow, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };

@@ -3,14 +3,14 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=38";
-import { patch } from "./rz-dom.js?v=38";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=38";
-import { confirmSheet, toast } from "./rz-sheet.js?v=38";
-import { api, act } from "./rz-api.js?v=38";
-import { loadTeams, teamList } from "./rz-detail.js?v=38";
-import { showTeams } from "./rz-games.js?v=38";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=38";
+} from "./rz-core.js?v=39";
+import { patch } from "./rz-dom.js?v=39";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=39";
+import { confirmSheet, toast } from "./rz-sheet.js?v=39";
+import { api, act } from "./rz-api.js?v=39";
+import { loadTeams, teamList } from "./rz-detail.js?v=39";
+import { showTeams } from "./rz-games.js?v=39";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=39";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -48,7 +48,7 @@ export function renderSettings(root) {
   const S = app.S || {};
   const m = S.mode || {};
   const dry = m.dry_run !== false;
-  const head = screenHead("Settings", "Everything saves to the Mac");
+  const head = screenHead("Settings", "Everything saves to your computer");
   const tv = `${sec("TV control", { key: "s-tv" })}<div class="card set" data-key="tv" id="tv-control">
     <div class="set-r"><span class="ic ic--red">${icon("power")}</span><div class="grow"><div class="t1">Control the TV</div>
       <div class="t2">${dry ? "Dry run: it shows what it <i>would</i> do. The TV isn't touched." : "Live: it changes channels on your TV by itself."}</div></div>
@@ -124,7 +124,7 @@ export function renderSettings(root) {
   patch(root, head + tv + sharingCard() + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
-    + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
+    + `<div class="foot-note" data-key="foot">Pulse · home network only</div>` + save);
 }
 
 function advanced() {
@@ -476,7 +476,7 @@ function sharingCard() {
       ${seg([[0, "Off"], [3, "3 s"], [5, "5 s"], [8, "8 s"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 3, 5, 8].includes(heads) ? heads : 5), { act: "remote-heads", label: "Heads-up before switching" })}</div>
     <div class="set-r"><div class="grow"><div class="t1">Phone alerts</div><div class="t2">${alertsSupported() ? "When a game you care about starts and Auto isn't switching to it: tap to add it." : "This browser can't show alerts here. You'll still see the card on Now."}</div></div>
       ${alertsSupported() ? (alertsOn() ? `<button class="btn btn--sm btn--ghost" data-act="alerts-off">Turn off</button>` : `<button class="btn btn--sm" data-act="alerts-on">${icon("bell")}Turn on</button>`) : ""}</div>
-    <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the RedZone app on the Fire TV stick (not adb).</div>
+    <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the Pulse app on a Fire TV stick (not adb). On a Samsung TV, the heads-up and Stay are on this page..</div>
   </div>`;
 }
 async function saveRemote(changes, msg) {

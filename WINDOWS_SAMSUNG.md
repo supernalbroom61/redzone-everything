@@ -1,6 +1,6 @@
-# Tonight: Windows PC + iPhone + Samsung TV (no stick)
+# Pulse tonight: Windows PC + iPhone + Samsung TV (no stick)
 
-The PC runs RedZone and talks to the TV over your Wi-Fi. The iPhone is your remote and scoreboard.
+The PC runs Pulse and talks to the TV over your Wi-Fi. The iPhone is your remote and scoreboard.
 YouTube TV and Prime Video stay on the TV itself. About 45 minutes the first time.
 
 What you need: the Windows PC, the iPhone and the Samsung TV, all on the **same Wi-Fi**, plus your
@@ -13,9 +13,9 @@ YouTube TV, Amazon (Prime) and Sleeper sign-ins.
 1. **Install Python 3.13.** Open the **Microsoft Store**, search **Python 3.13**, and click **Get**.
    (Or python.org → Downloads → Windows → Python 3.13 → "Windows installer (64-bit)", and tick
    **Add python.exe to PATH** on the first screen.)
-2. **Get RedZone.** Download the ZIP Claude sent you (or GitHub → this repo → branch
+2. **Get Pulse.** Download the ZIP Claude sent you (or GitHub → this repo → branch
    `claude/focused-galileo-b3sdba` → Code → Download ZIP). Right-click it → **Extract All** →
-   put it somewhere easy, like `Documents\RedZone`.
+   put it somewhere easy, like `Documents\Pulse`.
 3. In that folder, **double-click `start-windows.bat`**.
    - If Windows says "Windows protected your PC": **More info → Run anyway** (it's the file you just extracted).
    - The first run installs what it needs (2–3 minutes).
@@ -34,7 +34,7 @@ YouTube TV, Amazon (Prime) and Sleeper sign-ins.
 1. Turn the TV on. Open **YouTube TV** and **Prime Video** on the TV once each and make sure you're signed in.
 2. On the PC, open **tv.youtube.com** in a browser and sign in. You'll copy two channel links from it in a moment.
 3. **Double-click `samsung-test.bat`.** It asks you questions; answer with `y` or `n` and Enter.
-   - **Pairing:** the TV shows a box asking to allow "RedZone Everything". Pick **Allow** with the TV remote.
+   - **Pairing:** the TV shows a box asking to allow "Pulse". Pick **Allow** with the TV remote.
    - **Two channel links:** in tv.youtube.com click **LIVE**, click a channel's logo (say ESPN) so it plays,
      copy the address bar (`tv.youtube.com/watch/…`), and paste it. Do it for a second channel too.
    - **Channel jumps:** it opens YouTube TV on the TV a few different ways. Each time, look at the TV and
@@ -50,7 +50,7 @@ YouTube TV, Amazon (Prime) and Sleeper sign-ins.
 | Prime opened | |
 
 If the TV isn't found: find its address on the TV (Settings → General → Network → Network Status),
-then open a Command Prompt in the RedZone folder and run `samsung-test.bat --ip 192.168.1.50` (use your address).
+then open a Command Prompt in the Pulse folder and run `samsung-test.bat --ip 192.168.1.50` (use your address).
 
 - [ ] Samsung test done, results written down
 
@@ -73,7 +73,7 @@ then open a Command Prompt in the RedZone folder and run `samsung-test.bat --ip 
 
 ## 4. Watching tonight
 
-1. **Dry run first (10 minutes).** RedZone starts in dry run: the phone shows what it *would* switch to,
+1. **Dry run first (10 minutes).** Pulse starts in dry run: the phone shows what it *would* switch to,
    and the TV isn't touched. Check that the picks make sense.
 2. **Turn it on:** phone → **Settings → TV control** → **On air**.
 3. **Thursday Night Football:** when Auto goes to the game, Prime Video opens on the TV. The first time,
@@ -82,7 +82,7 @@ then open a Command Prompt in the RedZone folder and run `samsung-test.bat --ip 
    (A Samsung can't show that on the TV itself.)
 5. **Taking the TV back:** tap **Pause** on the phone. If the test said the TV reports which app is on
    screen, opening Netflix or going to the TV's home screen also pauses Auto by itself.
-6. **To stop:** close the RedZone window on the PC.
+6. **To stop:** close the Pulse window on the PC.
 
 ### What a Samsung can't do (a Fire TV stick can)
 - Show banners on the TV, or let the TV remote's Back button cancel a switch. Use the phone's **Stay** instead.
@@ -97,7 +97,7 @@ then open a Command Prompt in the RedZone folder and run `samsung-test.bat --ip 
 | iPhone can't open the page | Same Wi-Fi as the PC? Wi-Fi set to **Private** (step 1.5)? Windows Security → Firewall → "Allow an app through firewall" → **Python**, Private ticked. |
 | `start-windows.bat` says Python isn't installed | Install Python 3.13 (step 1.1), then run it again. |
 | TV not found | TV **on** (not standby), same Wi-Fi, no VPN on the PC. Use `--ip` (step 2). |
-| You pressed Deny on the TV | TV: Settings → General → External Device Manager → Device Connection Manager → Device List → remove RedZone. Run `samsung-test.bat` again. |
+| You pressed Deny on the TV | TV: Settings → General → External Device Manager → Device Connection Manager → Device List → remove Pulse. Run `samsung-test.bat` again. |
 | Channel jumps didn't work | Auto can still flip between Prime and YouTube TV, but can't pick the YouTube TV channel. Send Claude the results table. |
 | Auto switched when you didn't want it | Tap **Pause** on the phone, or take that game off the **Auto list**. |
-| Anything else | Copy the last lines of the RedZone window and send them to Claude. |
+| Anything else | Copy the last lines of the Pulse window and send them to Claude. |

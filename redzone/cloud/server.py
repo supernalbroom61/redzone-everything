@@ -57,7 +57,7 @@ class RateLimit:
 
 def build_cloud_app(hub: Hub, base_url: str = "") -> FastAPI:
     accounts = hub.accounts
-    app = FastAPI(title="RedZone", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Pulse", docs_url=None, redoc_url=None)
     secure = base_url.startswith("https://")
     login_limit, code_limit = RateLimit(10, 600), RateLimit(30, 3600)
 

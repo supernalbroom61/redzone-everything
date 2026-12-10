@@ -54,7 +54,7 @@ class Controller:
         self.channels = channels
         self.devices_path = devices_path or DEVICES
         self.allowed: Callable[[], bool] = lambda: True   # cloud: is this subscriber's plan active?
-        self.blocked_note = "Your RedZone subscription isn't active"
+        self.blocked_note = "Your Pulse subscription isn't active"
         self.sticks: list[Stick | AgentStick] = []
         self.hdmi: dict[str, str] = {}          # stick host -> "HDMI1"
         self.tv = SamsungTV()

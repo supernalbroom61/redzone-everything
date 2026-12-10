@@ -1,11 +1,11 @@
 /* RedZone Everything — Lab: Screen Lab labeling, stream delay + "I just saw it", auto-tuner, backtests, votes. */
 
-import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=38";
-import { patch } from "./rz-dom.js?v=38";
-import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=38";
-import { toast } from "./rz-sheet.js?v=38";
-import { api, act } from "./rz-api.js?v=38";
-import { timeline } from "./rz-now.js?v=38";
+import { app, ACTIONS, hooks, attr, esc, num, get, arr, clamp, reduceMotion, SPRING, vibrate } from "./rz-core.js?v=39";
+import { patch } from "./rz-dom.js?v=39";
+import { icon, empty, sec, screenHead, skel, odo } from "./rz-ui.js?v=39";
+import { toast } from "./rz-sheet.js?v=39";
+import { api, act } from "./rz-api.js?v=39";
+import { timeline } from "./rz-now.js?v=39";
 
 let loading = null;
 export async function loadLab(force = false) {
@@ -95,7 +95,7 @@ function backtests() {
   const bts = arr(get(app.lab, "backtests"));
   if (!app.lab || app.lab.error) return "";
   const head = sec("Backtests", { n: bts.length || "", key: "s-bt" });
-  if (!bts.length) return `${head}<div class="card">${empty("timeline", "No backtests yet", "Run scripts/backtest.py on the Mac to replay a past slate.", "", "empty--sm", "bt")}</div>`;
+  if (!bts.length) return `${head}<div class="card">${empty("timeline", "No backtests yet", "Run scripts/backtest.py on your computer to replay a past slate.", "", "empty--sm", "bt")}</div>`;
   const nice = { mid_play_cuts: "Mid-play cuts", big_plays_live: "Big plays live", your_team_big_plays_live: "Your team, live", dead_air_pct: "Commercials %", switches_per_hour: "Switches / hr", switches: "Switches" };
   return head + bts.map((b, i) => `<div class="card card-pad" data-key="bt:${i}"><div style="font:800 18px/1.1 var(--font-display);letter-spacing:.04em">${esc(b.title)}</div>
     <div class="bt-tiles">${Object.entries(b.summary || {}).map(([k, v]) => {

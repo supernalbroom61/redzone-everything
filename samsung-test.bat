@@ -1,5 +1,5 @@
 @echo off
-rem Test whether RedZone can drive YouTube TV and Prime Video on your Samsung TV. Turn the TV on first.
+rem Test whether Pulse can drive YouTube TV and Prime Video on your Samsung TV. Turn the TV on first.
 cd /d "%~dp0"
 set PYTHONUTF8=1
 if not exist .venv\installed.ok (

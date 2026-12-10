@@ -62,7 +62,7 @@ class SamsungTV:
             from samsungtvws import SamsungTVWS
             TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
             self._tv = SamsungTVWS(host=self.host, port=8002, token_file=str(TOKEN_FILE),
-                                   name="RedZone Everything", timeout=6)
+                                   name="Pulse", timeout=6)
         return self._tv
 
     async def key(self, key: str, times: int = 1) -> bool:

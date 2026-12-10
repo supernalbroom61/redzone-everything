@@ -77,7 +77,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
     In the cloud (redzone/cloud/server.py): build_app(resolve=..., app=...): `resolve` finds the signed-in
     subscriber's engine for each request (or refuses it), and the cloud app does its own auth."""
     lan = app is None
-    app = app or FastAPI(title="RedZone Everything", docs_url=None, redoc_url=None)
+    app = app or FastAPI(title="Pulse", docs_url=None, redoc_url=None)
 
     async def current(request: Request) -> Engine:
         if resolve is not None:

@@ -3,11 +3,11 @@
    Shortcuts: Space or Play/Pause pauses, N or Next skips, P or Previous goes back, F toggles full screen.
    It reads the same live state as the phone screens and re-renders on every update. */
 
-import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=38";
-import { patch } from "./rz-dom.js?v=38";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=38";
-import { board } from "./rz-cards.js?v=38";
-import { act } from "./rz-api.js?v=38";
+import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=39";
+import { patch } from "./rz-dom.js?v=39";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=39";
+import { board } from "./rz-cards.js?v=39";
+import { act } from "./rz-api.js?v=39";
 
 let root = null;
 let focusKey = "";
@@ -61,7 +61,7 @@ export function renderTV() {
   const clock = new Date(nowS() * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   patch(root, `
     <header class="tv-top" data-key="tv-top">
-      <div class="tv-brand">RedZone<small>${esc(m.paused ? "Paused" : m.focus_mode && m.focus_mode !== "autopilot" ? "Focus" : "Autopilot")}${live.length ? ` · ${live.length} live` : ""}</small></div>
+      <div class="tv-brand">Pulse<small>${esc(m.paused ? "Paused" : m.focus_mode && m.focus_mode !== "autopilot" ? "Focus" : "Autopilot")}${live.length ? ` · ${live.length} live` : ""}</small></div>
       <div class="tv-hint">${icon("chevron-right", "ico--xs")}Arrows to move · OK to watch · A or ≡ turns a game's Auto on/off · Back to leave</div>
       <div class="tv-clock tnum">${esc(clock)}</div>
     </header>

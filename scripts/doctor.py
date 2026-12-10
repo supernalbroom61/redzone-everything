@@ -106,7 +106,7 @@ async def main() -> None:
         await agent_pair(*a.agent)
         return
 
-    print("\nRedZone Everything — setup check\n")
+    print("\nPulse — setup check\n")
     for f in (sys.stdout, sys.stderr):
         try:
             f.reconfigure(encoding="utf-8", errors="replace")
@@ -142,7 +142,7 @@ async def main() -> None:
         if "(Connected)" in line:
             name = re.search(r'"([^"]+)"', line)
             say(WARN, f"VPN connected: {name.group(1) if name else line.strip()} — if devices aren't found, "
-                      "turn it off while you use RedZone (Tailscale is usually fine).")
+                      "turn it off while you use Pulse (Tailscale is usually fine).")
 
     print("\n3. Fire TV sticks (ADB on port 5555)")
     hosts = list(a.ip)
@@ -170,7 +170,7 @@ async def main() -> None:
         await st.identify()
         vega = "Vega" in st.os
         say(BAD if vega else OK, f"{h}: {st.name or st.model} — {st.os}" +
-            (" — Vega OS can't be controlled; RedZone will use single-stick mode" if vega else ""))
+            (" — Vega OS can't be controlled; Pulse will use single-stick mode" if vega else ""))
         for role in ("youtubetv", "prime", "youtube"):
             pkg = st.packages.get(role)
             say(OK if pkg else WARN, f"    {role}: {pkg or 'not installed'}")

@@ -5,15 +5,15 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=38";
-import { patch } from "./rz-dom.js?v=38";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=38";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=38";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=38";
-import { act } from "./rz-api.js?v=38";
-import { autoListButton } from "./rz-auto.js?v=38";
-import { suggestCards } from "./rz-alerts.js?v=38";
-import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=38";
+} from "./rz-core.js?v=39";
+import { patch } from "./rz-dom.js?v=39";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=39";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=39";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=39";
+import { act } from "./rz-api.js?v=39";
+import { autoListButton } from "./rz-auto.js?v=39";
+import { suggestCards } from "./rz-alerts.js?v=39";
+import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=39";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };

@@ -107,7 +107,7 @@ class SamsungStick:
             from samsungtvws import SamsungTVWS
             self.token_file.parent.mkdir(parents=True, exist_ok=True)
             self._ws = SamsungTVWS(host=self.host, port=8002, token_file=str(self.token_file),
-                                   name="RedZone Everything", timeout=8)
+                                   name="Pulse", timeout=8)
         return self._ws
 
     async def _ws_call(self, fn, timeout: float = 15.0):
@@ -134,7 +134,7 @@ class SamsungStick:
         from samsungtvws import SamsungTVWS
         self.token_file.parent.mkdir(parents=True, exist_ok=True)
         tv = SamsungTVWS(host=self.host, port=8002, token_file=str(self.token_file),
-                         name="RedZone Everything", timeout=wait_s)
+                         name="Pulse", timeout=wait_s)
         try:
             await asyncio.wait_for(asyncio.to_thread(tv.open), wait_s + 5)
         except Exception as e:
@@ -281,7 +281,7 @@ class SamsungStick:
             if d is None or "_status" in d:
                 return RunResult(False, f"couldn't open the app: {e}", time.monotonic() - t0)
             self._launched[package] = time.time()
-            return RunResult(True, "opened the app (no deep link: allow RedZone on the TV)", time.monotonic() - t0)
+            return RunResult(True, "opened the app (no deep link: allow Pulse on the TV)", time.monotonic() - t0)
         self._launched[package] = time.time()
         return RunResult(True, f"launched {style}", time.monotonic() - t0)
 

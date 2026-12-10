@@ -7,7 +7,7 @@ Run it with the TV ON and this computer on the same Wi-Fi:
     Add --ip 192.168.1.50 if it can't find the TV.
 
 What it does, asking you at each step:
-  1. finds the TV and pairs (the TV asks you to Allow "RedZone Everything" once)
+  1. finds the TV and pairs (the TV asks you to Allow "Pulse" once)
   2. checks that YouTube TV and Prime Video are installed, and whether the TV says which app is on screen
   3. opens YouTube TV on two channels you pick, a few different ways, and asks if it landed on each
   4. opens Prime Video
@@ -126,7 +126,7 @@ async def main() -> None:
     ap.add_argument("--ip", help="the TV's IP address (Settings → General → Network → Network Status)")
     a = ap.parse_args()
 
-    say("\nRedZone · Samsung TV test\n")
+    say("\nPulse · Samsung TV test\n")
     say("1. Finding your TV")
     if a.ip:
         info = await tv_info(a.ip)
@@ -147,7 +147,7 @@ async def main() -> None:
     tv.state = "connected"
 
     say("\n2. Pairing")
-    say("  Watch the TV: a box asks to allow \"RedZone Everything\". Pick ALLOW with the TV remote.")
+    say("  Watch the TV: a box asks to allow \"Pulse\". Pick ALLOW with the TV remote.")
     paired = False
     for _ in range(3):
         if await tv.pair():
@@ -160,7 +160,7 @@ async def main() -> None:
         say("  ✅ Paired. The TV won't ask again.")
     else:
         say("  ❌ Not paired. On the TV: Settings → General → External Device Manager → Device Connection Manager\n"
-            "     → Access Notification: First Time Only, and make sure RedZone isn't in the Deny list. Then rerun.")
+            "     → Access Notification: First Time Only, and make sure Pulse isn't in the Deny list. Then rerun.")
         return
 
     say("\n3. Apps")
@@ -241,7 +241,7 @@ async def main() -> None:
     d["tv"] = {"ip": ip, "name": info.get("name"), "model": info.get("modelName"), "os": info.get("OS")}
     DEVICES.parent.mkdir(parents=True, exist_ok=True)
     DEVICES.write_text(json.dumps(d, indent=1))
-    say(f"\nSaved to {DEVICES}. Start RedZone (start-windows.bat, or python -m redzone):\n"
+    say(f"\nSaved to {DEVICES}. Start Pulse (start-windows.bat, or python -m redzone):\n"
         "it will drive this TV. It starts in dry run: on the phone, Settings → turn TV control on.\n")
 
 
