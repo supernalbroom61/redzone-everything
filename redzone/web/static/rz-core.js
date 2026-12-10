@@ -3,8 +3,10 @@
 
 export const Q = new URLSearchParams(location.search);
 export const MOCK = Q.has("mock");
-export const LEAGUES = ["nfl", "nba", "nhl", "mlb"];
-export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB" };
+export const LEAGUES = ["nfl", "nba", "nhl", "mlb", "ncaam", "golf"];
+export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaam: "College", golf: "Golf" };
+export const TEAM_LEAGUES = LEAGUES.filter((lg) => lg !== "golf");   // golf: you follow golfers, not teams
+const LOGO_KEY = { ncaam: "ncaa", golf: "pga" };
 
 /* ---------- shared app state ---------- */
 export const app = {
@@ -227,7 +229,7 @@ export function settleImages(root) {
 }
 export const teamLogoUrl = (t, dark = isDark()) => (t ? (dark ? t.logo_dark || t.logo : t.logo || t.logo_dark) : "") || "";
 export const leagueLogoUrl = (lg, dark = isDark()) =>
-  LEAGUES.includes(lg) ? `https://a.espncdn.com/i/teamlogos/leagues/${dark ? "500-dark" : "500"}/${lg}.png` : "";
+  LEAGUES.includes(lg) ? `https://a.espncdn.com/i/teamlogos/leagues/${dark ? "500-dark" : "500"}/${LOGO_KEY[lg] || lg}.png` : "";
 
 /* ---------- game helpers ---------- */
 export const games = () => arr(app.S && app.S.games);
@@ -264,6 +266,8 @@ export function periodLabel(g) {
     return `${h} ${ordinal(p)}`.trim();
   }
   if (lg === "nhl") return p <= 3 ? ordinal(p) : p === 4 ? "OT" : "SO";
+  if (lg === "golf") return `Round ${p}`;
+  if (lg === "ncaam") return p <= 2 ? `${ordinal(p)} half` : p === 3 ? "OT" : `${p - 2}OT`;
   if (p <= 4) return `Q${p}`;
   return p === 5 ? "OT" : `${p - 4}OT`;
 }

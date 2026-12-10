@@ -4,7 +4,7 @@
 
 mode:
   dry_run: true            # true = show what it WOULD do, never touch the TV
-  leagues: {nfl: true, nba: true, nhl: true, mlb: true}
+  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, golf: true}
 
 sunday_ticket: true        # you have NFL Sunday Ticket (+ RedZone) on YouTube TV
 market: raleigh-durham
@@ -17,6 +17,16 @@ teams:                     # your teams: biggest boost
   nba: [WSH]
   nhl: [WSH]
   mlb: [WSH]
+  ncaam: []                # teams to follow: your bracket picks (ESPN abbreviations, e.g. DUKE, UNC)
+
+ncaam:                     # men's college basketball: March Madness
+  scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
+                           # the NCAA tournament and the teams you follow always count
+
+golf:                      # PGA Tour: each tournament is one "game", watched for its leaderboard
+  players: []              # golfers to follow: "ESPN id|Name" (pick them on the phone)
+  announce: [birdie, eagle, albatross, ace]   # banner when a golfer you follow makes one of these
+  channel: golf            # where golf is when the feed doesn't say (Golf Channel on YouTube TV)
 
 polling:
   hot_s: 3                 # what's on, what's next, and tense games: every N seconds
@@ -37,6 +47,7 @@ score:
     big_spread: 10.0
     big_spread_penalty: -0.05
     national_tv: 0.03
+    win_or_go_home: 0.1    # NCAA tournament games
     min: 0.8
     max: 1.2
   garbage:                 # decided games stop competing for the TV (your team's too); bets/fantasy still count
@@ -49,6 +60,9 @@ score:
     fantasy_mine: 12
     fantasy_opponent: 8
     picked_on_field: 6     # while a player you picked (Who to follow) has the ball
+    pick_in_trouble: 10    # college: a team you follow (your bracket pick) is behind in the 2nd half
+    golfer: 6              # a golfer you follow is on the course
+    golfer_contending: 20  # ...and within 3 shots of the lead on the weekend
     manual_boost: 15
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
@@ -67,6 +81,13 @@ score:
     comeback: 12
     uncertainty: 10
     player_going_off: 12
+  ncaam:                   # runs on the NBA model (2nd half's last 10:00 = Q4), plus:
+    upset_alert: 22        # an underdog (3+ seed lines, or 4+ point spread) ahead or within 4 late
+  golf:
+    round: {r1: 12, r2: 16, r3: 28, r4: 45, playoff: 80}
+    back_nine: 8           # final round, leaders on 10-14
+    closing_holes: 15      # final round, leaders on 15-18
+    major: 0.1             # stakes for the majors and THE PLAYERS
   nhl:
     time: {p1: 8, p2: 12, p3_early: 20, p3_mid: 30, p3_5min: 42, p3_2min: 52, ot: 70, shootout: 75}
     power_play: 15

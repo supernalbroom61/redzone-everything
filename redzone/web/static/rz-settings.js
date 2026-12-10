@@ -2,10 +2,10 @@
    how it picks (sliders + every weight), YouTube TV + Sunday Ticket channels, health. */
 
 import {
-  app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
+  app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
 } from "./rz-core.js?v=32";
 import { patch } from "./rz-dom.js?v=32";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel } from "./rz-ui.js?v=32";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=32";
 import { confirmSheet, toast } from "./rz-sheet.js?v=32";
 import { api, act } from "./rz-api.js?v=32";
 import { loadTeams, teamList } from "./rz-detail.js?v=32";
@@ -70,10 +70,10 @@ export function renderSettings(root) {
     return;
   }
 
-  const teams = `${sec("Your teams", { key: "s-teams", aside: "Biggest boost" })}<div class="card card-pad" data-key="teams"><div class="my-team-rows">${LEAGUES.map((lg) => {
+  const teams = `${sec("Your teams", { key: "s-teams", aside: "Biggest boost" })}<div class="card card-pad" data-key="teams"><div class="my-team-rows">${TEAM_LEAGUES.map((lg) => {
     const list = teamList(lg);
     const mine = list.length ? list.filter((t) => t.mine) : arr(cfg(`teams.${lg}`)).map((abbr) => ({ abbr, color: "" }));
-    return `<div class="mtr">${leagueImg(lg)}<span class="lbl">${LEAGUE_NAME[lg]}</span><div class="chips">${mine.map((t) => `<span class="tteam">${logo(t, { size: 24 })}${esc(t.abbr)}</span>`).join("") || `<span class="dim" style="font-size:13px">None</span>`}</div>
+    return `<div class="mtr">${leagueImg(lg)}<span class="lbl">${lg === "ncaam" ? "College<br><small class=\"muted\">bracket picks</small>" : LEAGUE_NAME[lg]}</span><div class="chips">${mine.map((t) => `<span class="tteam">${logo(t, { size: 24 })}${esc(t.abbr)}</span>`).join("") || `<span class="dim" style="font-size:13px">None</span>`}</div>
       <button class="btn btn--sm btn--ghost" data-act="edit-teams" data-lg="${lg}" aria-label="Edit ${LEAGUE_NAME[lg]} teams">Edit</button></div>`;
   }).join("")}</div></div>`;
 
@@ -109,7 +109,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + teams + leagues + fan + followCard(S.follow || {}) + sliders
+  patch(root, head + tv + teams + leagues + madnessGolfCard() + fan + followCard(S.follow || {}) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
@@ -183,6 +183,64 @@ function healthSec(S) {
   }
   return `${sec("Health", { key: "s-health" })}<div class="card set" data-key="health">${rows.join("") || `<div class="health-r"><span class="hdot"></span><span class="muted" style="font-size:13px">Waiting for the first health report…</span></div>`}</div>`;
 }
+
+/* ---------- March Madness + golf: teams and golfers you pick (not fantasy) ---------- */
+const SCOPES = [["tournament", "Tournament only"], ["ranked", "+ Top 25"], ["all", "Every game"]];
+function golfPicks() {
+  return arr(cfg("golf.players")).map((x) => { const [id, ...n] = String(x).split("|"); return { id, name: n.join("|") || id, raw: x }; });
+}
+function madnessGolfCard() {
+  const scope = cfg("ncaam.scope") || "ranked";
+  const picks = golfPicks();
+  const ids = picks.map((p) => p.id);
+  const results = arr(ui.golfResults);
+  return `${sec("March Madness & golf", { key: "s-mm" })}<div class="card card-pad" data-key="madness" id="madness">
+    <div class="overline" style="margin-bottom:6px">College basketball games to watch</div>
+    ${seg(SCOPES.map(([v, l]) => ({ v, html: esc(l) })), scope, { act: "ncaam-scope", label: "College games" })}
+    <div class="t2 muted" style="font-size:12.5px;margin-top:6px">NCAA tournament games and your bracket picks always count. Upsets in the making (an underdog ahead or close late) jump the line.</div>
+    <button class="btn btn--sm" style="margin-top:10px" data-act="edit-teams" data-lg="ncaam">${icon("star")}Pick your bracket teams</button>
+    <div class="overline" style="margin:18px 0 6px">Golfers to follow</div>
+    <input class="input" placeholder="Search this week's field, e.g. Scheffler" value="${attr(ui.golfQ || "")}" data-input="golf-q" autocomplete="off" autocapitalize="off" aria-label="Search golfers">
+    ${results.length ? `<div style="margin-top:6px">${results.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc([p.pos, p.to_par, p.event].filter(Boolean).join(" · "))}</div></div>
+      ${ids.includes(p.id) ? `<span class="muted" style="font-size:13px">Following</span>` : `<button class="btn btn--sm" data-act="golf-add" data-id="${attr(p.id)}" data-name="${attr(p.name)}">Follow</button>`}</div>`).join("")}</div>`
+      : ui.golfQ && ui.golfQ.trim().length >= 2 && !ui.golfBusy ? `<div class="muted" style="font-size:13px;margin-top:8px">No golfer by that name in this week's tournaments.</div>` : ""}
+    ${picks.length ? `<div class="overline" style="margin:14px 0 2px">Your golfers</div>${picks.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">⛳ ${esc(p.name)}</div></div>
+      <button class="btn btn--sm" data-act="golf-remove" data-id="${attr(p.id)}">Remove</button></div>`).join("")}`
+      : `<div class="t2 muted" style="font-size:12.5px;margin-top:8px">Their tournament gets a boost while they're on the course (a big one when they're in contention on the weekend), and you get a banner on the TV for every birdie.</div>`}
+  </div>`;
+}
+ACTIONS["ncaam-scope"] = (el) => { setPending("ncaam.scope", el.dataset.v); rerender(); };
+INPUTS["golf-q"] = (el) => {
+  ui.golfQ = el.value;
+  clearTimeout(INPUTS["golf-q"].t);
+  INPUTS["golf-q"].t = setTimeout(async () => {
+    const q = (ui.golfQ || "").trim();
+    if (q.length < 2) { ui.golfResults = []; rerender(); return; }
+    ui.golfBusy = true;
+    try {
+      const r = await api(`/api/golf/players?q=${encodeURIComponent(q)}`);
+      if (q !== (ui.golfQ || "").trim()) return;
+      ui.golfResults = arr(r && r.players);
+    } catch (e) { ui.golfResults = []; }
+    finally { ui.golfBusy = false; rerender(); }
+  }, 250);
+};
+async function saveGolfers(list, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { golf: { players: list } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(msg, "ok"); vibrate(15);
+    app.settings = null; await loadSettings(true);
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["golf-add"] = (el) => {
+  const keep = golfPicks().filter((p) => p.id !== el.dataset.id).map((p) => p.raw);
+  saveGolfers([...keep, `${el.dataset.id}|${el.dataset.name}`], `Following ${el.dataset.name}`);
+};
+ACTIONS["golf-remove"] = (el) => {
+  const p = golfPicks().find((x) => x.id === el.dataset.id);
+  saveGolfers(golfPicks().filter((x) => x.id !== el.dataset.id).map((x) => x.raw), `Stopped following ${p ? p.name : "golfer"}`);
+};
 
 /* ---------- who to follow: which fantasy teams, which of your starters, any players you pick ---------- */
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));

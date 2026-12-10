@@ -9,12 +9,13 @@ Every input is optional. Missing data lowers confidence, never crashes.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import time
 from dataclasses import dataclass, field
 
 from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
-from redzone.scoring import garbage
+from redzone.scoring import garbage, golf
 
 # --- closeness: how competitive the score is, 0..1 --------------------------
 
@@ -27,14 +28,31 @@ _K = {
 }
 
 
+def hoops_view(g: GameState) -> GameState:
+    """College basketball seen as NBA quarters, so one basketball model serves both:
+    1st half -> Q2 (early), 2nd half with more than 10:00 left -> Q3, the last 10:00 -> Q4, OT -> Q5+."""
+    if g.league != League.NCAAM:
+        return g
+    p, clk = g.period or 0, g.clock_s
+    if p <= 1:
+        q, c = (2 if p == 1 else 0), clk
+    elif p == 2:
+        q, c = (3, clk - 600) if clk is not None and clk > 600 else (4, clk)
+    else:
+        q, c = p + 2, clk
+    return dataclasses.replace(g, league=League.NBA, period=q or None, clock_s=c)
+
+
 def is_late(g: GameState) -> bool:
+    g = hoops_view(g)
     p = g.period or 0
-    return {League.NFL: p >= 4, League.NBA: p >= 4, League.NHL: p >= 3, League.MLB: p >= 7}[g.league]
+    return {League.NFL: p >= 4, League.NBA: p >= 4, League.NHL: p >= 3, League.MLB: p >= 7}.get(g.league, False)
 
 
 def closeness(g: GameState) -> float:
+    g = hoops_view(g)
     d = g.score_diff
-    if d is None:
+    if d is None or g.league not in _K:
         return 0.7
     late = is_late(g)
     for limit, late_v, early_v in _K[g.league]:
@@ -53,7 +71,12 @@ def crunch_time(g: GameState) -> bool:
       NFL  final 2:00 of a one-score game, or OT (the two-minute warning is the way in)
       NBA  final 3:00 within 7, or OT          (graded: final 2:00 within 5)
       NHL  final 3:00 of the 3rd within 1, or OT / shootout
-      MLB  8th inning on, within 2 runs (extra innings always)"""
+      MLB  8th inning on, within 2 runs (extra innings always)
+      College basketball: as NBA, on the last 10:00 of the 2nd half (see hoops_view)
+      Golf: a playoff"""
+    if g.league == League.GOLF:
+        return g.phase == Phase.LIVE and g.period_type == "playoff"
+    g = hoops_view(g)
     if g.phase != Phase.LIVE:
         return False
     q, d, clk = g.period or 0, g.score_diff, g.clock_s
@@ -159,6 +182,7 @@ class Personal:
     bet_labels: dict[str, str] = field(default_factory=dict)
     fantasy: dict[str, tuple[float, str]] = field(default_factory=dict)  # game_id -> (points, label)
     boosted: set[str] = field(default_factory=set)
+    golfers: set[str] = field(default_factory=set)    # ESPN athlete ids of golfers you follow
 
 
 class Scorer:
@@ -179,12 +203,15 @@ class Scorer:
         if g.phase != Phase.LIVE:
             return Scored(g.game_id, g.league, 0.0, 0.0, 0.0, 1.0, 0.0,
                           _phase_reason(g), [], True, None, None, k)
+        if g.league == League.GOLF:
+            return self._golf(g, me, h, now)
 
-        fn = {League.NFL: _nfl, League.NBA: _nba, League.NHL: _nhl, League.MLB: _mlb}[g.league]
+        v = hoops_view(g)   # college basketball runs on the NBA model
+        fn = {League.NFL: _nfl, League.NBA: _nba, League.NHL: _nhl, League.MLB: _mlb, League.NCAAM: _ncaam}[g.league]
         m, parts, lock, pre = fn(g, h, k, now, c)
         # Garbage time: decided games stop competing for the TV — your team's included.
         was = h.garbage
-        h.garbage = garbage.is_garbage(g, was)
+        h.garbage = garbage.is_garbage(v, was)
         if was and not h.garbage and g.phase == Phase.LIVE:
             h.comeback_at = now  # it got close again: that's a story worth seeing
         if h.garbage:
@@ -213,6 +240,24 @@ class Scorer:
         return Scored(g.game_id, g.league, shown, raw, m, s, p, reason, tags,
                       is_break, None if is_break else lock, pre, k, garbage=h.garbage, crunch=crunch_time(g))
 
+    def _golf(self, g: GameState, me: Personal, h: History, now: float) -> Scored:
+        c = self.cfg
+        m, parts, pre = golf.moment(g, c)
+        s = golf.stakes(g, c)
+        p, tags = golf.personal(g, me.golfers, c)
+        if g.game_id in me.boosted:
+            p += c.get("score.personal.manual_boost")
+            tags.append("boosted")
+        p = min(p, c.get("score.personal_cap"))
+        raw = min(100.0, c.get("score.neutral_cap", 0.9) * min(100.0, m * s) + p)
+        hl = c.get("score.smoothing_half_life_s", 30)
+        decayed = h.shown * 0.5 ** ((now - h.shown_at) / hl) if h.shown_at else 0.0
+        shown = max(raw, decayed)
+        h.shown, h.shown_at = shown, now
+        return Scored(g.game_id, g.league, shown, raw, m, s, p, _reason(g, parts, False), tags,
+                      False, "playoff" if g.period_type == "playoff" else None, pre,
+                      golf.tightness(g), crunch=crunch_time(g))
+
     def _stakes(self, g: GameState) -> float:
         c = self.cfg
         s = 1.0
@@ -229,6 +274,8 @@ class Scorer:
                 s += c.get("score.stakes.big_spread_penalty")
         if g.national_tv:
             s += c.get("score.stakes.national_tv", 0)
+        if g.tournament:
+            s += c.get("score.stakes.win_or_go_home", 0)   # NCAA tournament: lose and you're out
         return max(c.get("score.stakes.min"), min(c.get("score.stakes.max"), s))
 
     def _personal(self, g: GameState, me: Personal, k: float, garbage_time: bool = False) -> tuple[float, list[str]]:
@@ -239,6 +286,11 @@ class Scorer:
             # Your team still gets the tag, but no boost once the game is decided.
             p += 0.0 if garbage_time else c.get("score.personal.my_team") * k
             tags.append(next(t for t in (g.home.abbr, g.away.abbr) if t in mine))
+            if g.league == League.NCAAM:
+                trouble = pick_in_trouble(g, mine)
+                if trouble and not garbage_time:
+                    p += c.get("score.personal.pick_in_trouble", 0)
+                    tags.append(trouble)
         sweat = me.bet_sweat.get(g.game_id, 0.0)
         if sweat > 0:
             p += c.get("score.personal.bet_max") * max(0.0, min(1.0, sweat))
@@ -450,6 +502,72 @@ def _nhl(g, h, k, now, c):
     elif g.period_type == "SO" or (p >= 4 and k >= 0.9):
         lock = "overtime"
     pre = "power play" if sit.power_play else ("empty net" if sit.empty_net else None)
+    return m, parts, lock, pre
+
+
+def _seed_txt(t) -> str:
+    return f"{t.seed}-seed {t.abbr}" if t.seed else (f"#{t.rank} {t.abbr}" if t.rank else t.abbr)
+
+
+def underdog(g: GameState) -> tuple | None:
+    """(dog, favorite, gap) when one side is a clear underdog: by tournament seed (3+ lines apart),
+    else by the betting spread (4+ points)."""
+    hs, as_ = g.home.seed, g.away.seed
+    if hs and as_ and abs(hs - as_) >= 3:
+        return (g.home, g.away, hs - as_) if hs > as_ else (g.away, g.home, as_ - hs)
+    if g.spread is not None and abs(g.spread) >= 4:
+        # spread is the home line: negative = home favored
+        return (g.away, g.home, abs(g.spread) / 2) if g.spread < 0 else (g.home, g.away, abs(g.spread) / 2)
+    return None
+
+
+def upset_alert(g: GameState) -> tuple[float, str] | None:
+    """0..1 and a phrase when an underdog is ahead or hanging around in the 2nd half / OT."""
+    if g.home.score is None or g.away.score is None:
+        return None
+    u = underdog(g)
+    if not u:
+        return None
+    dog, fav, gap = u
+    lead = (dog.score or 0) - (fav.score or 0)
+    p = g.period or 0
+    if p < 2 and lead <= 0:
+        return None
+    if lead < -4:
+        return None
+    size = 0.6 + 0.4 * min(1.0, gap / 8)
+    level = (1.0 if lead > 0 else 0.75 if lead == 0 else 0.5) * size * (1.0 if p >= 2 else 0.4)
+    how = f"up {lead}" if lead > 0 else "tied with" if lead == 0 else f"within {-lead} of"
+    on = " on" if lead > 0 else ""
+    return level, f"upset alert: {_seed_txt(dog)} {how}{on} {_seed_txt(fav)}".replace("  ", " ")
+
+
+def pick_in_trouble(g: GameState, mine: set[str]) -> str | None:
+    """Your bracket pick (a team you follow) is behind in the 2nd half or OT."""
+    if (g.period or 0) < 2 or g.score_diff is None:
+        return None
+    for t, o in ((g.home, g.away), (g.away, g.home)):
+        if t.abbr in mine and o.abbr not in mine and (t.score or 0) < (o.score or 0):
+            return f"your pick {t.abbr} down {(o.score or 0) - (t.score or 0)}"
+    return None
+
+
+def _ncaam(g, h, k, now, c):
+    v = hoops_view(g)
+    m, parts, lock, pre = _nba(v, h, k, now, c)
+    p, clk = g.period or 0, g.clock_s
+    half = "OT" if p >= 3 else ("2nd half" if p == 2 else "1st half")
+    parts[1] = (parts[1][0], f"{_clock_str(clk)} left in {half}" if clk is not None else half)
+    if g.round_name:
+        parts.append((12 if g.tournament else 4, g.round_name))
+    ua = upset_alert(g)
+    if ua:
+        level, phrase = ua
+        bonus = c.get("score.ncaam.upset_alert", 0) * level
+        m += bonus
+        parts.append((bonus + 30, phrase))
+        if p >= 2 and clk is not None and clk <= 240 and level >= 0.5 and pre is None:
+            pre = "upset brewing"
     return m, parts, lock, pre
 
 

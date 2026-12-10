@@ -6,7 +6,7 @@ import {
 } from "./rz-core.js?v=32";
 import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=32";
 import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=32";
-import { board, gameCard } from "./rz-cards.js?v=32";
+import { board, gameCard, golfRows } from "./rz-cards.js?v=32";
 import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=32";
 import { api, act } from "./rz-api.js?v=32";
 import { pop } from "./rz-dom.js?v=32";
@@ -84,7 +84,7 @@ function gameSheet(gid) {
   const series = arr(det && det.wp_series);
   const [aInk, hInk] = pairInks(g.away, g.home, true);
   const lastWp = series.length ? series[series.length - 1] : num(g.wp, NaN);
-  const wpSec = series.length > 1 ? `<div class="sheet-sec"><h4>Win probability</h4><small>${ph === "post" ? "How it played out" : `Since ${({ nfl: "kickoff", nba: "tip-off", nhl: "puck drop", mlb: "first pitch" })[g.league] || "the start"}`}</small></div>
+  const wpSec = series.length > 1 ? `<div class="sheet-sec"><h4>Win probability</h4><small>${ph === "post" ? "How it played out" : `Since ${({ nfl: "kickoff", nba: "tip-off", ncaam: "tip-off", nhl: "puck drop", mlb: "first pitch" })[g.league] || "the start"}`}</small></div>
     <div class="panel on-dark">
       <div class="spark-head"><span class="spark-team" style="color:${hInk}">${logo(g.home, { size: 22, dark: true })}${esc(get(g, "home.abbr"))} <b>${Number.isFinite(lastWp) ? Math.round(lastWp * 100) + "%" : ""}</b></span>
       <span class="spark-team" style="color:${aInk}"><b>${Number.isFinite(lastWp) ? Math.round((1 - lastWp) * 100) + "%" : ""}</b> ${esc(get(g, "away.abbr"))}${logo(g.away, { size: 22, dark: true })}</span></div>
@@ -105,8 +105,19 @@ function gameSheet(gid) {
     g.start_time ? infoRow("calendar", ph === "pre" ? "Starts" : "Started", esc(`${fmtStart(g.start_time)}`)) : "",
   ].join("");
 
-  return `${hero}${actions}${live}${wpSec}${lsSec}${leadersSec}${playsSec}
-    <div class="sheet-sec"><h4>Game info</h4></div><div class="panel info-rows">${info}</div>`;
+  const body = g.league === "golf" ? golfSections(g, det) : `${wpSec}${lsSec}${leadersSec}${playsSec}`;
+  return `${hero}${actions}${live}${body}
+    <div class="sheet-sec"><h4>${g.league === "golf" ? "Tournament info" : "Game info"}</h4></div><div class="panel info-rows">${info}</div>`;
+}
+
+function golfSections(g, det) {
+  const lb = arr(det && det.leaderboard).length ? det.leaderboard : arr(g.leaderboard);
+  const plays = arr(det && det.plays).slice(0, 20);
+  const board = `<div class="sheet-sec"><h4>Leaderboard</h4><small>★ golfers you follow</small></div>
+    <div class="panel">${lb.length ? golfRows({ leaderboard: lb }, 200) : `<div class="dim" style="font-size:13px">The field shows up here once the tournament starts.</div>`}</div>`;
+  const feed = plays.length ? `<div class="sheet-sec"><h4>Birdies &amp; bogeys</h4><small>Newest first</small></div>
+    <div class="panel">${plays.map((p) => `<div class="t2" style="font-size:13.5px;padding:5px 0;${p.mine ? "font-weight:700" : ""}">${p.mine ? "⛳ " : ""}${esc(p.text)}</div>`).join("")}</div>` : "";
+  return board + feed;
 }
 
 function infoRow(ic, k, v) { return `<div class="info-r">${icon(ic)}<div class="grow"><div class="k">${esc(k)}</div><div class="v">${v}</div></div></div>`; }
@@ -149,6 +160,7 @@ function periodShort(g, p) {
   p = num(p);
   if (g.league === "mlb") return `Inn ${p}`;
   if (g.league === "nhl") return p <= 3 ? `P${p}` : p === 4 ? "OT" : "SO";
+  if (g.league === "ncaam") return p <= 2 ? `H${p}` : "OT";
   return p <= 4 ? `Q${p}` : "OT";
 }
 

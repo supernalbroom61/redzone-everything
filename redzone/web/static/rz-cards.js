@@ -26,6 +26,7 @@ export function tagChips(g, { max = 4 } = {}) {
     const s = String(t);
     if (/^your bet/i.test(s)) return `<span class="chip chip--bet">${icon("ticket")}<span>${esc(s.replace(/^your bet:\s*/i, ""))}</span></span>`;
     if (abbrs.includes(s)) return `<span class="chip chip--mine">${icon("star", "ico--fill")}<span>${esc(s)}</span></span>`;
+    if (/^your (pick|golfer)/i.test(s)) return `<span class="chip chip--mine">${icon("star", "ico--fill")}<span>${esc(s)}</span></span>`;
     if (/boost/i.test(s)) return `<span class="chip chip--hot">${icon("flame")}<span>${esc(s)}</span></span>`;
     return `<span class="chip">${icon("zap")}<span>${esc(s)}</span></span>`;
   }).join("");
@@ -61,6 +62,35 @@ export function leaderMini(l, g, { size = 34, dark = isDark() } = {}) {
   return `<div class="ld">${avatar(l, { size, team: t, dark })}<div style="min-width:0"><div class="nm">${esc(l.short || l.name)}</div><div class="st"><em>${esc(leaderLabel(l))}</em>${esc(l.stat)}</div></div></div>`;
 }
 
+/* ---------- golf: a tournament is a leaderboard ---------- */
+const parTxt = (v) => (v === null || v === undefined ? "—" : v === 0 ? "E" : v > 0 ? `+${v}` : String(v));
+const thruTxt = (p) => (p.cut ? "CUT" : num(p.thru) >= 18 ? "F" : num(p.thru) > 0 ? `thru ${num(p.thru)}` : "—");
+export function golfRows(g, n = 5, { onDark = false } = {}) {
+  const lb = arr(g && g.leaderboard);
+  const top = lb.slice(0, n);
+  const extra = lb.slice(n).filter((p) => p.mine);   // golfers you follow, wherever they are
+  const row = (p) => `<div class="glf-r ${p.mine ? "glf-r--mine" : ""}"><span class="pos">${esc(p.pos || "")}</span>
+    <span class="nm ell">${p.mine ? icon("star", "ico--fill ico--sm") : ""}${esc(p.name || p.short)}</span>
+    <span class="par ${num(p.to_par, 0) < 0 ? "under" : ""}">${esc(parTxt(p.to_par))}</span><span class="thru">${esc(thruTxt(p))}</span></div>`;
+  return `<div class="glf ${onDark ? "glf--dark" : ""}">${top.map(row).join("")}${extra.length ? `<div class="glf-gap">···</div>${extra.map(row).join("")}` : ""}</div>`;
+}
+function golfCard(g, key) {
+  const ph = phase(g);
+  const st = status(g);
+  const reason = ph === "live" ? cleanReason(g.reason) : "";
+  const chips = stateChips(g) + tagChips(g);
+  return `<article class="gc gc--${ph} gc--golf ${g.mine ? "gc--mine" : ""} ${g.on_now ? "gc--now" : ""} ${g.muted ? "gc--muted" : ""}" ${key ? `data-key="g:${attr(g.id)}"` : ""} data-act="open-game" data-gid="${attr(g.id)}" role="button" tabindex="0" aria-label="${attr(`${g.event || g.matchup}, ${st.text}`)}">
+    <i class="gc-fx"></i>
+    <header class="gc-head">${leagueImg(g.league)}<span class="gc-status ${ph === "live" ? "gc-status--live" : ""}">${esc(st.text)}</span>${ph === "live" ? heat(g.score) : ""}</header>
+    <div class="glf-title">${esc(g.event || g.matchup)}</div>
+    ${golfRows(g, 5)}
+    ${ph === "live" ? `<div class="gc-meter">${meter(g.score)}</div>` : ""}
+    ${reason ? `<p class="gc-reason">${esc(reason)}</p>` : ""}
+    ${chips || ph !== "post" ? `<footer class="gc-foot">${chips}${ph !== "post" ? whereChip(g) : ""}</footer>` : ""}
+  </article>`;
+}
+const seedTxt = (t) => (t && t.seed ? `<sup class="seed">${num(t.seed)}</sup>` : t && t.rank ? `<sup class="seed">#${num(t.rank)}</sup>` : "");
+
 /* ---------- game card ---------- */
 function possessionFor(g, t) {
   const s = (g && g.situation) || {};
@@ -82,11 +112,12 @@ function teamRow(g, side, inkc) {
   const showScore = ph === "live" || ph === "post";
   return `<div class="gc-t ${trail ? "trail" : ""}" style="--tc-ink:${inkc}">
     ${logo(t, { size: 34 })}
-    <div class="nm"><span class="ab">${esc(t.abbr)}</span><span class="full">${esc(t.name, "")}</span><span class="rc">${esc(t.record, "")}</span></div>
+    <div class="nm"><span class="ab">${seedTxt(t)}${esc(t.abbr)}</span><span class="full">${esc(t.name, "")}</span><span class="rc">${esc(t.record, "")}</span></div>
     <div class="pts">${possessionFor(g, t)}${showScore ? odo(t.score ?? "—") : ""}</div>
   </div>`;
 }
 export function gameCard(g, { key = true } = {}) {
+  if (g && g.league === "golf") return golfCard(g, key);
   const ph = phase(g);
   const st = status(g);
   const [ai, hi] = pairInks(g.away, g.home);
@@ -100,7 +131,7 @@ export function gameCard(g, { key = true } = {}) {
     : "";
   const chips = stateChips(g) + tagChips(g);
   const leaders = pickLeaders(g);
-  const reason = ph === "live" ? cleanReason(g.reason) : ph === "pre" ? g.odds : "";
+  const reason = ph === "live" ? cleanReason(g.reason) : ph === "pre" ? [g.round, g.odds].filter(Boolean).join(" · ") : "";
   return `<article class="${cls}" ${key ? `data-key="g:${attr(g.id)}"` : ""} data-act="open-game" data-gid="${attr(g.id)}" role="button" tabindex="0" aria-label="${attr(`${g.matchup || ""}, ${st.text}`)}" style="${teamVars(g.away, g.home)}">
     <i class="gc-fx"></i>
     <header class="gc-head">${leagueImg(g.league)}${statusHtml}${g.mine ? `<span class="chip chip--mine" style="height:22px;padding:0 7px">${icon("star", "ico--fill")}</span>` : ""}${right}</header>
@@ -141,13 +172,16 @@ function boardTeam(g, side) {
   }
   return `<div class="board-team ${side === "h" ? "board-team--h" : ""}">
     ${logo(t, { size: 64, dark: true, eager: true, cls: "logo--shadow" })}
-    <div class="tm"><span class="ab">${esc(t.abbr)}</span><span class="rc">${esc(t.record, "")}</span></div>
+    <div class="tm"><span class="ab">${seedTxt(t)}${esc(t.abbr)}</span><span class="rc">${esc(t.record, "")}</span></div>
     <div class="pts ${w && w !== side ? "trail" : ""}">${odo(t.score ?? "—")}</div>
     <div class="poss">${poss}</div>
   </div>`;
 }
 export function board(g) {
   const st = status(g);
+  if (g.league === "golf") {
+    return `<div class="board board--golf"><div class="glf-title glf-title--hero">${esc(g.event || g.matchup)}<small>${esc(st.text)}</small></div>${golfRows(g, 6, { onDark: true })}</div>`;
+  }
   const s = g.situation || {};
   let mid;
   if (g.league === "mlb" && g.phase === "live") {
@@ -221,7 +255,7 @@ export function fantasyCard(f) {
   if (f.has_matchup === false) {   // just players you picked, no fantasy league
     const picked = arr(f.starters).filter((p) => p.picked);
     return `<div class="card fan" data-key="fan"><div class="t1" style="font:650 15px/1.25 var(--font-ui)">Following ${picked.length} player${picked.length === 1 ? "" : "s"}</div>
-      ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">🏈 ${esc(x.label)}</div>`).join("")}
+      ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${/^your golfer/i.test(String(x.label)) ? "⛳" : "🏈"} ${esc(x.label)}</div>`).join("")}
       <div class="fan-st">${picked.slice(0, 8).map((p) => `<span class="fan-p mine">${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div></div>`;
   }
   const my = num(f.my_points, NaN), op = num(f.opp_points, NaN);
@@ -237,7 +271,7 @@ export function fantasyCard(f) {
       <div class="fan-side fan-side--opp"><span class="fan-who">Opponent</span><span class="fan-nm ell">${esc(f.opponent, "Opponent")}</span><b class="fan-pts ${both && lead < 0 ? "lead" : ""}">${pts(op)}</b></div>
     </div>
     <div class="fan-bar" style="--p:${share.toFixed(1)}"><i></i></div>
-    ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">🏈 ${esc(x.label)}</div>`).join("")}</div>` : ""}
+    ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${/^your golfer/i.test(String(x.label)) ? "⛳" : "🏈"} ${esc(x.label)}</div>`).join("")}</div>` : ""}
     ${arr(f.leagues).length > 1 ? `<div class="t2 muted" style="font-size:12px;margin-top:8px">Following ${arr(f.leagues).filter((l) => !l.error).length} leagues</div>` : ""}
     ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}"${p.picked ? ' title="You picked this player"' : ""}>${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
   </div>`;

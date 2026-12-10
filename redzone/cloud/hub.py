@@ -42,6 +42,7 @@ class Hub:
         self.feed = Engine(Config(user_path=fd / "config.yaml", history_dir=fd / "history"),
                            Store(fd / "feed.db"), home=fd, mac=False)
         self.feed.extra_hot = self._watched_games
+        self.feed.extra_college = self._followed_college
         self.tenants: dict[int, Tenant] = {}
         self._entitled: dict[int, tuple[float, bool]] = {}
         self._tasks: list[asyncio.Task] = []
@@ -120,6 +121,12 @@ class Hub:
         for t in self.tenants.values():
             d = t.engine.decider
             out |= {d.current, d.home_break_visit, d.user.focus_game} - {None}
+        return out
+
+    def _followed_college(self) -> set[str]:
+        out: set[str] = set()
+        for t in self.tenants.values():
+            out |= set(t.engine.cfg.get("teams.ncaam") or ())
         return out
 
     async def poll_once(self) -> None:

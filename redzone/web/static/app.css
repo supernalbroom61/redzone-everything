@@ -1100,3 +1100,21 @@ details.adv[open] > summary .ico { transform: rotate(180deg); }
   .brand-word i { display: none; }
   .dock-btn { height: 60px; font-size: 11px; }
 }
+
+/* ---------- college seeds and golf leaderboards ---------- */
+.seed { font: 700 10px/1 var(--font-ui); color: var(--text-3); margin-right: 3px; vertical-align: super; letter-spacing: 0; }
+.glf-title { margin-top: 8px; font: 750 16px/1.2 var(--font-display); letter-spacing: .01em; }
+.glf-title--hero { text-align: center; font-size: 19px; grid-column: 1 / -1; }
+.glf-title small { display: block; margin-top: 3px; font: 600 12px/1 var(--font-ui); color: var(--text-3); }
+.board--golf { display: block; }
+.glf { margin-top: 8px; display: grid; gap: 2px; }
+.glf-r { display: grid; grid-template-columns: 34px minmax(0, 1fr) 40px 52px; align-items: center; gap: 6px; min-height: 26px; font: 600 13.5px/1.2 var(--font-ui); }
+.glf-r .pos { color: var(--text-3); font-weight: 700; }
+.glf-r .nm { display: flex; align-items: center; gap: 4px; }
+.glf-r .par { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.glf-r .par.under { color: var(--live-ink); }
+.glf-r .thru { text-align: right; color: var(--text-3); font-size: 12px; }
+.glf-r--mine { background: color-mix(in srgb, var(--accent, #f5b301) 14%, transparent); border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
+.glf--dark .glf-r { color: #fff; }
+.glf--dark .glf-r .pos, .glf--dark .glf-r .thru { color: rgba(255, 255, 255, .65); }
+.glf-gap { text-align: center; color: var(--text-3); font-size: 12px; line-height: 1; }

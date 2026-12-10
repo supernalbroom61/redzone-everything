@@ -33,6 +33,8 @@ _REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9}
 
 def threshold(g: GameState) -> int | None:
     """Smallest margin that counts as garbage time right now (None = can't be garbage yet)."""
+    if g.league not in _RULES:
+        return None   # college basketball is checked through hoops_view (as NBA); golf never
     per = g.period or 0
     if per > _REGULATION[g.league] and g.league != League.MLB:
         return None  # overtime is never garbage

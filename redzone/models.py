@@ -15,6 +15,13 @@ class League(str, Enum):
     NBA = "nba"
     NHL = "nhl"
     MLB = "mlb"
+    NCAAM = "ncaam"   # men's college basketball: March Madness
+    GOLF = "golf"     # PGA Tour: a tournament is one "game"; see sources/golf.py
+
+
+HOOPS = {League.NBA, League.NCAAM}
+# Periods in regulation (college basketball plays two 20-minute halves).
+REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.GOLF: 4}
 
 
 class Phase(str, Enum):
@@ -59,6 +66,8 @@ class Team:
     wins: int | None = None
     losses: int | None = None
     ties: int | None = None        # NFL ties / NHL OT losses
+    seed: int | None = None        # NCAA tournament seed (1-16)
+    rank: int | None = None        # AP poll rank (college)
 
     @property
     def win_pct(self) -> float | None:
@@ -133,6 +142,10 @@ class GameState:
     leaders: list[dict] = field(default_factory=list)   # top performers: label, name, short, headshot, stat, team
     spotlight: dict | None = None   # player in the latest big play: name, short, headshot, team, text
     venue_info: dict = field(default_factory=dict)      # id, name, city, image, indoor
+    round_name: str = ""            # "South Region · 1st Round", "ACC Tournament · Final"
+    tournament: bool = False        # an NCAA tournament game: win or go home
+    event_name: str = ""            # golf: "THE PLAYERS Championship"
+    leaderboard: list[dict] = field(default_factory=list)  # golf: id, name, short, pos, to_par, thru, today, headshot
     last_play: Play | None = None
     recent_plays: list[Play] = field(default_factory=list)
     updated_at: float = 0.0        # when we last got fresh data (epoch s)
@@ -149,4 +162,6 @@ class GameState:
 
     @property
     def matchup(self) -> str:
+        if self.league == League.GOLF:
+            return self.event_name or self.home.name
         return f"{self.away.abbr} @ {self.home.abbr}"

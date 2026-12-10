@@ -4,8 +4,8 @@
 import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=32";
 import { logo } from "./rz-ui.js?v=32";
 
-const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9 };
-const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20 };
+const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2 };
+const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20 };
 
 /** League-appropriate live situation graphic, or "" when there is nothing to draw. */
 export function situation(g, { dark = true } = {}) {
@@ -15,6 +15,7 @@ export function situation(g, { dark = true } = {}) {
   if (lg === "mlb") return diamond(g);
   if (lg === "nhl") return rink(g) + progress(g);
   if (lg === "nba") return court(g);
+  if (lg === "ncaam") return progress(g);
   return "";
 }
 
@@ -168,7 +169,7 @@ export function progress(g) {
   }
   const labels = Array.from({ length: total }, (_, i) => {
     const k = i + 1;
-    const t = lg === "nhl" ? (k <= 3 ? ordinal(k) : "OT") : k <= 4 ? `Q${k}` : "OT";
+    const t = lg === "nhl" ? (k <= 3 ? ordinal(k) : "OT") : lg === "ncaam" ? (k <= 2 ? `H${k}` : "OT") : k <= 4 ? `Q${k}` : "OT";
     return `<span class="${k === per ? "on" : ""}">${t}</span>`;
   }).join("");
   return `<div class="sit sit--prog"><div class="prog" style="--n:${total}">${segs.join("")}</div><div class="prog-labels" style="--n:${total}">${labels}</div></div>`;

@@ -140,7 +140,38 @@ Every play-by-play line names who made the play. RedZone matches those names to 
 
 All the usual rules still apply: never mid-play, never out of a locked moment for something small.
 
-## 4c. The cloud version (accounts and subscriptions)
+## 4c. March Madness and golf (teams and golfers you pick, not fantasy)
+
+**College basketball** (men's, ESPN) is a sport of its own, built for the NCAA tournament:
+- **Which games count** (Settings → March Madness & golf): `tournament` (NCAA tournament only),
+  `ranked` (also any top-25 team, the default) or `all`. Tournament games and teams you follow always count.
+- **Your bracket picks:** star college teams in Games → Teams (search by name; tournament teams are
+  listed first). Their games get the your-team boost, plus `score.personal.pick_in_trouble` (10) while
+  your pick is behind in the 2nd half.
+- **Upset alert:** an underdog (3+ seed lines apart, or a 4+ point spread) ahead or within 4 in the 2nd half
+  gets `score.ncaam.upset_alert` (22), more for bigger seed gaps. Late in the game it's flagged
+  "upset brewing" so the TV gets there early. Every tournament game also gets win-or-go-home stakes.
+- The excitement model is the NBA one with halves mapped onto quarters (the last 10:00 of the 2nd half
+  plays like the 4th quarter). Garbage time, crunch time and the 30-second shot clock work the same way.
+- CBS, TBS, TNT and truTV games go to those YouTube TV channels.
+
+**Golf** (PGA Tour, ESPN) treats each tournament as one "game" with a leaderboard:
+- **How exciting:** the round (the final round counts most, a playoff most of all), how tight the top
+  of the board is, and the leaders reaching the back nine and closing holes on Sunday. The majors and
+  THE PLAYERS get extra stakes.
+- **Golfers you follow** (Settings → March Madness & golf, search this week's field): their tournament
+  gets `score.personal.golfer` (6) while they're on the course and `golfer_contending` (20) when they're
+  within 3 shots of the lead on the weekend. The board on the phone always shows them, starred.
+- **Birdie banners:** a TV banner whenever a golfer you follow makes a birdie or better (`golf.announce`).
+  Golf scores reach the feed after the shot has aired, so these are banners only: RedZone never switches
+  to "catch" a golf shot or replays one.
+- Golf goes to Golf Channel when the feed lists no TV (`golf.channel`). Set CBS/NBC by hand on weekend
+  afternoons.
+
+The college and golf feed formats were written from ESPN's usual (undocumented) response shapes but **not yet checked
+against a live tournament**: watch the first one before relying on it.
+
+## 4d. The cloud version (accounts and subscriptions)
 
 `python -m redzone.cloud` runs the brain once for every subscriber instead of once on your Mac. People
 sign up on the web page and link their Fire TV by typing the code it shows. They can pay through
@@ -196,7 +227,7 @@ crunch-time plays seen live, your team's crunch time, switches per hour.
 
 ESPN site API (scoreboards, play-by-play with timestamps, win probability), NBA liveData (S3 mirror),
 NHL api-web (power plays, empty nets), MLB statsapi (leverage), ESPN Fastcast (push), Apple TV / ESPN
-Watch event listings (Prime Video and ESPN+ event links). Real Sports is not used: it requires a login
+Watch event listings (Prime Video and ESPN+ event links), ESPN men's college basketball and PGA Tour golf. Real Sports is not used: it requires a login
 and its terms forbid automated access.
 
 ## 8. Project layout
@@ -212,6 +243,8 @@ redzone/
   tv.py            Samsung input + volume
   channels.py      which channel/app each game is on (your market, Sunday Ticket, overrides)
   bets.py          bet sweat boosts
+  sources/golf.py  PGA Tour leaderboard -> one "game" per tournament; birdies from leaderboard changes
+  scoring/golf.py  golf excitement: round, tight leaderboard, closing holes, golfers you follow
   fantasy/         ESPN + Sleeper rosters, follow-your-players play tagging
   tuners/agent.py  talks to the on-stick agent app instead of adb
   recorder.py      flight recorder: real feed lag per source

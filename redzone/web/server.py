@@ -145,6 +145,11 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
             return {"ok": False, "message": "Couldn't load the player list (Sleeper unreachable)", "players": []}
         return {"ok": True, "players": sleeper.search(pd, q)}
 
+    @app.get("/api/golf/players")
+    async def golf_players(q: str = "", engine: Engine = Depends(current)):
+        """Golfers in this week's PGA Tour fields, to follow."""
+        return {"ok": True, "players": engine.golf_players(q)}
+
     @app.get("/api/channels")
     async def channels(engine: Engine = Depends(current)):
         return engine.channels_view()
@@ -235,7 +240,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
 
     @app.get("/api/teams/{league}/{team_id}")
     async def team(league: str, team_id: str, engine: Engine = Depends(current)):
-        if league not in ("nfl", "nba", "nhl", "mlb") or not team_id.isdigit():
+        if league not in ("nfl", "nba", "nhl", "mlb", "ncaam") or not team_id.isdigit():
             return JSONResponse({"ok": False, "message": "unknown team"}, status_code=404)
         return JSONResponse(json.loads(json.dumps(await engine.team_detail(league, team_id), default=str)))
 

@@ -25,6 +25,7 @@ from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
 from redzone.models import GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
 from redzone.sources import espn, leagues
+from redzone.sources import golf as golfsrc
 from redzone.sources.http import Fetcher
 from redzone.sources.merge import Merger
 from redzone.recorder import Recorder
@@ -56,6 +57,8 @@ class Engine:
         self.decider = Decider(self.cfg, self.delays)
         self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
+        self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
+        self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
         self._follow_seen: deque = deque(maxlen=600)   # (game, play) already announced
         self._follow_memo: dict[str, str] = {}         # play id -> label, kept so a play stays tagged
         self.boosted: set[str] = set()
@@ -222,6 +225,9 @@ class Engine:
     def _follow_labels(self, g) -> dict[str, str]:
         """Plays made by players you follow -> labels, for the timeline (they become chase/replay events).
         Computed per viewer; the shared Play objects are never changed."""
+        if g.league == League.GOLF:
+            self._golf_banners(g)
+            return {}   # golf plays reach the feed after they've aired: banners only, nothing to chase
         if self.fantasy is None or not self.cfg.get("fantasy.follow.enabled", True):
             return {}
         from redzone import fantasy
@@ -247,6 +253,47 @@ class Engine:
         if len(self._follow_memo) > 2000:
             self._follow_memo = dict(list(self._follow_memo.items())[-1000:])
         return {**{p.id: self._follow_memo[p.id] for p in g.recent_plays if p.id in self._follow_memo}, **labels}
+
+    def _golf_banners(self, g) -> None:
+        """A golfer you follow made a birdie (or better): say so on the TV, whatever is on."""
+        golfers = self.personal_golfers()
+        if not golfers:
+            return
+        kinds = {k.replace(" ", "_") for k in self.cfg.get("golf.announce") or ()}
+        now = time.time()
+        for p in g.recent_plays:
+            if p.kind not in kinds or not set(p.athletes) & golfers or (g.game_id, p.id) in self._follow_seen:
+                continue
+            self._follow_seen.append((g.game_id, p.id))
+            if p.seen_at and now - p.seen_at > 180:
+                continue   # old news (just loaded): don't flood the screen
+            label = f"your golfer {p.text}"
+            self.fantasy_feed.append((now, g.game_id, label))
+            log.info("golf: %s (%s)", label, g.matchup)
+            try:
+                self.control.announce(f"⛳ {label} · {g.matchup}")
+            except RuntimeError:
+                pass   # no event loop (tests, one-shot tools)
+
+    def golf_players(self, q: str = "", limit: int = 20) -> list[dict]:
+        """Search the golfers in the tournaments we know about (this week's fields)."""
+        q = q.strip().lower()
+        seen, out = set(), []
+        for g in self.merger.games.values():
+            if g.league != League.GOLF:
+                continue
+            for p in g.leaderboard:
+                if p["id"] in seen or (q and q not in p["name"].lower()):
+                    continue
+                seen.add(p["id"])
+                out.append({"id": p["id"], "name": p["name"], "pos": p.get("pos") or "",
+                            "to_par": golfsrc.fmt_par(p.get("to_par")), "event": g.event_name,
+                            "headshot": p.get("headshot") or ""})
+        out.sort(key=lambda x: x["name"])
+        return out[:limit]
+
+    def personal_golfers(self) -> set[str]:
+        return {str(x).split("|", 1)[0] for x in self.cfg.get("golf.players") or [] if x}
 
     def observe(self) -> None:
         """Feed the latest games to this viewer's timelines (after every poll)."""
@@ -293,7 +340,10 @@ class Engine:
                 continue
             for g in games:
                 self.merger.update("espn_scoreboard", g)
-        live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE and g.league in lgs]
+        # Golf has no play-by-play (its plays come from the leaderboard), and of the many college games
+        # only the ones someone could be watching get the full play-by-play.
+        live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE and g.league in lgs
+                and g.league != League.GOLF and (g.league != League.NCAAM or self._college_polled(g))]
         sem = asyncio.Semaphore(6)
         hot = self._hot_games(live)
 
@@ -375,10 +425,34 @@ class Engine:
         return hot
 
     async def _scoreboard(self, lg: League) -> list[GameState] | None:
-        data = await self.fetcher.get_json(espn.scoreboard_url(lg), min_interval=8)
+        golf = lg == League.GOLF
+        data = await self.fetcher.get_json(espn.scoreboard_url(lg), min_interval=20 if golf else 8)
         if not data:
             return None
+        if golf:
+            return [self.golf.apply(g) for g in golfsrc.parse_scoreboard(data)]
         return espn.parse_scoreboard(lg, data)
+
+    def in_scope(self, g: GameState) -> bool:
+        """College basketball has hundreds of teams: count only the games this viewer would want.
+        The NCAA tournament and teams you follow always count; then ncaam.scope decides the rest."""
+        if g.league != League.NCAAM:
+            return True
+        scope = self.cfg.get("ncaam.scope", "ranked")
+        if scope == "all" or g.tournament:
+            return True
+        if g.involves(set(self.cfg.get("teams.ncaam") or ())):
+            return True
+        return scope != "tournament" and bool(g.home.rank or g.away.rank)
+
+    def _college_polled(self, g: GameState) -> bool:
+        if self.in_scope(g):
+            return True
+        try:
+            return g.involves(set(self.extra_college()))
+        except Exception:
+            log.exception("extra_college failed")
+            return False
 
     async def _league_feeds(self, live: list[GameState]) -> None:
         today = datetime.now(ET).strftime("%Y-%m-%d")
@@ -441,7 +515,9 @@ class Engine:
                     b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
                 if b or pb:
                     fan[g.game_id] = b or pb
-        return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted))
+        golfers = self.personal_golfers()
+        return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted),
+                        golfers=golfers)
 
     def decide(self) -> bool:
         now = time.time()
@@ -454,7 +530,7 @@ class Engine:
         dry = self.cfg.get("mode.dry_run", True)
         st = self.cfg.get("sunday_ticket", True)
         for gid, g in self.merger.games.items():
-            if g.league not in self._leagues():
+            if g.league not in self._leagues() or not self.in_scope(g):
                 continue
             try:
                 sc = self.scorer.score(g, me)
@@ -462,7 +538,7 @@ class Engine:
                 log.exception("score failed %s", gid)
                 continue
             self.scored[gid] = sc
-            w = self.channels.where(g, sunday_ticket=st)
+            w = self.channels.where(g, sunday_ticket=st, golf_channel=self.cfg.get("golf.channel", "golf"))
             self.where[gid] = w
             if g.phase != Phase.LIVE:
                 continue
@@ -740,12 +816,16 @@ class Engine:
             "stale": self.merger.is_stale(gid), "start_time": g.start_time, "on_now": gid == dec.current,
             "wp": g.home_win_prob, "situation": views.situation(g), "leaders": g.leaders,
             "spotlight": g.spotlight, "venue": g.venue_info,
+            "round": g.round_name, "tournament": g.tournament, "event": g.event_name,
+            "leaderboard": views.leaderboard(g, self.personal_golfers()) if g.league == League.GOLF else [],
         }
 
     async def game_detail(self, gid: str) -> dict | None:
         g = self.merger.games.get(gid)
         if g is None:
             return None
+        if g.league == League.GOLF:
+            return views.golf_detail(g, self.game_item(gid), self.personal_golfers())
         summary = self.summaries.get(gid)
         if summary is None:
             summary = await self.fetcher.get_json(espn.summary_url(g.league, gid), min_interval=60)
@@ -764,7 +844,8 @@ class Engine:
     def snapshot(self) -> dict:
         dec = self.decider
         d = self.last_decision
-        games = [self.game_item(gid) for gid, g in self.merger.games.items() if g.league in self._leagues()]
+        games = [self.game_item(gid) for gid, g in self.merger.games.items()
+                 if g.league in self._leagues() and self.in_scope(g)]
         order = {"live": 0, "pre": 1, "unknown": 2, "post": 3}
         games.sort(key=lambda x: (order.get(x["phase"], 2), -x["score"], x["start_time"] or 0))
         cur = self.merger.games.get(dec.current or "")

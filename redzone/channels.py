@@ -38,12 +38,13 @@ NETWORKS = {
     "prime video": "prime", "amazon prime video": "prime", "prime": "prime",
     "nba league pass": "leaguepass", "league pass": "leaguepass",
     "monumental": "monumental", "monumental sports network": "monumental", "msn": "monumental",
+    "golf channel": "golf", "golf": "golf", "gc": "golf", "pga tour live": "espnplus", "paramount+": "paramount",
     "peacock": "peacock", "netflix": "netflix", "apple tv": "appletv", "max": "max", "hbo max": "max",
 }
 # Where each channel key is watchable for you.
 APP_FOR = {
     "prime": "prime", "leaguepass": "prime", "monumental": "prime",
-    "peacock": None, "netflix": None, "appletv": None, "max": None, "espnplus": "youtubetv_event",
+    "peacock": None, "netflix": None, "appletv": None, "max": None, "espnplus": "youtubetv_event", "paramount": None,
 }
 # Regional sports networks: blacked out here, so out-of-market games go to League Pass (NBA) / ESPN+ (NHL).
 RSN_HINTS = ("sn", "sports net", "sportsnet", "fanduel", "nesn", "msg", "scripps", "dsn", "marquee", "yes",
@@ -131,7 +132,7 @@ class ChannelMap:
 
     # --- lookup -----------------------------------------------------------------
 
-    def where(self, g: GameState, sunday_ticket: bool = True) -> Where:
+    def where(self, g: GameState, sunday_ticket: bool = True, golf_channel: str = "golf") -> Where:
         if g.game_id in self.overrides:
             t = self.overrides[g.game_id]
             return Where(t, describe(t), "you set it", self._tunable(t))
@@ -172,6 +173,10 @@ class ChannelMap:
         if lg == League.NHL:
             # Out-of-market NHL with only regional TV: ESPN+ (linked into YouTube TV).
             return self._espnplus(g)
+        if lg == League.GOLF and not nets:
+            # The golf feed rarely lists TV: Golf Channel (early rounds, weekend mornings) is the usual home;
+            # CBS/NBC take the weekend afternoons, so set those by hand on the phone.
+            return self._yttv(golf_channel, "likely")
         if any(APP_FOR.get(n, "x") is None for n in nets):
             return Where(None, f"only on {', '.join(g.broadcasts)} (not set up)", "sure", False)
         return Where(None, "unknown — set it on the phone", "unknown", False)
@@ -259,11 +264,11 @@ PRETTY = {"espn": "ESPN", "espn2": "ESPN2", "espnu": "ESPNU", "abc": "ABC", "fox
           "cbs": "CBS", "nbc": "NBC", "nflnetwork": "NFL Network", "tnt": "TNT", "trutv": "truTV",
           "tbs": "TBS", "nbatv": "NBA TV", "nhlnetwork": "NHL Network", "mlbnetwork": "MLB Network",
           "usa": "USA", "redzone": "NFL RedZone", "st": "Sunday Ticket", "cbssn": "CBS Sports Net",
-          "fs2": "FS2", "espnews": "ESPNews", "nbcsn": "NBCSN"}
+          "fs2": "FS2", "espnews": "ESPNews", "nbcsn": "NBCSN", "golf": "Golf Channel"}
 
 # Channels to ask for in the setup helper, most useful first.
 SETUP_CHANNELS = ["espn", "espn2", "abc", "cbs", "fox", "nbc", "nflnetwork", "redzone", "nbcsn", "tnt", "trutv",
-                  "tbs", "nbatv", "nhlnetwork", "fs1", "mlbnetwork", "usa", "espnu", "cbssn"]
+                  "tbs", "nbatv", "nhlnetwork", "fs1", "mlbnetwork", "usa", "espnu", "cbssn", "golf"]
 
 
 def describe(target: str | None) -> str:

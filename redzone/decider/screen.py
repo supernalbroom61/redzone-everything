@@ -19,9 +19,9 @@ from dataclasses import dataclass, field
 from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
 
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
-CONTINUOUS = {League.NBA, League.NHL}
+CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.GOLF}
 FEED_LAG_GUESS_S = 6.0  # used only when a feed gives no wallclock
-PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0}
+PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.GOLF: 0.0}
 AFTER_PLAY_BUFFER_S = 3.0
 FIRST_POLL_RECENT_S = 60.0  # on a game's first poll, plays newer than this may not have aired yet
 # [mid-play guard] A play with no wallclock happened somewhere in [arrived - MAX, arrived - MIN].
@@ -98,7 +98,7 @@ _MARKERS = ("timeout", "end_", "two-minute", "period_end", "period_start", "star
 # Basketball: after a timeout/inbound the ball is live with nothing logged until the next shot,
 # foul or turnover — up to a full shot clock. Play may have resumed that long before the first
 # logged event (backtests: assuming 2s caused 7 cuts once break visits got more frequent).
-SILENT_LIVE_S = {League.NBA: 24.0}
+SILENT_LIVE_S = {League.NBA: 24.0, League.NCAAM: 30.0}   # college shot clock: 30 s
 
 
 def resume_lead(league: League) -> float:
@@ -109,6 +109,8 @@ def resume_lead(league: League) -> float:
 _DEAD_BALL = {
     League.NBA: ("foul", "substitution", "violation", "kicked_ball", "technical", "flagrant", "delay", "team_rebound",
                  "free_throw_-_1_of_2", "free_throw_-_1_of_3", "free_throw_-_2_of_3"),
+    League.NCAAM: ("foul", "substitution", "violation", "kicked_ball", "technical", "flagrant", "delay",
+                   "team_rebound", "free_throw_-_1_of_2", "free_throw_-_1_of_3", "free_throw_-_2_of_3"),
     League.NHL: ("hooking", "holding", "tripping", "roughing", "interference", "slashing", "high-sticking",
                  "fighting", "unsportsmanlike", "cross-checking", "too_many", "delay"),
 }
@@ -208,7 +210,8 @@ class Timeline:
             if first_poll and _t(p, now) < now - FIRST_POLL_RECENT_S:
                 continue
             # In basketball every basket "scores"; only flag true highlights there.
-            big = p.kind in ("td", "turnover", "goal", "hr") or (p.scoring and self.league != League.NBA)
+            big = p.kind in ("td", "turnover", "goal", "hr") or (
+                p.scoring and self.league not in (League.NBA, League.NCAAM, League.GOLF))
             lo, hi = _bounds(p, now, prev_fresh)
             fl = (follow or {}).get(p.id) or p.follow
             label = f"{fl} — {p.text}" if fl else (p.text or p.kind)
@@ -406,6 +409,8 @@ def final_play_aired(tl: Timeline, delay: Delay, now: float) -> bool:
 def catchable(tl: Timeline, delay: Delay, now: float, tune_s: float) -> Event | None:
     """A big play that already happened in the data but hasn't aired yet:
     switch now and you'll see it live."""
+    if tl.league == League.GOLF:
+        return None   # golf results reach the feed after the shot has aired
     play_len = PLAY_LEN_S.get(tl.league, 8.0) or 8.0
     for e in reversed(tl.events):
         if e.kind == "play" and e.wanted:

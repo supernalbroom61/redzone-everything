@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from redzone.models import GameState, League, Phase
+from redzone.models import REGULATION, GameState, League, Phase
 from redzone.sources import espn
 
 LEAGUE_LOGO = "https://a.espncdn.com/i/teamlogos/leagues/500/{}.png"
@@ -22,7 +22,26 @@ def team(t) -> dict:
     if t.wins is not None and t.losses is not None:
         rec = f"{t.wins}-{t.losses}" + (f"-{t.ties}" if t.ties else "")
     return {"id": t.id, "abbr": t.abbr, "name": t.name, "score": t.score, "logo": t.logo,
-            "logo_dark": t.logo_dark or t.logo, "color": t.color, "alt_color": t.alt_color, "record": rec}
+            "logo_dark": t.logo_dark or t.logo, "color": t.color, "alt_color": t.alt_color, "record": rec,
+            "seed": t.seed, "rank": t.rank}
+
+
+def leaderboard(g: GameState, golfers: set[str], top: int = 10) -> list[dict]:
+    """Golf: the top of the board plus every golfer you follow, wherever they are."""
+    keys = ("id", "name", "short", "pos", "to_par", "thru", "today", "headshot", "flag", "cut")
+    out = []
+    for i, p in enumerate(g.leaderboard):
+        if i < top or p.get("id") in golfers:
+            out.append({**{k: p.get(k) for k in keys}, "mine": p.get("id") in golfers})
+    return out
+
+
+def golf_detail(g: GameState, item: dict, golfers: set[str]) -> dict:
+    return {"game": item, "leaderboard": leaderboard(g, golfers, top=len(g.leaderboard)),
+            "plays": [{"text": p.text, "kind": p.kind, "mine": bool(set(p.athletes) & golfers)}
+                      for p in reversed(g.recent_plays)],
+            "wp_series": [], "linescore": {"home": [], "away": [], "labels": []},
+            "leaders": {"home": [], "away": []}, "venue": g.venue_info}
 
 
 def clock_text(g: GameState) -> str:
@@ -94,7 +113,7 @@ def game_detail(g: GameState, summary: dict | None, item: dict) -> dict:
         side = "home" if c.get("homeAway") == "home" else "away"
         out["linescore"][side] = [ls.get("displayValue") for ls in c.get("linescores") or []]
     n = max(len(out["linescore"]["home"]), len(out["linescore"]["away"]))
-    reg = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9}[lg]
+    reg = REGULATION.get(lg, 4)
     out["linescore"]["labels"] = [str(i + 1) if i < reg else ("OT" if lg != League.MLB else str(i + 1))
                                   for i in range(n)]
     by_team = {str(espn._get(x, "team", "id") or ""): x.get("leaders") or [] for x in summary.get("leaders") or []}
@@ -118,7 +137,10 @@ def _team_entry(league: League, t: dict, mine: set[str]) -> dict:
 
 async def teams(fetcher, my_teams: dict[str, list[str]]) -> dict:
     async def one(lg: League):
-        data = await fetcher.get_json(TEAMS_URL.format(espn.PATH[lg]), min_interval=86400)
+        if lg == League.GOLF:
+            return lg.value, []
+        url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg == League.NCAAM else "")
+        data = await fetcher.get_json(url, min_interval=86400)
         raw = espn._get(data, "sports", 0, "leagues", 0, "teams") or []
         mine = set(my_teams.get(lg.value, []))
         rows = [_team_entry(lg, x.get("team") or {}, mine) for x in raw]

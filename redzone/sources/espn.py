@@ -14,18 +14,25 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from redzone.models import GameState, League, Phase, Play, Situation, Stoppage, Team
+from redzone.models import HOOPS, REGULATION, GameState, League, Phase, Play, Situation, Stoppage, Team
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports"
 PATH = {League.NFL: "football/nfl", League.NBA: "basketball/nba",
-        League.NHL: "hockey/nhl", League.MLB: "baseball/mlb"}
-PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0}
-OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0}
+        League.NHL: "hockey/nhl", League.MLB: "baseball/mlb",
+        League.NCAAM: "basketball/mens-college-basketball", League.GOLF: "golf/pga"}
+PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.GOLF: 0}
+OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.GOLF: 0}
+# ESPN's image folders for college use "ncaa"; golf headshots are under "golf".
+IMG = {League.NCAAM: "ncaa"}
 
 
 def scoreboard_url(league: League, date: str | None = None) -> str:
-    u = f"{BASE}/{PATH[league]}/scoreboard"
-    return u + (f"?dates={date}" if date else "")
+    q = []
+    if league == League.NCAAM:
+        q.append("groups=50&limit=400")   # all of Division I, not just ESPN's featured games
+    if date:
+        q.append(f"dates={date}")
+    return f"{BASE}/{PATH[league]}/scoreboard" + ("?" + "&".join(q) if q else "")
 
 
 def summary_url(league: League, event_id: str) -> str:
@@ -33,7 +40,7 @@ def summary_url(league: League, event_id: str) -> str:
 
 
 def logo_url(league: League, abbr: str) -> str:
-    return f"https://a.espncdn.com/i/teamlogos/{league.value}/500/{abbr.lower()}.png"
+    return f"https://a.espncdn.com/i/teamlogos/{IMG.get(league, league.value)}/500/{abbr.lower()}.png"
 
 
 # --- safe access -------------------------------------------------------------
@@ -101,10 +108,28 @@ def _team(league: League, comp: dict) -> Team:
     logo = t.get("logo") or _get(t, "logos", 0, "href") or logo_url(league, abbr)
     dark = t.get("logoDark") or next((x.get("href") for x in t.get("logos") or []
                                       if "dark" in (x.get("rel") or [])), "") or logo.replace("/500/", "/500-dark/")
+    rank = _int(_get(comp, "curatedRank", "current"))
+    seed = _int(comp.get("seed") or comp.get("tournamentSeed") or _get(comp, "tournamentMatchUpSeed"))
     return Team(abbr=abbr, name=t.get("shortDisplayName") or t.get("name") or t.get("displayName") or abbr,
                 score=_int(comp.get("score")), id=str(t.get("id") or ""), logo=logo,
                 color=t.get("color") or "", wins=w, losses=l, ties=ties, logo_dark=dark,
-                alt_color=t.get("alternateColor") or "")
+                alt_color=t.get("alternateColor") or "",
+                seed=seed if seed and 1 <= seed <= 16 else None, rank=rank if rank and 1 <= rank <= 25 else None)
+
+
+NCAA_TOURNAMENT = re.compile(r"men's basketball championship|ncaa tournament|first four|march madness", re.I)
+
+
+def _notes(g: GameState, comp: dict, ev: dict) -> None:
+    """College: which tournament and round this is ("South Region - 1st Round")."""
+    head = _get(comp, "notes", 0, "headline") or _get(ev, "notes", 0, "headline") or ""
+    if not head:
+        return
+    g.tournament = bool(NCAA_TOURNAMENT.search(head))
+    parts = [p.strip() for p in head.split(" - ") if p.strip()]
+    if g.tournament and parts and NCAA_TOURNAMENT.search(parts[0]):
+        parts = parts[1:]
+    g.round_name = " · ".join(parts) or head
 
 
 def _phase(state: str | None) -> Phase:
@@ -131,7 +156,8 @@ def _broadcasts(comp: dict) -> tuple[list[str], bool]:
 # --- pictures: headshots, leaders, venues ----------------------------------------
 
 def headshot_url(league: League, athlete_id) -> str:
-    return f"https://a.espncdn.com/i/headshots/{league.value}/players/full/{athlete_id}.png"
+    folder = {League.NCAAM: "mens-college-basketball"}.get(league, league.value)
+    return f"https://a.espncdn.com/i/headshots/{folder}/players/full/{athlete_id}.png"
 
 
 def venue_image(league: League, venue_id) -> str:
@@ -202,6 +228,8 @@ def _parse_event(league: League, ev: dict) -> GameState | None:
     g.period = _int(status.get("period")) or None
     disp = status.get("displayClock")
     g.clock_s = _clock_s(disp) if g.phase == Phase.LIVE and league != League.MLB else None
+    if league == League.NCAAM:
+        _notes(g, comp, ev)
     g.status_text = _get(status, "type", "shortDetail") or _get(status, "type", "detail") or ""
     g.start_time = _ts(ev.get("date"))
     g.venue = _get(comp, "venue", "fullName") or ""
@@ -278,7 +306,7 @@ _SCORE_KINDS = ("touchdown", "field goal good", "safety")
 
 def _kind(league: League, p: dict) -> str:
     t = (_get(p, "type", "text") or "").lower()
-    if league == League.NBA and "team rebound" in (p.get("text") or "").lower():
+    if league in HOOPS and "team rebound" in (p.get("text") or "").lower():
         return "team_rebound"  # ball out of bounds / between free throws: a dead ball, not live play
     if league == League.NFL:
         if "touchdown" in t:
@@ -293,7 +321,7 @@ def _kind(league: League, p: dict) -> str:
         return "goal"
     if league == League.MLB and "home run" in t:
         return "hr"
-    if league == League.NBA and p.get("scoringPlay") and (_int(p.get("scoreValue")) or 0) == 3:
+    if league in HOOPS and p.get("scoringPlay") and (_int(p.get("scoreValue")) or 0) == 3:
         return "three"
     return t.replace(" ", "_")[:30]
 
@@ -318,12 +346,13 @@ def stoppage_for(league: League, p: dict) -> Stoppage:
         if "injur" in text:
             return Stoppage.INJURY
         return Stoppage.NONE
-    if league == League.NBA:
+    if league in HOOPS:
         if "timeout" in t:
             return Stoppage.TIMEOUT
-        if t in ("end period", "end game", "end of game"):
+        if t in ("end period", "end game", "end of game", "end of half", "end half"):
             per = _int(_get(p, "period", "number")) or 0
-            return Stoppage.HALFTIME if per == 2 and t == "end period" else Stoppage.END_PERIOD
+            half = 1 if league == League.NCAAM else 2
+            return Stoppage.HALFTIME if per == half and t != "end game" and t != "end of game" else Stoppage.END_PERIOD
         if "challenge" in t or "review" in t:
             return Stoppage.REVIEW
         if "team rebound" in (p.get("text") or "").lower():
@@ -384,6 +413,8 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
                   home=_team(league, home), away=_team(league, away))
     ids = {g.home.id: g.home.abbr, g.away.id: g.away.abbr}
     g.broadcasts, g.national_tv = _broadcasts(comp)
+    if league == League.NCAAM:
+        _notes(g, comp, _get(data, "header") or {})
     pc = _get(data, "pickcenter", 0) or {}
     g.spread = _float(pc.get("spread"))
     if pc.get("details"):
@@ -425,7 +456,7 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
     g.stoppage = stoppage_for(league, p)
     if league == League.NHL and (g.period or 0) >= 5:
         g.period_type = "SO"
-    elif league in (League.NHL, League.NBA, League.NFL) and (g.period or 0) > (4 if league != League.NHL else 3):
+    elif league != League.MLB and (g.period or 0) > REGULATION[league]:
         g.period_type = "OT"
 
     seen = _ts(p.get("wallclock"))
@@ -547,7 +578,7 @@ def spotlight(league: League, data: dict, cut: list[dict], ids: dict) -> dict | 
         t = (_get(p, "type", "text") or "").lower()
         big = p.get("scoringPlay") or "interception" in t or "fumble recovery (opponent)" in t or t == "goal" \
             or "home run" in t
-        if league == League.NBA:
+        if league in HOOPS:
             big = bool(p.get("scoringPlay")) and (_int(p.get("scoreValue")) or 0) >= 3
         if not big:
             continue

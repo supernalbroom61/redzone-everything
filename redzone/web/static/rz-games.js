@@ -1,6 +1,6 @@
 /* RedZone Everything — Games screen: Scores (live / up next / final) and Teams (every team, star yours). */
 
-import { app, ACTIONS, store, attr, esc, num, games, LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=32";
+import { app, ACTIONS, INPUTS, store, attr, esc, num, games, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=32";
 import { patch } from "./rz-dom.js?v=32";
 import { icon, logo, leagueImg, empty, skel, seg, screenHead } from "./rz-ui.js?v=32";
 import { gameCard } from "./rz-cards.js?v=32";
@@ -57,7 +57,7 @@ function scores(all) {
 
 /* ---------- teams ---------- */
 function teamFilters() {
-  return `<div class="filters" role="toolbar" aria-label="League">${LEAGUES.map((lg) => {
+  return `<div class="filters" role="toolbar" aria-label="League">${TEAM_LEAGUES.map((lg) => {
     const n = teamList(lg).filter((t) => t.mine).length;
     return `<button class="fchip" data-act="tleague" data-v="${lg}" aria-pressed="${ui.tleague === lg}">${leagueImg(lg, { cls: "" })}${LEAGUE_NAME[lg]}${n ? `<span class="n">★${n}</span>` : ""}</button>`;
   }).join("")}</div>`;
@@ -67,15 +67,25 @@ function teams() {
   if (app.teams.error && !teamList("nfl").length) {
     return `<div class="card" style="margin-top:12px">${empty("roster", "Teams didn't load", esc(app.teams.error), `<button class="btn btn--sm" data-act="reload-teams">${icon("undo")}Try again</button>`, "", "t-err")}</div>`;
   }
-  const mine = LEAGUES.flatMap((lg) => teamList(lg).filter((t) => t.mine).map((t) => ({ ...t, lg })));
-  const lg = ui.tleague;
-  const list = teamList(lg);
+  const mine = TEAM_LEAGUES.flatMap((lg) => teamList(lg).filter((t) => t.mine).map((t) => ({ ...t, lg })));
+  const lg = TEAM_LEAGUES.includes(ui.tleague) ? ui.tleague : "nfl";
+  let list = teamList(lg);
+  let college = "";
+  if (lg === "ncaam") {
+    // Hundreds of teams: search, plus the teams in this week's NCAA tournament games up top.
+    const q = (ui.teamQ || "").trim().toLowerCase();
+    const inTourney = new Set(games().filter((g) => g.league === "ncaam" && g.tournament).flatMap((g) => [g.home && g.home.abbr, g.away && g.away.abbr]));
+    if (q) list = list.filter((t) => `${t.name} ${t.short} ${t.abbr}`.toLowerCase().includes(q));
+    else if (inTourney.size) list = [...list.filter((t) => inTourney.has(t.abbr)), ...list.filter((t) => !inTourney.has(t.abbr))];
+    college = `<div style="margin-top:12px" data-key="team-q"><input class="input" placeholder="Search teams, e.g. Duke" value="${attr(ui.teamQ || "")}" data-input="team-q" autocomplete="off" autocapitalize="off" aria-label="Search college teams">
+      <div class="t2 muted" style="font-size:12.5px;margin-top:6px">Star your bracket picks: their games get a boost, and more when they're behind in the 2nd half.${inTourney.size ? " Tournament teams are listed first." : ""}</div></div>`;
+  }
   const myRow = `<div class="sec" data-key="h:mine" style="margin-top:14px"><h2>${icon("star", "ico--fill ico--sm")}Your teams<span class="n">${mine.length}</span></h2><span class="aside">Tap ★ to add or remove</span></div>
     <div class="my-teams" data-key="myteams">${mine.length ? mine.map((t) => `<button class="tchip" data-act="open-team" data-lg="${t.lg}" data-id="${attr(t.id)}">${logo(t, { size: 28 })}<span>${esc(t.abbr)}<br><small>${LEAGUE_NAME[t.lg]}</small></span></button>`).join("")
       : `<span class="dim" style="font-size:13px;padding:10px 0">No teams yet — star a few below.</span>`}</div>`;
   const grid = `<div class="sec" data-key="h:all"><h2>${esc(LEAGUE_NAME[lg])}<span class="n">${list.length}</span></h2><span class="aside">A–Z</span></div>
     <div class="tgrid" data-key="tgrid-${lg}" data-flip>${list.map((t) => tile(t, lg)).join("")}</div>`;
-  return myRow + grid;
+  return myRow + college + grid;
 }
 function tile(t, lg) {
   const tc = raw(t);
@@ -92,6 +102,11 @@ ACTIONS["gview"] = (el) => { ui.gview = el.dataset.v; store.set("gview", ui.gvie
 ACTIONS["league"] = (el) => { ui.league = el.dataset.v; store.set("league", ui.league); rerender(); };
 ACTIONS["tleague"] = (el) => { ui.tleague = el.dataset.v; store.set("tleague", ui.tleague); rerender(); };
 ACTIONS["reload-teams"] = () => loadTeams(true);
+INPUTS["team-q"] = (el) => {
+  ui.teamQ = el.value;
+  clearTimeout(INPUTS["team-q"].t);
+  INPUTS["team-q"].t = setTimeout(rerender, 200);
+};
 function rerender() { const root = document.getElementById("scr-games"); if (root) renderGames(root); }
 
 export function showTeams(lg) {
