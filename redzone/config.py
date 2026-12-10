@@ -39,6 +39,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "fantasy.team_id": (0, 100),
     "fantasy.season": (2020, 2100),
     "fantasy.follow.min_yards": (1, 99),
+    "fantasy.fpl.team_id": (0, 99_999_999),
     "break_lengths_s": (0, 1800),
     "score": (-100, 100),
     "decider": (0, 1000),

@@ -3,13 +3,13 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=32";
-import { patch } from "./rz-dom.js?v=32";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=32";
-import { confirmSheet, toast } from "./rz-sheet.js?v=32";
-import { api, act } from "./rz-api.js?v=32";
-import { loadTeams, teamList } from "./rz-detail.js?v=32";
-import { showTeams } from "./rz-games.js?v=32";
+} from "./rz-core.js?v=33";
+import { patch } from "./rz-dom.js?v=33";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=33";
+import { confirmSheet, toast } from "./rz-sheet.js?v=33";
+import { api, act } from "./rz-api.js?v=33";
+import { loadTeams, teamList } from "./rz-detail.js?v=33";
+import { showTeams } from "./rz-games.js?v=33";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -109,7 +109,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + teams + leagues + madnessGolfCard() + fan + followCard(S.follow || {}) + sliders
+  patch(root, head + tv + teams + leagues + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channels() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">RedZone Everything · home network only</div>` + save);
@@ -242,6 +242,73 @@ ACTIONS["golf-remove"] = (el) => {
   const p = golfPicks().find((x) => x.id === el.dataset.id);
   saveGolfers(golfPicks().filter((x) => x.id !== el.dataset.id).map((x) => x.raw), `Stopped following ${p ? p.name : "golfer"}`);
 };
+
+/* ---------- Fantasy Premier League: your squad by team id, plus any players you pick ---------- */
+function fplSettings(F) {
+  const picks = arr(cfg("fantasy.fpl.players")).map(String);
+  const results = arr(ui.fplResults);
+  const known = new Map(arr(F && F.players).map((p) => [String(p.id), p]));
+  const status = F && F.error ? `<span class="hdot hdot--y"></span><span style="font-size:13.5px">${esc(F.error)}</span>`
+    : F && F.team ? `<span class="hdot hdot--g"></span><span style="font-size:13.5px">Connected: <b>${esc(F.team)}</b>${F.gameweek ? ` · GW${esc(F.gameweek)}` : ""}</span>`
+      : `<span class="hdot"></span><span class="muted" style="font-size:13.5px">Not set up. Your FPL squad's goals, assists and cards get the TV's attention; your captain counts double.</span>`;
+  const sw = (path, label, def) => `<div class="set-r"><div class="grow"><div class="t1">${esc(label)}</div></div>
+    <label class="switch"><input type="checkbox" data-change="fpl-toggle" data-path="${attr(path)}" ${(cfg(path) ?? def) ? "checked" : ""} aria-label="${attr(label)}"><span></span></label></div>`;
+  return `${sec("Fantasy Premier League", { key: "s-fpl" })}<div class="card card-pad" data-key="fpl-set" id="fpl">
+    <div class="row" style="gap:10px;margin-bottom:12px">${status}</div>
+    <label class="overline" for="fpl-team" style="display:block;margin-bottom:6px">FPL team ID <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(the number in your Points page's web address)</span></label>
+    <input id="fpl-team" class="input" inputmode="numeric" placeholder="e.g. 1234567" value="${attr(cfg("fantasy.fpl.team_id") || "")}" autocomplete="off">
+    <button class="btn btn--primary btn--block" style="margin-top:12px" data-act="fpl-save">Save FPL team</button>
+    ${sw("fantasy.fpl.bench", "Follow my bench too", false)}${sw("fantasy.fpl.cards", "Banners for yellow and red cards", true)}
+    <div class="overline" style="margin:16px 0 6px">Other players to follow</div>
+    <input class="input" placeholder="Search the Premier League, e.g. Saka" value="${attr(ui.fplQ || "")}" data-input="fpl-q" autocomplete="off" autocapitalize="off" aria-label="Search Premier League players">
+    ${results.length ? `<div style="margin-top:6px">${results.map((p) => `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">${esc(p.name)}</div><div class="t2 muted" style="font-size:12.5px">${esc(p.pos)} · ${esc(p.team)}</div></div>
+      ${picks.includes(String(p.id)) ? `<span class="muted" style="font-size:13px">Following</span>` : `<button class="btn btn--sm" data-act="fpl-add" data-id="${attr(p.id)}" data-name="${attr(p.name)}">Follow</button>`}</div>`).join("")}</div>`
+      : ui.fplQ && ui.fplQ.trim().length >= 2 && !ui.fplBusy ? `<div class="muted" style="font-size:13px;margin-top:8px">No Premier League player by that name.</div>` : ""}
+    ${picks.length ? picks.map((id) => { const p = known.get(id) || {}; return `<div class="set-r" style="min-height:44px;padding:6px 0"><div class="grow"><div class="t1">⚽ ${esc(p.name || (ui.fplNames || {})[id] || `Player ${id}`)}</div></div>
+      <button class="btn btn--sm" data-act="fpl-remove" data-id="${attr(id)}">Remove</button></div>`; }).join("") : ""}
+  </div>`;
+}
+async function saveFpl(changes, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes: { fantasy: { fpl: changes } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(msg, "ok"); vibrate(15);
+    app.settings = null; await loadSettings(true);
+  } catch (e) { toast(e.message, "error"); }
+}
+ACTIONS["fpl-save"] = () => {
+  const v = parseInt(((document.getElementById("fpl-team") || {}).value || "0").replace(/\D/g, "") || "0", 10);
+  saveFpl({ team_id: Number.isFinite(v) ? v : 0 }, v ? "Saved — loading your squad" : "FPL team removed");
+};
+CHANGES["fpl-toggle"] = (el) => {
+  const key = el.dataset.path.split(".").pop();
+  saveFpl({ [key]: el.checked }, "Saved");
+};
+INPUTS["fpl-q"] = (el) => {
+  ui.fplQ = el.value;
+  clearTimeout(INPUTS["fpl-q"].t);
+  INPUTS["fpl-q"].t = setTimeout(async () => {
+    const q = (ui.fplQ || "").trim();
+    if (q.length < 2) { ui.fplResults = []; rerender(); return; }
+    ui.fplBusy = true;
+    try {
+      const r = await api(`/api/fpl/players?q=${encodeURIComponent(q)}`);
+      if (q !== (ui.fplQ || "").trim()) return;
+      ui.fplResults = arr(r && r.players);
+      if (r && r.ok === false) toast(r.message, "warn");
+    } catch (e) { ui.fplResults = []; }
+    finally { ui.fplBusy = false; rerender(); }
+  }, 250);
+};
+ACTIONS["fpl-add"] = (el) => {
+  ui.fplNames = { ...(ui.fplNames || {}), [el.dataset.id]: el.dataset.name };
+  const keep = arr(cfg("fantasy.fpl.players")).map(String).filter((x) => x !== el.dataset.id);
+  saveFpl({ players: [...keep, el.dataset.id] }, `Following ${el.dataset.name}`);
+};
+ACTIONS["fpl-remove"] = (el) => {
+  saveFpl({ players: arr(cfg("fantasy.fpl.players")).map(String).filter((x) => x !== el.dataset.id) }, "Removed");
+};
+ACTIONS["go-fpl"] = () => { hooks.go("settings"); setTimeout(() => { const f = document.getElementById("fpl"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" }); }, 350); };
 
 /* ---------- who to follow: which fantasy teams, which of your starters, any players you pick ---------- */
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));

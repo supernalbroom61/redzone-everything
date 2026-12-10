@@ -17,6 +17,7 @@ class League(str, Enum):
     MLB = "mlb"
     NCAAM = "ncaam"   # men's college basketball: March Madness
     NCAAW = "ncaaw"   # women's college basketball: the NCAA tournament only (four 10-minute quarters)
+    SOCCER = "soccer"  # Premier League, Champions League, MLS... (ESPN competition slug in GameState.competition)
     GOLF = "golf"     # PGA Tour: a tournament is one "game"; see sources/golf.py
 
 
@@ -24,7 +25,7 @@ HOOPS = {League.NBA, League.NCAAM, League.NCAAW}
 COLLEGE = {League.NCAAM, League.NCAAW}
 # Periods in regulation (college basketball plays two 20-minute halves).
 REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.NCAAM: 2, League.NCAAW: 4,
-              League.GOLF: 4}
+              League.SOCCER: 2, League.GOLF: 4}
 
 
 class Phase(str, Enum):
@@ -95,6 +96,9 @@ class Play:
     athletes: list[str] = field(default_factory=list)  # ESPN athlete ids named in the play (who did it first)
     yards: int | None = None       # NFL: yards gained on the play
     follow: str = ""               # set by fantasy: "your WR Chase: 34-yd catch" when a followed player made it
+    names: list[str] = field(default_factory=list)   # soccer: names of `athletes` (FPL matches by name)
+    detail: str = ""               # soccer: goal | penalty_goal | own_goal | red_card | yellow_card | penalty_missed
+    team: str = ""                 # soccer: abbr of the team the event belongs to
 
 
 @dataclass
@@ -115,6 +119,11 @@ class Situation:
     runners: tuple[bool, bool, bool] | None = None  # 1st, 2nd, 3rd
     leverage_index: float | None = None
     no_hitter_for: str | None = None  # abbr of team throwing it
+    # soccer
+    minute: int | None = None      # match minute (83 for 83')
+    added: int | None = None       # stoppage-time minutes (+3)
+    men_down: str | None = None    # abbr of the team with fewer players (red cards)
+    penalty_for: str | None = None # a penalty awarded and not yet taken
     # shared
     timeouts_home: int | None = None
     timeouts_away: int | None = None
@@ -145,7 +154,8 @@ class GameState:
     leaders: list[dict] = field(default_factory=list)   # top performers: label, name, short, headshot, stat, team
     spotlight: dict | None = None   # player in the latest big play: name, short, headshot, team, text
     venue_info: dict = field(default_factory=dict)      # id, name, city, image, indoor
-    round_name: str = ""            # "South Region · 1st Round", "ACC Tournament · Final"
+    round_name: str = ""            # "South Region · 1st Round", "ACC Tournament · Final", "Premier League"
+    competition: str = ""           # soccer: ESPN competition slug (eng.1, uefa.champions, usa.1)
     tournament: bool = False        # an NCAA tournament game: win or go home
     event_name: str = ""            # golf: "THE PLAYERS Championship"
     leaderboard: list[dict] = field(default_factory=list)  # golf: id, name, short, pos, to_par, thru, today, headshot

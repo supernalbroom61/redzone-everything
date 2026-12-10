@@ -4,12 +4,12 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=32";
-import { patch } from "./rz-dom.js?v=32";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=32";
-import { heroCard, fantasyCard } from "./rz-cards.js?v=32";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=32";
-import { act } from "./rz-api.js?v=32";
+} from "./rz-core.js?v=33";
+import { patch } from "./rz-dom.js?v=33";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=33";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=33";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=33";
+import { act } from "./rz-api.js?v=33";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -35,6 +35,7 @@ export function renderNow(root) {
     standby(S),
     nextUp(S),
     S.fantasy ? `<div data-key="fantasy">${sec("Fantasy", { key: "sec-fantasy" })}${fantasyCard(S.fantasy)}</div>` : "",
+    S.fpl ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl" })}${fplCard(S.fpl)}</div>` : "",
     queue(S),
     timeline(S),
   ].join("");

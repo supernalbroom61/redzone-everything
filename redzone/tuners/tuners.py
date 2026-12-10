@@ -126,4 +126,20 @@ class EspnTuner(Tuner):
         return f"https://www.espn.com/watch/player/_/id/{ref}"
 
 
-TUNERS: dict[str, Tuner] = {"youtubetv": YouTubeTVTuner(), "prime": PrimeTuner(), "espn": EspnTuner()}
+class LinkTuner(Tuner):
+    """A streaming app opened on the game's own web link (pasted on the phone), which the app claims.
+    Experimental: Peacock, Paramount+ and Apple TV don't document their deep links; verify on the stick."""
+    confirm_timeout = 25.0
+
+    def __init__(self, app: str, base: str):
+        self.app = self.role = app
+        self.base = base
+
+    def url(self, ref: str) -> str:
+        return ref if ref.startswith("http") else f"{self.base}/{ref.lstrip('/')}"
+
+
+TUNERS: dict[str, Tuner] = {"youtubetv": YouTubeTVTuner(), "prime": PrimeTuner(), "espn": EspnTuner(),
+                            "peacock": LinkTuner("peacock", "https://www.peacocktv.com"),
+                            "paramount": LinkTuner("paramount", "https://www.paramountplus.com"),
+                            "appletv": LinkTuner("appletv", "https://tv.apple.com")}

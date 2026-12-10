@@ -175,7 +175,37 @@ All the usual rules still apply: never mid-play, never out of a locked moment fo
 The college and golf feed formats were written from ESPN's usual (undocumented) response shapes but **not yet checked
 against a live tournament**: watch the first one before relying on it.
 
-## 4d. The cloud version (accounts and subscriptions)
+## 4d. Soccer and Fantasy Premier League
+
+**Soccer** (ESPN) covers the Premier League, the Champions League and MLS (`soccer.competitions`; add
+any ESPN league code such as `esp.1` or `uefa.europa`). Star clubs in Games → Teams → Soccer.
+- **How exciting:** the minute (85'+ and stoppage time count most, then extra time and a shootout), how
+  close it is, a team down to 10 men (`score.soccer.man_down`), and a goal just scored.
+- **Penalties:** when the live commentary shows a penalty awarded and not yet taken, the match gets
+  `score.soccer.penalty` (45), the TV goes there and locks until the kick is taken. That's the one soccer
+  moment you can see coming, like a red-zone drive.
+- Garbage time is a 3-goal lead in the last 20 minutes.
+
+**Fantasy Premier League** (Settings → Fantasy Premier League): type your team ID (the number in your
+FPL Points page's web address; nothing to log in to). Your squad for the gameweek loads, captain included:
+- A live match with your players in it gets `score.personal.fpl_player` (4) each, your captain double,
+  up to `fpl_cap` (16).
+- Goals, assists and (optionally) cards by your players become fantasy follow plays: a TV banner
+  ("your captain Salah: goal"), and RedZone catches or replays them like your NFL players' touchdowns.
+- `fantasy.fpl.bench` also follows your bench. Search for any other Premier League player to follow too.
+- FPL and ESPN share no player IDs, so players are matched by name and club (accents, nicknames like
+  "Gabriel", and different club codes are handled). Tell me if one of yours is missed.
+
+**Where it's on:** most US Premier League games are on Peacock or USA, the Champions League on
+Paramount+ (some on CBS), and MLS on Apple TV. Games on USA, CBS, FOX or ESPN go to YouTube TV as usual.
+For a game that's only on Peacock, Paramount+ or Apple TV, open the game on the phone → Channel and
+paste the game's link from that app's website. The Fire TV app then opens it in that app. These links
+are **experimental**: the apps don't publish deep links, so check one on your stick before a big match.
+
+The soccer and FPL formats were written from the services' usual (undocumented) shapes and are **not yet
+checked against a live matchday**.
+
+## 4e. The cloud version (accounts and subscriptions)
 
 `python -m redzone.cloud` runs the brain once for every subscriber instead of once on your Mac. People
 sign up on the web page and link their Fire TV by typing the code it shows. They can pay through
@@ -231,7 +261,7 @@ crunch-time plays seen live, your team's crunch time, switches per hour.
 
 ESPN site API (scoreboards, play-by-play with timestamps, win probability), NBA liveData (S3 mirror),
 NHL api-web (power plays, empty nets), MLB statsapi (leverage), ESPN Fastcast (push), Apple TV / ESPN
-Watch event listings (Prime Video and ESPN+ event links), ESPN men's college basketball and PGA Tour golf. Real Sports is not used: it requires a login
+Watch event listings (Prime Video and ESPN+ event links), ESPN men's college basketball, PGA Tour golf and soccer, and the public Fantasy Premier League API. Real Sports is not used: it requires a login
 and its terms forbid automated access.
 
 ## 8. Project layout

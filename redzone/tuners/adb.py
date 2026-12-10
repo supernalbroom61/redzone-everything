@@ -23,6 +23,9 @@ YTTV_PACKAGES = ["com.amazon.firetv.youtube.tv", "com.google.android.youtube.tvu
 PRIME_PACKAGES = ["com.amazon.firebat", "com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom",
                   "com.amazon.avod"]
 YOUTUBE_PACKAGES = ["com.amazon.firetv.youtube", "com.google.android.youtube.tv"]
+PEACOCK_PACKAGES = ["com.peacocktv.peacockandroid", "com.peacock.peacockfiretv"]
+PARAMOUNT_PACKAGES = ["com.cbs.ott", "com.cbs.app", "com.cbs.tve"]
+APPLETV_PACKAGES = ["com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"]
 ESPN_PACKAGES = ["com.espn.gtv", "com.espn.score_center", "com.espn.androidtv", "com.espn.espnplus"]
 
 # Model code -> (name, os). From Amazon's device table; Vega sticks can't be controlled.
@@ -126,7 +129,8 @@ class Stick:
         pk = await self.shell("pm list packages", timeout=10)
         installed = set(re.findall(r"package:([\w.]+)", pk.out))
         for role, cands in (("youtubetv", YTTV_PACKAGES), ("prime", PRIME_PACKAGES), ("youtube", YOUTUBE_PACKAGES),
-                            ("espn", ESPN_PACKAGES)):
+                            ("espn", ESPN_PACKAGES), ("peacock", PEACOCK_PACKAGES),
+                            ("paramount", PARAMOUNT_PACKAGES), ("appletv", APPLETV_PACKAGES)):
             hit = next((p for p in cands if p in installed), None)
             if hit is None and role == "espn":
                 hit = next((p for p in sorted(installed) if "espn" in p), None)

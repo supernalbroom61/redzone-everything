@@ -45,6 +45,9 @@ def golf_detail(g: GameState, item: dict, golfers: set[str]) -> dict:
 
 
 def clock_text(g: GameState) -> str:
+    if g.league == League.SOCCER:
+        m, add = g.situation.minute, g.situation.added
+        return "" if m is None else (f"{m}'+{add}'" if add else f"{m}'")
     if g.clock_s is None:
         return ""
     s = max(0, int(g.clock_s))
@@ -63,9 +66,17 @@ def situation(g: GameState) -> dict:
         text = f"{s.power_play} power play" + (f" ({s.strength})" if s.strength else "")
     elif g.league == League.MLB and s.outs is not None:
         text = f"{(g.half or '').title()} {_ord(g.period or 1)} · {s.outs} out"
+    elif g.league == League.SOCCER:
+        bits = []
+        if s.penalty_for:
+            bits.append(f"Penalty to {s.penalty_for}")
+        if s.men_down:
+            bits.append(f"{s.men_down} down a man")
+        text = " · ".join(bits)
     return {"possession": s.possession, "down": s.down, "distance": s.distance, "yards_to_goal": s.yards_to_goal,
             "goal_to_go": s.goal_to_go, "power_play": s.power_play, "strength": s.strength,
-            "empty_net": s.empty_net, "outs": s.outs, "runners": list(s.runners) if s.runners else None,
+            "empty_net": s.empty_net, "minute": s.minute, "added": s.added, "men_down": s.men_down,
+            "penalty_for": s.penalty_for, "outs": s.outs, "runners": list(s.runners) if s.runners else None,
             "half": g.half, "timeouts_home": s.timeouts_home, "timeouts_away": s.timeouts_away, "text": text}
 
 
@@ -122,6 +133,40 @@ def game_detail(g: GameState, summary: dict | None, item: dict) -> dict:
     return out
 
 
+def soccer_detail(g: GameState, summary: dict | None, item: dict, squad=None) -> dict:
+    """Soccer: goals and cards (with your FPL players marked), halves, and your FPL players in it."""
+    from dataclasses import replace
+
+    from redzone.fantasy import fpl
+    from redzone.sources import soccer
+    out = {"game": item, "plays": [], "wp_series": [], "linescore": {"home": [], "away": [], "labels": []},
+           "leaders": {"home": [], "away": []}, "venue": g.venue_info, "fpl": []}
+    plays = list(g.recent_plays)
+    if summary:
+        ids = {g.home.id: g.home.abbr, g.away.id: g.away.abbr}
+        got = [p for p in (soccer.event_play(g, e, ids) for e in summary.get("keyEvents") or []) if p]
+        plays = got or plays
+        comp = espn._get(summary, "header", "competitions", 0) or {}
+        for c in comp.get("competitors") or []:
+            side = "home" if c.get("homeAway") == "home" else "away"
+            out["linescore"][side] = [ls.get("displayValue") for ls in c.get("linescores") or []]
+        n = max(len(out["linescore"]["home"]), len(out["linescore"]["away"]))
+        out["linescore"]["labels"] = ["1H", "2H", "ET1", "ET2", "PEN"][:n]
+    labels = fpl.follow_labels(squad, replace(g, recent_plays=plays, last_play=None),
+                               cards=True) if squad else {}
+    logos = {g.home.abbr: g.home.logo_dark or g.home.logo, g.away.abbr: g.away.logo_dark or g.away.logo}
+    for p in reversed(plays):
+        out["plays"].append({"id": p.id, "text": p.text, "type": (p.detail or p.kind).replace("_", " "), "clock": "",
+                             "period": None, "team": p.team or None, "team_logo": logos.get(p.team),
+                             "scoring": p.scoring, "headshot": None,
+                             "player": p.names[0] if p.names else None, "mine": labels.get(p.id, ""),
+                             "score": ""})
+    out["fpl"] = [{"name": p.name, "web_name": p.web_name, "pos": p.pos, "team": p.team, "captain": p.captain,
+                   "bench": p.bench, "picked": p.picked, "points": p.points}
+                  for p in fpl.in_match(squad, g)]
+    return out
+
+
 # --- team directory ----------------------------------------------------------------
 
 def _team_entry(league: League, t: dict, mine: set[str]) -> dict:
@@ -135,10 +180,27 @@ def _team_entry(league: League, t: dict, mine: set[str]) -> dict:
             "color": t.get("color") or "", "alt_color": t.get("alternateColor") or "", "mine": abbr in mine}
 
 
-async def teams(fetcher, my_teams: dict[str, list[str]]) -> dict:
+async def soccer_teams(fetcher, comps: list[str], mine: set[str]) -> list[dict]:
+    """Clubs in every competition you follow (a club in two is listed once)."""
+    from redzone.sources import soccer
+    datas = await asyncio.gather(*(fetcher.get_json(TEAMS_URL.format(f"soccer/{c}"), min_interval=86400)
+                                   for c in comps))
+    rows: dict[str, dict] = {}
+    for c, data in zip(comps, datas):
+        for x in espn._get(data, "sports", 0, "leagues", 0, "teams") or []:
+            r = _team_entry(League.SOCCER, x.get("team") or {}, mine)
+            if r["abbr"] and r["id"] not in rows:
+                rows[r["id"]] = {**r, "competition": c, "competition_name": soccer.NAMES.get(c, c)}
+    return sorted(rows.values(), key=lambda r: r["name"])
+
+
+async def teams(fetcher, my_teams: dict[str, list[str]], soccer_comps: list[str] | None = None) -> dict:
     async def one(lg: League):
         if lg == League.GOLF:
             return lg.value, []
+        if lg == League.SOCCER:
+            return lg.value, await soccer_teams(fetcher, soccer_comps or ["eng.1"],
+                                                set(my_teams.get(lg.value, [])))
         url = TEAMS_URL.format(espn.PATH[lg]) + ("?limit=500" if lg in (League.NCAAM, League.NCAAW) else "")
         data = await fetcher.get_json(url, min_interval=86400)
         raw = espn._get(data, "sports", 0, "leagues", 0, "teams") or []
@@ -149,10 +211,12 @@ async def teams(fetcher, my_teams: dict[str, list[str]]) -> dict:
     return dict(pairs)
 
 
-async def team_detail(fetcher, league: League, team_id: str, my_teams: dict, game_item: dict | None) -> dict:
+async def team_detail(fetcher, league: League, team_id: str, my_teams: dict, game_item: dict | None,
+                      path: str | None = None) -> dict:
+    path = path or espn.PATH[league]
     info, roster = await asyncio.gather(
-        fetcher.get_json(TEAM_URL.format(espn.PATH[league], team_id), min_interval=3600),
-        fetcher.get_json(ROSTER_URL.format(espn.PATH[league], team_id), min_interval=21600))
+        fetcher.get_json(TEAM_URL.format(path, team_id), min_interval=3600),
+        fetcher.get_json(ROSTER_URL.format(path, team_id), min_interval=21600))
     t = espn._get(info, "team") or {}
     entry = _team_entry(league, t, set(my_teams.get(league.value, [])))
     entry["record"] = espn._get(t, "record", "items", 0, "summary") or ""

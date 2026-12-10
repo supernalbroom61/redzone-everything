@@ -3,13 +3,13 @@
 import {
   app, ACTIONS, hooks, store, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, raw, onColor, lum,
   gameById, games, fmtStart, whereLabel, teamBy, imgSrc, vibrate,
-} from "./rz-core.js?v=32";
-import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=32";
-import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=32";
-import { board, gameCard, golfRows } from "./rz-cards.js?v=32";
-import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=32";
-import { api, act } from "./rz-api.js?v=32";
-import { pop } from "./rz-dom.js?v=32";
+} from "./rz-core.js?v=33";
+import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=33";
+import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=33";
+import { board, gameCard, golfRows } from "./rz-cards.js?v=33";
+import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=33";
+import { api, act } from "./rz-api.js?v=33";
+import { pop } from "./rz-dom.js?v=33";
 
 /* ====================================================================== game detail */
 async function loadDetail(gid, force = false) {
@@ -105,7 +105,8 @@ function gameSheet(gid) {
     g.start_time ? infoRow("calendar", ph === "pre" ? "Starts" : "Started", esc(`${fmtStart(g.start_time)}`)) : "",
   ].join("");
 
-  const body = g.league === "golf" ? golfSections(g, det) : `${wpSec}${lsSec}${leadersSec}${playsSec}`;
+  const fplSec = arr(det && det.fpl).length ? `<div class="sheet-sec"><h4>Your FPL players</h4></div><div class="panel">${arr(det.fpl).map((p) => `<div class="t2" style="font-size:13.5px;padding:4px 0">⚽ <b>${esc(p.web_name || p.name)}${p.captain ? " (C)" : ""}</b> · ${esc(p.pos)} · ${esc(p.team)}${p.points != null ? ` · ${esc(p.points)} pts` : ""}${p.bench ? " · bench" : ""}</div>`).join("")}</div>` : "";
+  const body = g.league === "golf" ? golfSections(g, det) : `${wpSec}${lsSec}${fplSec}${leadersSec}${playsSec}`;
   return `${hero}${actions}${live}${body}
     <div class="sheet-sec"><h4>${g.league === "golf" ? "Tournament info" : "Game info"}</h4></div><div class="panel info-rows">${info}</div>`;
 }
@@ -153,7 +154,7 @@ function playsBlock(g, det) {
     return `<div class="pl ${p.scoring ? "pl--score" : ""}" data-key="p:${attr(p.id)}" style="--tc-ink:${tink}">
       <div class="pl-media">${media}</div>
       <div style="min-width:0"><div class="pl-meta">${p.scoring ? `<span class="score-tag">Score</span>` : ""}<span>${esc(when, "")}</span>${p.type && !p.scoring ? `<span>· ${esc(p.type)}</span>` : ""}<span class="sc">${esc(p.score, "")}</span></div>
-      <div class="pl-text">${esc(p.text)}</div></div></div>`;
+      <div class="pl-text">${esc(p.text)}</div>${p.mine ? `<div class="t2" style="font-size:12.5px;font-weight:700;margin-top:2px">⚽ ${esc(p.mine)}</div>` : ""}</div></div>`;
   }).join("")}</div>`;
 }
 function periodShort(g, p) {
@@ -161,6 +162,7 @@ function periodShort(g, p) {
   if (g.league === "mlb") return `Inn ${p}`;
   if (g.league === "nhl") return p <= 3 ? `P${p}` : p === 4 ? "OT" : "SO";
   if (g.league === "ncaam") return p <= 2 ? `H${p}` : "OT";
+  if (g.league === "soccer") return p <= 2 ? `H${p}` : p <= 4 ? "ET" : "PEN";
   return p <= 4 ? `Q${p}` : "OT";
 }
 
@@ -199,7 +201,7 @@ function channelSheet(gid) {
       ${row("prime:leaguepass", "play", "Prime Video", "NBA League Pass, Monumental, TNF")}
     </div>
     <div class="sheet-sec"><h4>Or paste a link</h4></div>
-    <div class="chan-paste" style="margin-top:0"><input id="custom-target" class="input" placeholder="tv.youtube.com/watch/… or Prime link" autocapitalize="off" autocomplete="off" spellcheck="false" data-keep>
+    <div class="chan-paste" style="margin-top:0"><input id="custom-target" class="input" placeholder="YouTube TV, Prime, Peacock, Paramount+ or Apple TV link" autocapitalize="off" autocomplete="off" spellcheck="false" data-keep>
       <button class="btn btn--primary" data-act="set-target-custom" data-gid="${attr(gid)}">Use</button></div>
     <button class="btn btn--ghost btn--block" style="margin-top:14px" data-act="set-target" data-target="" data-gid="${attr(gid)}">${icon("undo")}Clear — auto-detect again</button>`;
 }

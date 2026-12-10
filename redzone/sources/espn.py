@@ -20,10 +20,11 @@ BASE = "https://site.api.espn.com/apis/site/v2/sports"
 PATH = {League.NFL: "football/nfl", League.NBA: "basketball/nba",
         League.NHL: "hockey/nhl", League.MLB: "baseball/mlb",
         League.NCAAM: "basketball/mens-college-basketball",
-        League.NCAAW: "basketball/womens-college-basketball", League.GOLF: "golf/pga"}
+        League.NCAAW: "basketball/womens-college-basketball", League.GOLF: "golf/pga",
+        League.SOCCER: "soccer/eng.1"}   # soccer: per competition, see sources/soccer.py
 PERIOD_S = {League.NFL: 900, League.NBA: 720, League.NHL: 1200, League.MLB: 0, League.NCAAM: 1200, League.NCAAW: 600,
-            League.GOLF: 0}
-OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.NCAAW: 300, League.GOLF: 0}
+            League.GOLF: 0, League.SOCCER: 2700}
+OT_S = {League.NFL: 600, League.NBA: 300, League.NHL: 300, League.MLB: 0, League.NCAAM: 300, League.NCAAW: 300, League.GOLF: 0, League.SOCCER: 900}
 # ESPN's image folders for college use "ncaa"; golf headshots are under "golf".
 IMG = {League.NCAAM: "ncaa", League.NCAAW: "ncaa"}
 

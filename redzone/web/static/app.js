@@ -6,17 +6,17 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=32";
-import { patch, flash } from "./rz-dom.js?v=32";
-import { icon } from "./rz-ui.js?v=32";
-import { startStream, act } from "./rz-api.js?v=32";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=32";
-import { renderNow, countdown } from "./rz-now.js?v=32";
-import { renderGames } from "./rz-games.js?v=32";
-import { renderBets } from "./rz-bets.js?v=32";
-import { renderLab, loadLab } from "./rz-lab.js?v=32";
-import { renderSettings, announce } from "./rz-settings.js?v=32";
-import { loadTeams } from "./rz-detail.js?v=32";
+} from "./rz-core.js?v=33";
+import { patch, flash } from "./rz-dom.js?v=33";
+import { icon } from "./rz-ui.js?v=33";
+import { startStream, act } from "./rz-api.js?v=33";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=33";
+import { renderNow, countdown } from "./rz-now.js?v=33";
+import { renderGames } from "./rz-games.js?v=33";
+import { renderBets } from "./rz-bets.js?v=33";
+import { renderLab, loadLab } from "./rz-lab.js?v=33";
+import { renderSettings, announce } from "./rz-settings.js?v=33";
+import { loadTeams } from "./rz-detail.js?v=33";
 
 const TABS = ["now", "games", "bets", "lab", "settings"];
 const SCREENS = { now: renderNow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };

@@ -54,6 +54,14 @@ class RouterTest {
         assertEquals(1, dev.viewed.size)
     }
 
+    @Test fun peacockParamountAndAppleTvCanBeOpened() {
+        for (pkg in listOf("com.peacocktv.peacockandroid", "com.cbs.ott", "com.apple.atve.amazon.appletv")) {
+            val r = router.handle(req("POST", "/view", """{"url":"https://www.peacocktv.com/watch/x","package":"$pkg"}"""))
+            assertEquals(200, r.status)
+        }
+        assertEquals(3, dev.viewed.size)
+    }
+
     @Test fun playbackKeysSeekAndText() {
         val pb = JSONObject(router.handle(req("GET", "/playback", query = mapOf("package" to "p"))).body)
         assertEquals("playing", pb.getString("state"))

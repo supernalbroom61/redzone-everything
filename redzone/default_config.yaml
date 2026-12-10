@@ -4,7 +4,7 @@
 
 mode:
   dry_run: true            # true = show what it WOULD do, never touch the TV
-  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, ncaaw: true, golf: true}
+  leagues: {nfl: true, nba: true, nhl: true, mlb: true, ncaam: true, ncaaw: true, soccer: true, golf: true}
 
 sunday_ticket: true        # you have NFL Sunday Ticket (+ RedZone) on YouTube TV
 market: raleigh-durham
@@ -19,10 +19,15 @@ teams:                     # your teams: biggest boost
   mlb: [WSH]
   ncaam: []                # teams to follow: your bracket picks (ESPN abbreviations, e.g. DUKE, UNC)
   ncaaw: []                # women's bracket picks (women's college counts NCAA tournament games only)
+  soccer: []               # soccer clubs (ESPN abbreviations, e.g. ARS, LIV)
 
 ncaam:                     # men's college basketball: March Madness
   scope: ranked            # which games count: tournament (NCAA tournament only) | ranked (+ top 25) | all
                            # the NCAA tournament and the teams you follow always count
+
+soccer:
+  competitions: [eng.1, uefa.champions, usa.1]   # ESPN slugs: Premier League, Champions League, MLS
+                           # (also: esp.1 LaLiga, ger.1, ita.1, fra.1, uefa.europa, eng.fa)
 
 golf:                      # PGA Tour: each tournament is one "game", watched for its leaderboard
   players: []              # golfers to follow: "ESPN id|Name" (pick them on the phone)
@@ -64,6 +69,8 @@ score:
     pick_in_trouble: 10    # college: a team you follow (your bracket pick) is behind in the 2nd half
     golfer: 6              # a golfer you follow is on the course
     golfer_contending: 20  # ...and within 3 shots of the lead on the weekend
+    fpl_player: 4          # each Fantasy Premier League player of yours in the match (captain counts double)
+    fpl_cap: 16            # most a match gets from your FPL players
     manual_boost: 15
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
@@ -85,6 +92,12 @@ score:
   ncaam:                   # runs on the NBA model (2nd half's last 10:00 = Q4), plus:
     upset_alert: 22        # an underdog (3+ seed lines, or 4+ point spread) ahead or within 4 late
                            # (women's college uses this too, on its four quarters)
+  soccer:
+    time: {early: 8, m30: 12, m60: 20, m75: 30, m85: 42, stoppage: 52, extra_time: 55, shootout: 75}
+    penalty: 45            # a penalty awarded and about to be taken (switch now: it's a minute or two away)
+    man_down: 8            # a team is down to 10 men
+    recent_goal: 10        # just scored (fades over goal_fade_s): the replays are worth seeing
+    goal_fade_s: 180
   golf:
     round: {r1: 12, r2: 16, r3: 28, r4: 45, playoff: 80}
     back_nine: 8           # final round, leaders on 10-14
@@ -144,6 +157,11 @@ fantasy:                   # follow your fantasy football players from game to g
     teams: []              # which of your fantasy teams to follow ("sleeper:<league id>", "espn:<league id>"); empty = all
     only: []               # just these of your starters (ESPN athlete id, or name); empty = all your starters
     players: []            # extra players to follow, on your fantasy team or not (Sleeper player ids)
+  fpl:                     # Fantasy Premier League: follow your squad from match to match
+    team_id: 0             # your FPL team id (the number in fantasy.premierleague.com/entry/<id>/...); 0 = off
+    players: []            # extra Premier League players to follow (FPL player ids)
+    bench: false           # follow your bench players too
+    cards: true            # banners for your players' yellow and red cards (they cost FPL points)
 
 screen:
   mic_calibration: false   # let the Mac's mic hear crowd roars to measure your delay (nothing is recorded)

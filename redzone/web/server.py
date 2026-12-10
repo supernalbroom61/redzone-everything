@@ -43,13 +43,30 @@ def _private(host: str | None) -> bool:
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip in ipaddress.ip_network("100.64.0.0/10")
 
 
+STREAMERS = {"peacock": r"peacocktv\.com/", "paramount": r"paramountplus\.com/", "appletv": r"tv\.apple\.com/"}
+
+
+def _flat_keys(d: dict, pre: str = "") -> list[str]:
+    out = []
+    for k, v in (d or {}).items():
+        key = f"{pre}{k}"
+        out += _flat_keys(v, key + ".") if isinstance(v, dict) else [key]
+    return out
+
+
 def _target_from_link(link: str) -> str | None:
-    """A pasted YouTube TV or Prime Video link -> tuner target."""
+    """A pasted YouTube TV, Prime Video, Peacock, Paramount+ or Apple TV link -> tuner target."""
     code = parse_yttv_link(link)
     if code:
         return f"youtubetv:ev:{code}"
     m = re.search(r"gti=(amzn1\.dv\.gti\.[0-9a-fA-F-]+)", link)
-    return f"prime:{m.group(1)}" if m else None
+    if m:
+        return f"prime:{m.group(1)}"
+    for app, host in STREAMERS.items():
+        m = re.search(r"https?://(?:www\.)?" + host + r"([^\s?#]+(?:\?[^\s#]*)?)", link.strip())
+        if m and m.group(1).strip("/"):
+            return f"{app}:{m.group(1).strip('/')}"
+    return None
 
 
 def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitable[Engine]] | None = None,
@@ -125,9 +142,12 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
     @app.post("/api/settings")
     async def set_settings(body: dict, engine: Engine = Depends(current)):
         try:
-            engine.cfg.update(body.get("changes") or {})
+            changes = body.get("changes") or {}
+            engine.cfg.update(changes)
         except ConfigError as e:
             return {"ok": False, "message": str(e)}
+        if any(str(k).startswith("fantasy.") for k in _flat_keys(changes)):
+            engine.refresh_fantasy()   # a new FPL team id / Sleeper name loads now, not at the next poll
         engine.broadcast()
         return {"ok": True, "message": "Saved"}
 
@@ -144,6 +164,14 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         if not pd:
             return {"ok": False, "message": "Couldn't load the player list (Sleeper unreachable)", "players": []}
         return {"ok": True, "players": sleeper.search(pd, q)}
+
+    @app.get("/api/fpl/players")
+    async def fpl_players(q: str = "", engine: Engine = Depends(current)):
+        """Search every Premier League player (FPL's list) to follow, in your FPL squad or not."""
+        from redzone.fantasy import fpl
+        if await engine.load_fpl_dir() is None:
+            return {"ok": False, "message": "Couldn't reach Fantasy Premier League", "players": []}
+        return {"ok": True, "players": fpl.search(engine.fpl_dir, q)}
 
     @app.get("/api/golf/players")
     async def golf_players(q: str = "", engine: Engine = Depends(current)):
@@ -176,7 +204,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         if isinstance(target, str) and ("://" in target or "gti=" in target):
             target = _target_from_link(target)
             if not target:
-                return {"ok": False, "message": "Couldn't read that link — paste a tv.youtube.com/watch/… or Prime link"}
+                return {"ok": False, "message": "Couldn't read that link — paste a YouTube TV, Prime, Peacock, Paramount+ or Apple TV link"}
         engine.channels.set_override(str(body.get("game_id")), target)
         engine.decide()
         engine.broadcast()
@@ -240,7 +268,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
 
     @app.get("/api/teams/{league}/{team_id}")
     async def team(league: str, team_id: str, engine: Engine = Depends(current)):
-        if league not in ("nfl", "nba", "nhl", "mlb", "ncaam", "ncaaw") or not team_id.isdigit():
+        if league not in ("nfl", "nba", "nhl", "mlb", "ncaam", "ncaaw", "soccer") or not team_id.isdigit():
             return JSONResponse({"ok": False, "message": "unknown team"}, status_code=404)
         return JSONResponse(json.loads(json.dumps(await engine.team_detail(league, team_id), default=str)))
 

@@ -23,6 +23,9 @@ object Apps {
             "com.amazon.amazonvideo.livingroom", "com.amazon.avod"),
         "youtube" to listOf("com.amazon.firetv.youtube", "com.google.android.youtube.tv"),
         "espn" to listOf("com.espn.gtv", "com.espn.score_center", "com.espn.androidtv", "com.espn.espnplus"),
+        "peacock" to listOf("com.peacocktv.peacockandroid", "com.peacock.peacockfiretv"),
+        "paramount" to listOf("com.cbs.ott", "com.cbs.app", "com.cbs.tve"),
+        "appletv" to listOf("com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"),
     )
     val ALLOWED: Set<String> = ROLES.values.flatten().toSet()
 

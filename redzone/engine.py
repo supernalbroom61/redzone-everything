@@ -26,6 +26,7 @@ from redzone.models import COLLEGE, GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
 from redzone.sources import espn, leagues
 from redzone.sources import golf as golfsrc
+from redzone.sources import soccer as soccersrc
 from redzone.sources.http import Fetcher
 from redzone.sources.merge import Merger
 from redzone.recorder import Recorder
@@ -59,6 +60,10 @@ class Engine:
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
         self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
+        self._fpl_boot = None        # (fetched at, bootstrap-static)
+        self.fpl_squad = None        # fantasy.fpl.Squad: your FPL team this gameweek
+        self.fpl_dir: dict = {}      # FPL player id -> FplPlayer (shared directory, from bootstrap-static)
+        self._fpl_memo = None
         self._follow_seen: deque = deque(maxlen=600)   # (game, play) already announced
         self._follow_memo: dict[str, str] = {}         # play id -> label, kept so a play stays tagged
         self.boosted: set[str] = set()
@@ -180,10 +185,60 @@ class Engine:
                 except Exception:
                     log.exception("Sleeper fantasy failed")
             self.fantasy_leagues = got
+            await self._load_fpl()
             if self.cfg.get("fantasy.follow.players") or user:
                 await self.load_player_dir()
-            await asyncio.sleep(300 if any(g.phase == Phase.LIVE for g in self.merger.games.values()) or not got
-                                else 900)
+            wait = 300 if any(g.phase == Phase.LIVE for g in self.merger.games.values()) or not got else 900
+            self._fantasy_wake = asyncio.Event()
+            try:
+                await asyncio.wait_for(self._fantasy_wake.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+
+    def refresh_fantasy(self) -> None:
+        """Settings changed (a new FPL team id, say): reload fantasy now instead of at the next poll."""
+        ev = getattr(self, "_fantasy_wake", None)
+        if ev is not None:
+            ev.set()
+
+    async def _load_fpl(self) -> None:
+        """Your Fantasy Premier League squad (and the player list, for searching and picks)."""
+        from redzone.fantasy import fpl
+        tid = int(self.cfg.get("fantasy.fpl.team_id", 0) or 0)
+        if not tid and not self.cfg.get("fantasy.fpl.players"):
+            self.fpl_squad = None
+            return
+        boot = await self.load_fpl_dir()
+        if boot is None:
+            self.fpl_squad = fpl.Squad(error="Couldn't reach Fantasy Premier League")
+            return
+        self.fpl_squad = await fpl.fetch(self.fetcher._client, tid, boot) if tid else None
+
+    async def load_fpl_dir(self) -> dict | None:
+        from redzone.fantasy import fpl
+        src = self.feed if self.feed is not None else self
+        if src._fpl_boot is None or time.time() - src._fpl_boot[0] > 6 * 3600:
+            try:
+                boot = await fpl.bootstrap(self.fetcher._client)
+                src._fpl_boot = (time.time(), boot)
+                src.fpl_dir = fpl.players_from(boot)
+            except Exception as e:
+                log.warning("FPL player list unavailable: %s", e)
+                if src._fpl_boot is None:
+                    return None
+        self.fpl_dir = src.fpl_dir
+        return src._fpl_boot[1]
+
+    @property
+    def fpl(self):
+        """The FPL players you follow: your squad (bench optional) plus any you picked."""
+        from redzone.fantasy import fpl
+        ids = tuple(str(x) for x in self.cfg.get("fantasy.fpl.players") or ())
+        bench = bool(self.cfg.get("fantasy.fpl.bench", False))
+        key = (id(self.fpl_squad), id(self.fpl_dir), ids, bench)
+        if self._fpl_memo is None or self._fpl_memo[0] != key:
+            self._fpl_memo = (key, fpl.with_picks(self.fpl_squad, self.fpl_dir, list(ids), bench))
+        return self._fpl_memo[1]
 
     async def load_player_dir(self) -> dict:
         from redzone.fantasy import sleeper
@@ -228,11 +283,17 @@ class Engine:
         if g.league == League.GOLF:
             self._golf_banners(g)
             return {}   # golf plays reach the feed after they've aired: banners only, nothing to chase
-        if self.fantasy is None or not self.cfg.get("fantasy.follow.enabled", True):
+        if not self.cfg.get("fantasy.follow.enabled", True):
             return {}
-        from redzone import fantasy
-        labels = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
-                                       str(self.cfg.get("fantasy.follow.opponent", "td_only")))
+        if g.league == League.SOCCER:
+            from redzone.fantasy import fpl
+            labels, emoji = fpl.follow_labels(self.fpl, g, bool(self.cfg.get("fantasy.fpl.cards", True))), "⚽"
+        elif self.fantasy is None:
+            return {}
+        else:
+            from redzone import fantasy
+            labels, emoji = fantasy.follow_labels(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
+                                                  str(self.cfg.get("fantasy.follow.opponent", "td_only"))), "🏈"
         for pid, label in labels.items():
             if (g.game_id, pid) in self._follow_seen:
                 continue
@@ -247,7 +308,7 @@ class Engine:
                 asyncio.get_running_loop().call_later(
                     max(0.0, wait - (time.time() - (g.last_play.wallclock if g.last_play and g.last_play.wallclock
                                                      else time.time()))),
-                    self.control.announce, f"🏈 {label} · {g.matchup}")
+                    self.control.announce, f"{emoji} {label} · {g.matchup}")
             except RuntimeError:
                 pass   # no event loop (tests, one-shot tools)
         if len(self._follow_memo) > 2000:
@@ -350,16 +411,19 @@ class Engine:
         async def one(g: GameState):
             every = self.cfg.get("polling.hot_s", 3) if g.game_id in hot else self.cfg.get("polling.live_s", 10)
             async with sem:
-                data = await self.fetcher.get_json(espn.summary_url(g.league, g.game_id), min_interval=every - 0.5)
+                data = await self.fetcher.get_json(self.summary_url(g), min_interval=every - 0.5)
             if not data:
                 self.merger.record_error("espn_summary")
                 return
             if data is self.summaries.get(g.game_id):
                 return  # cached copy, nothing new
             try:
-                plays = espn.flatten_plays(g.league, data)
-                s = espn.parse_summary(g.league, data, plays=plays)
-                self.recorder.plays(g, plays, "espn_summary")
+                if g.league == League.SOCCER:
+                    s = soccersrc.parse_summary(g.competition, data, time.time())
+                else:
+                    plays = espn.flatten_plays(g.league, data)
+                    s = espn.parse_summary(g.league, data, plays=plays)
+                    self.recorder.plays(g, plays, "espn_summary")
             except Exception:
                 log.exception("summary parse failed %s", g.game_id)
                 s = None
@@ -378,7 +442,7 @@ class Engine:
         for gid in [gid for gid in self.summaries
                     if self.merger.games.get(gid) and self.merger.games[gid].phase == Phase.POST]:
             g = self.merger.games[gid]
-            data = await self.fetcher.get_json(espn.summary_url(g.league, gid), min_interval=0)
+            data = await self.fetcher.get_json(self.summary_url(g), min_interval=0)
             if data:
                 try:
                     self.recorder.archive(g, data)
@@ -424,7 +488,23 @@ class Engine:
             log.exception("extra_hot failed")
         return hot
 
+    def soccer_comps(self) -> list[str]:
+        return [str(c) for c in self.cfg.get("soccer.competitions") or []] or ["eng.1"]
+
+    def summary_url(self, g: GameState) -> str:
+        if g.league == League.SOCCER:
+            return soccersrc.summary_url(g.competition or "eng.1", g.game_id)
+        return espn.summary_url(g.league, g.game_id)
+
     async def _scoreboard(self, lg: League) -> list[GameState] | None:
+        if lg == League.SOCCER:
+            comps = self.soccer_comps()
+            boards = await asyncio.gather(*(self.fetcher.get_json(soccersrc.scoreboard_url(c), min_interval=10)
+                                            for c in comps), return_exceptions=True)
+            if all(isinstance(b, Exception) or not b for b in boards):
+                return None
+            return [g for c, b in zip(comps, boards) if b and not isinstance(b, Exception)
+                    for g in soccersrc.parse_scoreboard(c, b, time.time())]
         golf = lg == League.GOLF
         data = await self.fetcher.get_json(espn.scoreboard_url(lg), min_interval=20 if golf else 8)
         if not data:
@@ -519,6 +599,15 @@ class Engine:
                     b = (b[0] + pb[0], f"{b[1]} · {pb[1]}")
                 if b or pb:
                     fan[g.game_id] = b or pb
+        squad = self.fpl
+        if squad is not None and squad.players:
+            from redzone.fantasy import fpl
+            per, cap = self.cfg.get("score.personal.fpl_player", 4), self.cfg.get("score.personal.fpl_cap", 16)
+            for g in self.merger.games.values():
+                if g.league == League.SOCCER:
+                    b = fpl.boost(squad, g, per, cap)
+                    if b:
+                        fan[g.game_id] = b
         golfers = self.personal_golfers()
         return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted),
                         golfers=golfers)
@@ -832,18 +921,24 @@ class Engine:
             return views.golf_detail(g, self.game_item(gid), self.personal_golfers())
         summary = self.summaries.get(gid)
         if summary is None:
-            summary = await self.fetcher.get_json(espn.summary_url(g.league, gid), min_interval=60)
+            summary = await self.fetcher.get_json(self.summary_url(g), min_interval=60)
+        if g.league == League.SOCCER:
+            return views.soccer_detail(g, summary, self.game_item(gid), self.fpl)
         return views.game_detail(g, summary, self.game_item(gid))
 
     async def teams(self) -> dict:
-        return await views.teams(self.fetcher, self.cfg.get("teams") or {})
+        return await views.teams(self.fetcher, self.cfg.get("teams") or {}, self.soccer_comps())
 
     async def team_detail(self, league: str, team_id: str) -> dict:
         lg = League(league)
         gid = next((x.game_id for x in self.merger.games.values()
                     if x.league == lg and team_id in (x.home.id, x.away.id)), None)
+        path = None
+        if lg == League.SOCCER:
+            g = self.merger.games.get(gid) if gid else None
+            path = f"soccer/{(g.competition if g and g.competition else self.soccer_comps()[0])}"
         return await views.team_detail(self.fetcher, lg, team_id, self.cfg.get("teams") or {},
-                                       self.game_item(gid) if gid else None)
+                                       self.game_item(gid) if gid else None, path)
 
     def snapshot(self) -> dict:
         dec = self.decider
@@ -895,7 +990,26 @@ class Engine:
             "bets": self.bets_view(), "feedback": self.store.feedback_counts(),
             "fantasy": self._fantasy_view(),
             "follow": self._follow_view(),
+            "fpl": self._fpl_view(),
         }
+
+    def _fpl_view(self) -> dict | None:
+        from redzone.fantasy import fpl
+        sq = self.fpl
+        tid = int(self.cfg.get("fantasy.fpl.team_id", 0) or 0)
+        if sq is None and not tid:
+            return None
+        sq = sq or self.fpl_squad
+        live = {p.id for g in self.merger.games.values() if g.league == League.SOCCER and g.phase == Phase.LIVE
+                for p in fpl.in_match(sq, g)} if sq else set()
+        return {"team_id": tid, "manager": sq.manager if sq else "", "team": sq.team_name if sq else "",
+                "gameweek": sq.gameweek if sq else None, "points": sq.points if sq else None,
+                "error": sq.error if sq else "",
+                "players": [{"id": p.id, "name": p.name, "web_name": p.web_name, "pos": p.pos, "team": p.team,
+                             "captain": p.captain, "vice": p.vice, "bench": p.bench, "picked": p.picked,
+                             "points": p.points, "playing": p.id in live} for p in (sq.players if sq else [])],
+                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)
+                         if getattr(self.merger.games.get(gid), "league", None) == League.SOCCER]}
 
     def _fantasy_view(self) -> dict | None:
         f = self.fantasy

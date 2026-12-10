@@ -25,10 +25,11 @@ _RULES = {
     League.NBA: [(3, None, 30), (4, 720, 25), (4, 540, 20), (4, 360, 15), (4, 120, 10), (4, 35, 7)],
     League.NHL: [(2, None, 5), (3, None, 4), (3, 600, 3)],
     League.MLB: [(5, None, 8), (7, None, 6), (9, None, 5)],
+    League.SOCCER: [(2, 1200, 3), (2, 300, 2)],   # 3 up from the 70th minute, 2 up from the 85th
 }
 # How much closer it has to get before it's live again (avoids flickering at the line).
-_HYSTERESIS = {League.NFL: 8, League.NBA: 6, League.NHL: 1, League.MLB: 2}
-_REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9}
+_HYSTERESIS = {League.NFL: 8, League.NBA: 6, League.NHL: 1, League.MLB: 2, League.SOCCER: 1}
+_REGULATION = {League.NFL: 4, League.NBA: 4, League.NHL: 3, League.MLB: 9, League.SOCCER: 2}
 
 
 def threshold(g: GameState) -> int | None:

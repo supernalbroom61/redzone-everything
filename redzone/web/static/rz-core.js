@@ -3,8 +3,8 @@
 
 export const Q = new URLSearchParams(location.search);
 export const MOCK = Q.has("mock");
-export const LEAGUES = ["nfl", "nba", "nhl", "mlb", "ncaam", "ncaaw", "golf"];
-export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaam: "Men's NCAA", ncaaw: "Women's NCAA", golf: "Golf" };
+export const LEAGUES = ["nfl", "nba", "nhl", "mlb", "ncaam", "ncaaw", "soccer", "golf"];
+export const LEAGUE_NAME = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", ncaam: "Men's NCAA", ncaaw: "Women's NCAA", soccer: "Soccer", golf: "Golf" };
 export const COLLEGE = ["ncaam", "ncaaw"];
 export const TEAM_LEAGUES = LEAGUES.filter((lg) => lg !== "golf");   // golf: you follow golfers, not teams
 const LOGO_KEY = { ncaam: "ncaa", ncaaw: "ncaa", golf: "pga" };
@@ -230,7 +230,8 @@ export function settleImages(root) {
 }
 export const teamLogoUrl = (t, dark = isDark()) => (t ? (dark ? t.logo_dark || t.logo : t.logo || t.logo_dark) : "") || "";
 export const leagueLogoUrl = (lg, dark = isDark()) =>
-  LEAGUES.includes(lg) ? `https://a.espncdn.com/i/teamlogos/leagues/${dark ? "500-dark" : "500"}/${LOGO_KEY[lg] || lg}.png` : "";
+  lg === "soccer" ? `https://a.espncdn.com/i/leaguelogos/soccer/${dark ? "500-dark" : "500"}/23.png`
+  : LEAGUES.includes(lg) ? `https://a.espncdn.com/i/teamlogos/leagues/${dark ? "500-dark" : "500"}/${LOGO_KEY[lg] || lg}.png` : "";
 
 /* ---------- game helpers ---------- */
 export const games = () => arr(app.S && app.S.games);
@@ -268,6 +269,7 @@ export function periodLabel(g) {
   }
   if (lg === "nhl") return p <= 3 ? ordinal(p) : p === 4 ? "OT" : "SO";
   if (lg === "golf") return `Round ${p}`;
+  if (lg === "soccer") return p <= 2 ? `${ordinal(p)} half` : p <= 4 ? "Extra time" : "Penalties";
   if (lg === "ncaam") return p <= 2 ? `${ordinal(p)} half` : p === 3 ? "OT" : `${p - 2}OT`;
   if (p <= 4) return `Q${p}`;
   return p === 5 ? "OT" : `${p - 4}OT`;

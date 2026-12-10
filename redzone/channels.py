@@ -40,12 +40,19 @@ NETWORKS = {
     "monumental": "monumental", "monumental sports network": "monumental", "msn": "monumental",
     "golf channel": "golf", "golf": "golf", "gc": "golf", "pga tour live": "espnplus", "paramount+": "paramount",
     "peacock": "peacock", "netflix": "netflix", "apple tv": "appletv", "max": "max", "hbo max": "max",
+    "usa network": "usa", "paramount plus": "paramount", "cbs sports golazo network": "paramount",
+    "apple tv+": "appletv", "mls season pass": "appletv", "apple mls season pass": "appletv",
+    "peacock premium": "peacock",
 }
 # Where each channel key is watchable for you.
 APP_FOR = {
     "prime": "prime", "leaguepass": "prime", "monumental": "prime",
-    "peacock": None, "netflix": None, "appletv": None, "max": None, "espnplus": "youtubetv_event", "paramount": None,
+    "netflix": None, "max": None, "espnplus": "youtubetv_event",
+    # Streaming-only (most Premier League on Peacock, Champions League on Paramount+, MLS on Apple TV):
+    # tunable once you paste the game's link on the phone (they publish no schedule we can read).
+    "peacock": "stream", "paramount": "stream", "appletv": "stream",
 }
+STREAM_APPS = {"peacock": "Peacock", "paramount": "Paramount+", "appletv": "Apple TV"}
 # Regional sports networks: blacked out here, so out-of-market games go to League Pass (NBA) / ESPN+ (NHL).
 RSN_HINTS = ("sn", "sports net", "sportsnet", "fanduel", "nesn", "msg", "scripps", "dsn", "marquee", "yes",
              "spectrum", "altitude", "root", "bally", "chsn", "kunpd", "victory", "kcop", "kmcc", "gulf coast")
@@ -151,6 +158,9 @@ class ChannelMap:
         for n in nets:
             if APP_FOR.get(n) == "prime":
                 return self._prime(g, n, describe(f"prime:{n}"), "sure" if n == "prime" else "likely")
+        for n in nets:
+            if APP_FOR.get(n) == "stream" and not any(APP_FOR.get(x, "youtubetv") == "youtubetv" for x in nets):
+                return Where(f"{n}:", f"{STREAM_APPS[n]} (paste the game's link on the phone)", "likely", False)
         if "espnplus" in nets or (lg == League.NHL and not nets):
             return self._espnplus(g)
 
@@ -236,7 +246,7 @@ class ChannelMap:
             return rest in self.codes
         if app == "prime":
             return rest.startswith("amzn1.")
-        if app == "espn":
+        if app == "espn" or app in STREAM_APPS:
             return bool(rest)
         return False
 
@@ -283,6 +293,8 @@ def describe(target: str | None) -> str:
         return {"leaguepass": "NBA League Pass · Prime", "monumental": "Monumental · Prime"}.get(rest, "Prime Video")
     if app == "espn":
         return "ESPN+ · ESPN app"
+    if app in STREAM_APPS:
+        return STREAM_APPS[app]
     return target
 
 

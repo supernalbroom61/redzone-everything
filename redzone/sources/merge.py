@@ -142,7 +142,7 @@ def _fill_gaps(dst: GameState, src: GameState) -> GameState:
             setattr(dst, attr, getattr(src, attr))
     if not dst.broadcasts and src.broadcasts:
         dst.broadcasts = list(src.broadcasts)
-    for attr in ("leaders", "venue_info", "odds_text", "status_text", "venue", "round_name", "event_name",
+    for attr in ("leaders", "venue_info", "odds_text", "status_text", "venue", "round_name", "event_name", "competition",
                  "leaderboard"):
         if not getattr(dst, attr) and getattr(src, attr):
             setattr(dst, attr, copy.copy(getattr(src, attr)))

@@ -25,6 +25,7 @@ _K = {
     League.NBA: [(3, 1.0, 1.0), (5, 0.95, 0.95), (8, 0.8, 0.8), (12, 0.55, 0.85), (20, 0.3, 0.65), (999, 0.05, 0.05)],
     League.NHL: [(0, 1.0, 1.0), (1, 0.9, 0.9), (2, 0.5, 0.8), (999, 0.15, 0.5)],
     League.MLB: [(1, 1.0, 1.0), (2, 0.85, 0.85), (3, 0.65, 0.65), (5, 0.35, 0.35), (999, 0.1, 0.1)],
+    League.SOCCER: [(0, 1.0, 1.0), (1, 0.9, 0.85), (2, 0.4, 0.65), (999, 0.12, 0.35)],
 }
 
 
@@ -49,7 +50,8 @@ def hoops_view(g: GameState) -> GameState:
 def is_late(g: GameState) -> bool:
     g = hoops_view(g)
     p = g.period or 0
-    return {League.NFL: p >= 4, League.NBA: p >= 4, League.NHL: p >= 3, League.MLB: p >= 7}.get(g.league, False)
+    return {League.NFL: p >= 4, League.NBA: p >= 4, League.NHL: p >= 3, League.MLB: p >= 7,
+            League.SOCCER: p >= 2}.get(g.league, False)
 
 
 def closeness(g: GameState) -> float:
@@ -79,6 +81,12 @@ def crunch_time(g: GameState) -> bool:
       Golf: a playoff"""
     if g.league == League.GOLF:
         return g.phase == Phase.LIVE and g.period_type == "playoff"
+    if g.league == League.SOCCER:
+        # Soccer: 85th minute on within a goal, extra time, penalties.
+        d = g.score_diff
+        p = g.period or 0
+        return g.phase == Phase.LIVE and d is not None and (
+            p >= 3 or (p == 2 and g.clock_s is not None and g.clock_s <= 300 and abs(d) <= 1))
     g = hoops_view(g)
     if g.phase != Phase.LIVE:
         return False
@@ -211,7 +219,7 @@ class Scorer:
 
         v = hoops_view(g)   # college basketball runs on the NBA model
         fn = {League.NFL: _nfl, League.NBA: _nba, League.NHL: _nhl, League.MLB: _mlb, League.NCAAM: _college,
-              League.NCAAW: _college}[g.league]
+              League.NCAAW: _college, League.SOCCER: _soccer}[g.league]
         m, parts, lock, pre = fn(g, h, k, now, c)
         # Garbage time: decided games stop competing for the TV — your team's included.
         was = h.garbage
@@ -583,6 +591,47 @@ def _college(g, h, k, now, c):
         parts.append((bonus + 30, phrase))
         if final_period(g) and clk is not None and clk <= 240 and level >= 0.5 and pre is None:
             pre = "upset brewing"
+    return m, parts, lock, pre
+
+
+def _soccer(g, h, k, now, c):
+    """Soccer: late and level beats early and lopsided; red cards and a penalty about to be taken add a lot."""
+    w = c.get("score.soccer.time") or {}
+    p, clk, sit = g.period or 0, g.clock_s, g.situation
+    minute = sit.minute or 0
+    if g.period_type == "SO":
+        t = w.get("shootout", 75)
+    elif p >= 3:
+        t = w.get("extra_time", 55)
+    elif p == 2 and clk is not None and clk <= 0:
+        t = w.get("stoppage", 52)
+    elif minute >= 85:
+        t = w.get("m85", 42)
+    elif minute >= 75:
+        t = w.get("m75", 30)
+    elif minute >= 60:
+        t = w.get("m60", 20)
+    elif minute >= 30:
+        t = w.get("m30", 12)
+    else:
+        t = w.get("early", 8)
+    pen = c.get("score.soccer.penalty", 45) if sit.penalty_for else 0.0
+    red = c.get("score.soccer.man_down", 8) if sit.men_down else 0.0
+    goal = c.get("score.soccer.recent_goal", 10) * _fade(h.run_at, now, c.get("score.soccer.goal_fade_s", 180))
+    m = k * t + pen + red + goal
+    when = ("penalties" if g.period_type == "SO" else "extra time" if p >= 3 else
+            f"{minute}'+{sit.added}" if sit.added else f"{minute}'" if minute else f"half {p}")
+    parts = [(t, _lead_phrase(g)), (t, when)]
+    if sit.penalty_for:
+        parts.append((pen + 40, f"{sit.penalty_for} penalty coming"))
+    if sit.men_down:
+        parts.append((red + 15, f"{sit.men_down} down to 10 men"))
+    if goal >= 3:
+        parts.append((goal + 20, "just scored"))
+    if g.round_name:
+        parts.append((3, g.round_name))
+    lock = "penalty" if sit.penalty_for else ("penalty shootout" if g.period_type == "SO" else None)
+    pre = "penalty kick" if sit.penalty_for else None
     return m, parts, lock, pre
 
 

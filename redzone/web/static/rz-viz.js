@@ -1,11 +1,11 @@
 /* RedZone Everything — sports graphics: NFL field, MLB diamond, NHL rink, period progress,
    win-probability bar + sparkline, linescore. All inline SVG/HTML, sized by the container. */
 
-import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=32";
-import { logo } from "./rz-ui.js?v=32";
+import { attr, esc, num, clamp, get, arr, ordinal, raw, pairInks, teamBy } from "./rz-core.js?v=33";
+import { logo } from "./rz-ui.js?v=33";
 
-const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2, ncaaw: 4 };
-const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20, ncaaw: 10 };
+const REG = { nfl: 4, nba: 4, nhl: 3, mlb: 9, ncaam: 2, ncaaw: 4, soccer: 2 };
+const PERIOD_MIN = { nfl: 15, nba: 12, nhl: 20, ncaam: 20, ncaaw: 10, soccer: 45 };
 
 /** League-appropriate live situation graphic, or "" when there is nothing to draw. */
 export function situation(g, { dark = true } = {}) {
@@ -15,7 +15,7 @@ export function situation(g, { dark = true } = {}) {
   if (lg === "mlb") return diamond(g);
   if (lg === "nhl") return rink(g) + progress(g);
   if (lg === "nba") return court(g);
-  if (lg === "ncaam" || lg === "ncaaw") return progress(g);
+  if (lg === "ncaam" || lg === "ncaaw" || lg === "soccer") return progress(g);
   return "";
 }
 
@@ -159,8 +159,11 @@ export function progress(g) {
   const per = num(g && g.period, 0);
   if (!PERIOD_MIN[lg] || !per) return "";
   const m = String((g && g.clock) || "").match(/^(\d+):(\d\d)/);
-  const left = m ? +m[1] * 60 + +m[2] : null;
   const len = PERIOD_MIN[lg] * 60;
+  const mins = num(get(g, "situation.minute"), NaN);   // soccer counts up: 83' is 7 minutes left in the 2nd half
+  const start = [0, 0, 45, 90, 105][per] ?? 0;
+  const left = lg === "soccer" ? (Number.isFinite(mins) ? Math.max(0, (start + (per > 2 ? 15 : 45) - mins) * 60) : null)
+    : m ? +m[1] * 60 + +m[2] : null;
   const segs = [];
   const total = Math.max(n, per);
   for (let i = 1; i <= total; i++) {
@@ -169,7 +172,7 @@ export function progress(g) {
   }
   const labels = Array.from({ length: total }, (_, i) => {
     const k = i + 1;
-    const t = lg === "nhl" ? (k <= 3 ? ordinal(k) : "OT") : lg === "ncaam" ? (k <= 2 ? `H${k}` : "OT") : k <= 4 ? `Q${k}` : "OT";
+    const t = lg === "nhl" ? (k <= 3 ? ordinal(k) : "OT") : lg === "ncaam" || lg === "soccer" ? (k <= 2 ? `H${k}` : k <= 4 ? "ET" : "PEN") : k <= 4 ? `Q${k}` : "OT";
     return `<span class="${k === per ? "on" : ""}">${t}</span>`;
   }).join("");
   return `<div class="sit sit--prog"><div class="prog" style="--n:${total}">${segs.join("")}</div><div class="prog-labels" style="--n:${total}">${labels}</div></div>`;

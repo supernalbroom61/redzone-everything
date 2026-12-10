@@ -3,9 +3,9 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=32";
-import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=32";
-import { situation, wpBar } from "./rz-viz.js?v=32";
+} from "./rz-core.js?v=33";
+import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=33";
+import { situation, wpBar } from "./rz-viz.js?v=33";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {
@@ -244,6 +244,26 @@ function teamColorByAbbr(abbr) {
   const t = app.teams && Array.isArray(app.teams.nfl) ? app.teams.nfl.find((x) => x.abbr === abbr) : null;
   return t ? ink(t) : "#4a5163";
 }
+const feedEmoji = (x) => (/^your golfer/i.test(String(x.label)) ? "⛳"
+  : get(games().find((g) => (g.id || g.game_id) === x.game), "league") === "soccer" ? "⚽" : "🏈");
+/** Fantasy Premier League: your squad this gameweek, who's playing now, and their goals/assists/cards. */
+export function fplCard(f) {
+  if (!f) return "";
+  if (f.error && !arr(f.players).length) {
+    return `<div class="card fan fan--err" data-key="fpl"><div class="t1" style="font:650 15px/1.25 var(--font-ui)">FPL isn't connected</div>
+      <div class="t2" style="font-size:13px;color:var(--text-2);margin-top:3px">${esc(f.error)}</div>
+      <button class="btn btn--sm btn--block" style="margin-top:12px" data-act="go-fpl">Set up FPL</button></div>`;
+  }
+  const ps = arr(f.players);
+  const playing = ps.filter((p) => p.playing).length;
+  return `<div class="card fan" data-key="fpl">
+    <div class="row" style="gap:10px;align-items:baseline"><div class="grow"><div class="t1 ell" style="font:650 15px/1.25 var(--font-ui)">⚽ ${esc(f.team || "Your FPL squad")}</div>
+      <div class="t2 muted" style="font-size:12.5px">${f.gameweek ? `Gameweek ${esc(f.gameweek)}` : "Fantasy Premier League"}${playing ? ` · ${playing} playing now` : ""}</div></div>
+      ${f.points != null ? `<b class="fan-pts lead">${esc(f.points)}</b>` : ""}</div>
+    ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">⚽ ${esc(x.label)}</div>`).join("")}
+    <div class="fan-st">${ps.slice(0, 15).map((p) => `<span class="fan-p ${p.playing ? "mine" : ""}"${p.bench ? ' style="opacity:.6"' : ""}>${avatarInit({ name: p.web_name || p.name }, "#3d195b")}<span class="ell"><b>${esc(p.web_name || p.name)}${p.captain ? " (C)" : p.vice ? " (V)" : ""}</b><small>${esc(p.pos)} · ${esc(p.team)}${p.points != null ? ` · ${esc(p.points)} pts` : ""}</small></span></span>`).join("")}</div>
+  </div>`;
+}
 export function fantasyCard(f) {
   if (!f) return "";
   if (f.error) {
@@ -255,7 +275,7 @@ export function fantasyCard(f) {
   if (f.has_matchup === false) {   // just players you picked, no fantasy league
     const picked = arr(f.starters).filter((p) => p.picked);
     return `<div class="card fan" data-key="fan"><div class="t1" style="font:650 15px/1.25 var(--font-ui)">Following ${picked.length} player${picked.length === 1 ? "" : "s"}</div>
-      ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${/^your golfer/i.test(String(x.label)) ? "⛳" : "🏈"} ${esc(x.label)}</div>`).join("")}
+      ${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${feedEmoji(x)} ${esc(x.label)}</div>`).join("")}
       <div class="fan-st">${picked.slice(0, 8).map((p) => `<span class="fan-p mine">${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div></div>`;
   }
   const my = num(f.my_points, NaN), op = num(f.opp_points, NaN);
@@ -271,7 +291,7 @@ export function fantasyCard(f) {
       <div class="fan-side fan-side--opp"><span class="fan-who">Opponent</span><span class="fan-nm ell">${esc(f.opponent, "Opponent")}</span><b class="fan-pts ${both && lead < 0 ? "lead" : ""}">${pts(op)}</b></div>
     </div>
     <div class="fan-bar" style="--p:${share.toFixed(1)}"><i></i></div>
-    ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${/^your golfer/i.test(String(x.label)) ? "⛳" : "🏈"} ${esc(x.label)}</div>`).join("")}</div>` : ""}
+    ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${feedEmoji(x)} ${esc(x.label)}</div>`).join("")}</div>` : ""}
     ${arr(f.leagues).length > 1 ? `<div class="t2 muted" style="font-size:12px;margin-top:8px">Following ${arr(f.leagues).filter((l) => !l.error).length} leagues</div>` : ""}
     ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}"${p.picked ? ' title="You picked this player"' : ""}>${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
   </div>`;

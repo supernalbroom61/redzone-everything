@@ -19,10 +19,10 @@ from dataclasses import dataclass, field
 from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
 
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
-CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF}
+CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF, League.SOCCER}
 FEED_LAG_GUESS_S = 6.0  # used only when a feed gives no wallclock
 PLAY_LEN_S = {League.NFL: 10.0, League.MLB: 8.0, League.NBA: 0.0, League.NHL: 0.0, League.NCAAM: 0.0, League.NCAAW: 0.0,
-              League.GOLF: 0.0}
+              League.GOLF: 0.0, League.SOCCER: 0.0}
 AFTER_PLAY_BUFFER_S = 3.0
 FIRST_POLL_RECENT_S = 60.0  # on a game's first poll, plays newer than this may not have aired yet
 # [mid-play guard] A play with no wallclock happened somewhere in [arrived - MAX, arrived - MIN].
@@ -212,7 +212,7 @@ class Timeline:
             if first_poll and _t(p, now) < now - FIRST_POLL_RECENT_S:
                 continue
             # In basketball every basket "scores"; only flag true highlights there.
-            big = p.kind in ("td", "turnover", "goal", "hr") or (
+            big = p.kind in ("td", "turnover", "goal", "hr", "red_card") or (
                 p.scoring and self.league not in (League.NBA, League.NCAAM, League.NCAAW, League.GOLF))
             lo, hi = _bounds(p, now, prev_fresh)
             fl = (follow or {}).get(p.id) or p.follow
