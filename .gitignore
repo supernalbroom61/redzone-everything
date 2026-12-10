@@ -5,3 +5,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .claude/
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

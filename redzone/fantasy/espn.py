@@ -1,4 +1,4 @@
-"""ESPN Fantasy Football: boost games where your (or your opponent's) starters are about to score.
+"""ESPN Fantasy Football: your matchup's starters (who to follow) and the live score.
 
 Setup (one time, ~5 minutes):
   1. Settings → Fantasy: paste your league ID (the number in your league's URL: ...leagueId=12345).
@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
 
 import httpx
 
-from redzone.models import GameState, League, Phase
 from redzone.tv import _env
+
+from redzone.fantasy import Matchup, Starter
 
 log = logging.getLogger(__name__)
 API = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leagues/{league}"
@@ -26,25 +26,6 @@ PRO_TEAM = {1: "ATL", 2: "BUF", 3: "CHI", 4: "CIN", 5: "CLE", 6: "DAL", 7: "DEN"
             29: "CAR", 30: "JAX", 33: "BAL", 34: "HOU"}
 POSITION = {1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K", 16: "D/ST"}
 BENCH_SLOTS = {20, 21}  # bench, IR
-
-
-@dataclass
-class Starter:
-    name: str
-    pos: str
-    team: str          # NFL abbr
-    mine: bool
-
-
-@dataclass
-class Matchup:
-    me: str = ""
-    opponent: str = ""
-    my_points: float | None = None
-    opp_points: float | None = None
-    starters: list[Starter] = field(default_factory=list)
-    fetched: float = 0.0
-    error: str = ""
 
 
 async def fetch(client: httpx.AsyncClient, league_id: str, season: int, team_id: int | None = None) -> Matchup:
@@ -70,7 +51,9 @@ async def fetch(client: httpx.AsyncClient, league_id: str, season: int, team_id:
     except ValueError:
         m.error = "fantasy returned something that isn't JSON"
         return m
-    return parse(d, team_id, (_env("ESPN_SWID") or "").upper())
+    m = parse(d, team_id, (_env("ESPN_SWID") or "").upper())
+    m.provider, m.league = "espn", (d.get("settings") or {}).get("name") or f"ESPN {league_id}"
+    return m
 
 
 def parse(d: dict, team_id: int | None, swid: str) -> Matchup:
@@ -100,8 +83,9 @@ def parse(d: dict, team_id: int | None, swid: str) -> Matchup:
             p = (e.get("playerPoolEntry") or {}).get("player") or {}
             abbr = PRO_TEAM.get(p.get("proTeamId"))
             if abbr:
+                # ESPN fantasy player ids are ESPN athlete ids.
                 m.starters.append(Starter(p.get("fullName") or "", POSITION.get(p.get("defaultPositionId"), ""),
-                                          abbr, mine))
+                                          abbr, mine, str(p.get("id") or "") if (p.get("id") or 0) > 0 else ""))
     return m
 
 
@@ -115,21 +99,3 @@ def _pts(side: dict) -> float | None:
 
 def _name(t: dict) -> str:
     return t.get("name") or f"{t.get('location', '')} {t.get('nickname', '')}".strip() or t.get("abbrev", "")
-
-
-def boosts(m: Matchup | None, g: GameState, mine_pts: float, opp_pts: float) -> tuple[float, str] | None:
-    """(points, label) when one of the matchup's starters is with the ball in the red zone."""
-    if m is None or g.league != League.NFL or g.phase != Phase.LIVE:
-        return None
-    s = g.situation
-    if not s.possession or s.yards_to_goal is None or s.yards_to_goal > 20:
-        return None
-    best = None
-    for st in m.starters:
-        if st.team != s.possession or st.pos in ("D/ST", "K"):
-            continue
-        pts = mine_pts if st.mine else opp_pts
-        label = f"{'your' if st.mine else 'their'} {st.pos} {st.name.split()[-1]} in the red zone"
-        if best is None or pts > best[0]:
-            best = (pts, label)
-    return best

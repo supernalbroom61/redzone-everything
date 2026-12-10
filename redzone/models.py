@@ -80,6 +80,9 @@ class Play:
     wallclock: float | None = None # when it happened, per the feed (epoch s)
     seen_at: float | None = None
     source: str = ""
+    athletes: list[str] = field(default_factory=list)  # ESPN athlete ids named in the play (who did it first)
+    yards: int | None = None       # NFL: yards gained on the play
+    follow: str = ""               # set by fantasy: "your WR Chase: 34-yd catch" when a followed player made it
 
 
 @dataclass

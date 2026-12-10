@@ -10,6 +10,7 @@ import json
 import logging
 import subprocess
 import time
+from collections import deque
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -58,7 +59,9 @@ class Engine:
         self.recorder = Recorder()
         self._last_snapshot = 0.0
         self.mic = None
-        self.fantasy = None   # latest fantasy.Matchup
+        self.fantasy = None   # latest fantasy.Matchup (all your leagues merged)
+        self.fantasy_leagues: list = []   # one fantasy.Matchup per league, for the phone page
+        self.fantasy_feed: deque = deque(maxlen=30)   # (time, game_id, label): your players' recent plays
         self._suspended_focus: tuple | None = None   # (game, mode) paused for garbage time
         self._mic_used: set[tuple[str, float]] = set()
         self._last_mic = 0.0
@@ -136,18 +139,47 @@ class Engine:
         return n
 
     async def _fantasy_loop(self) -> None:
-        """ESPN fantasy lineup + live matchup score, every 5 minutes (only if a league is set)."""
+        """Your fantasy lineups (ESPN and/or Sleeper) + live matchup scores, every 5 minutes."""
         from redzone import fantasy
+        from redzone.fantasy import sleeper
         while True:
+            got = []
             lid = str(self.cfg.get("fantasy.league_id", "") or "").strip()
+            user = str(self.cfg.get("fantasy.sleeper.username", "") or "").strip()
             if lid:
                 try:
                     tid = self.cfg.get("fantasy.team_id", 0) or None
-                    self.fantasy = await fantasy.fetch(self.fetcher._client, lid,
-                                                       int(self.cfg.get("fantasy.season", 2026)), tid)
+                    got.append(await fantasy.fetch(self.fetcher._client, lid,
+                                                   int(self.cfg.get("fantasy.season", 2026)), tid))
                 except Exception:
-                    log.exception("fantasy failed")
-            await asyncio.sleep(300)
+                    log.exception("ESPN fantasy failed")
+            if user:
+                try:
+                    got += await sleeper.fetch(self.fetcher._client, user,
+                                               str(self.cfg.get("fantasy.sleeper.league_id", "") or ""))
+                except Exception:
+                    log.exception("Sleeper fantasy failed")
+            self.fantasy_leagues = got
+            self.fantasy = fantasy.merge(got)
+            await asyncio.sleep(300 if any(g.phase == Phase.LIVE for g in self.merger.games.values()) or not got
+                                else 900)
+
+    def _follow_players(self, g) -> None:
+        """Tag plays made by players you follow, before the timeline sees them (they become chase/replay events)."""
+        if self.fantasy is None or not self.cfg.get("fantasy.follow.enabled", True):
+            return
+        from redzone import fantasy
+        for label in fantasy.tag_plays(self.fantasy, g, int(self.cfg.get("fantasy.follow.min_yards", 15)),
+                                       str(self.cfg.get("fantasy.follow.opponent", "td_only"))):
+            self.fantasy_feed.append((time.time(), g.game_id, label))
+            log.info("fantasy: %s (%s)", label, g.matchup)
+            # The feed is ~30 s ahead of your stream: hold the banner until the play has aired, no spoilers.
+            w = self.where.get(g.game_id)
+            wait = self.delays.get(getattr(w, "target", None) or "unknown").mu + 8.0
+            asyncio.get_running_loop().call_later(
+                max(0.0, wait - (time.time() - (g.last_play.wallclock if g.last_play and g.last_play.wallclock
+                                                 else time.time()))),
+                self.control.announce, f"🏈 {label} · {g.matchup}")
 
     async def _house_loop(self) -> None:
         while True:
@@ -215,6 +247,7 @@ class Engine:
             # [mid-play guard] Also the polls after a game we were following goes Final, so the decider
             # knows it ENDED (and stays for the last play to air) instead of seeing it vanish.
             if g.phase == Phase.LIVE or (g.phase == Phase.POST and g.game_id in self.decider.timelines):
+                self._follow_players(g)
                 self.decider.timeline(g.game_id, g.league).observe(g)
 
     async def _archive_finished(self) -> None:
@@ -431,8 +464,6 @@ class Engine:
         if not on and self.mic is not None:
             self.mic.stop()
             self.mic = None
-        self.fantasy = None   # latest fantasy.Matchup
-        self._suspended_focus: tuple | None = None   # (game, mode) paused for garbage time
         return True, "Microphone off"
 
     def _mic_calibrate(self) -> None:
@@ -699,8 +730,12 @@ class Engine:
             "fantasy": None if self.fantasy is None else {
                 "me": self.fantasy.me, "opponent": self.fantasy.opponent, "my_points": self.fantasy.my_points,
                 "opp_points": self.fantasy.opp_points, "error": self.fantasy.error,
-                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine}
-                             for x in self.fantasy.starters]},
+                "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league}
+                             for x in self.fantasy.starters],
+                "leagues": [{"provider": m.provider, "league": m.league, "me": m.me, "opponent": m.opponent,
+                             "my_points": m.my_points, "opp_points": m.opp_points, "error": m.error}
+                            for m in self.fantasy_leagues],
+                "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)]},
         }
 
     def _queue_item(self, m) -> dict:

@@ -1,0 +1,151 @@
+"""Talk to the RedZone agent app running ON the Fire TV stick (android/), instead of over adb.
+
+Same interface as tuners.adb.Stick, so the tuners and the controller don't care which one they drive.
+Why use it:
+  - no adb pairing, no "Allow USB debugging?" prompts after reboots, no dropped adb connections
+  - tunes are local intents on the stick (faster), playback comes from the stick's own media sessions
+  - it can draw a banner over the video: "🏈 your WR Chase: 34-yd catch · CIN @ BAL"
+
+The agent listens on port 8779 on your home Wi-Fi and only answers requests that carry its pairing
+token (shown on the TV when you open the app). Add it with `scripts/doctor.py --agent <ip> <token>`.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+
+import httpx
+
+from redzone.tuners.adb import MODELS, RunResult
+
+log = logging.getLogger(__name__)
+PORT = 8779
+
+
+@dataclass
+class AgentStick:
+    host: str                      # ip:port of the agent (port defaults to 8779)
+    token: str = ""
+    name: str = ""
+    model: str = ""
+    os: str = ""
+    packages: dict[str, str] = field(default_factory=dict)
+    perms: dict[str, bool] = field(default_factory=dict)  # accessibility / notifications / overlay
+    state: str = "unknown"         # connected | offline | unauthorized | unknown
+    last_ok: float = 0.0
+    kind: str = "agent"
+    _next_retry: float = 0.0
+    _backoff: float = 10.0
+    _client: httpx.AsyncClient | None = None
+
+    def __post_init__(self):
+        if ":" not in self.host:
+            self.host = f"{self.host}:{PORT}"
+
+    @property
+    def controllable(self) -> bool:
+        return self.state == "connected"
+
+    @property
+    def base(self) -> str:
+        return f"http://{self.host}"
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(headers={"X-RZ-Token": self.token}, trust_env=False)
+        return self._client
+
+    async def _call(self, method: str, path: str, timeout: float = 8.0, **kw) -> dict | None:
+        try:
+            r = await self._http().request(method, self.base + path, timeout=timeout, **kw)
+        except (httpx.HTTPError, OSError) as e:
+            self.state = "offline"
+            log.debug("agent %s %s failed: %s", self.host, path, e)
+            return None
+        if r.status_code == 401:
+            self.state = "unauthorized"
+            return None
+        if r.status_code != 200:
+            return {"ok": False, "out": f"HTTP {r.status_code}: {r.text[:120]}"}
+        self.last_ok = time.time()
+        try:
+            return r.json()
+        except ValueError:
+            return {"ok": False, "out": "not JSON"}
+
+    # --- same surface as adb.Stick -------------------------------------------------
+
+    async def connect(self) -> bool:
+        now = time.time()
+        if now < self._next_retry:
+            return self.state == "connected"
+        d = await self._call("GET", "/info", timeout=5)
+        if d and d.get("ok", True) and d.get("model") is not None:
+            self.state = "connected"
+            self._backoff = 10.0
+            self._apply_info(d)
+            return True
+        if self.state != "unauthorized":
+            self.state = "offline"
+        self._next_retry = now + self._backoff
+        self._backoff = min(60.0, self._backoff * 2)
+        return False
+
+    def _apply_info(self, d: dict) -> None:
+        self.model = d.get("model") or self.model
+        known = MODELS.get(self.model)
+        self.name, self.os = known if known else (d.get("name") or self.model, d.get("os") or "")
+        self.packages = {k: v for k, v in (d.get("packages") or {}).items() if v} or self.packages
+        self.perms = d.get("perms") or {}
+
+    async def identify(self) -> None:
+        d = await self._call("GET", "/info", timeout=6)
+        if d:
+            self._apply_info(d)
+
+    async def run(self, *args: str, timeout: float = 8.0) -> RunResult:
+        return RunResult(False, "the agent doesn't run shell commands", 0.0)
+
+    async def shell(self, cmd: str, timeout: float = 8.0) -> RunResult:
+        return RunResult(False, "the agent doesn't run shell commands", 0.0)
+
+    async def playback(self, package: str | None = None) -> dict:
+        d = await self._call("GET", "/playback", params={"package": package} if package else None, timeout=4)
+        if not d or "state" not in d:
+            return {"state": "none", "pkg": None, "position": None}
+        return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position")}
+
+    async def foreground(self) -> str:
+        d = await self._call("GET", "/foreground", timeout=4)
+        return (d or {}).get("activity", "")
+
+    async def screen_text(self) -> str:
+        d = await self._call("GET", "/screen_text", timeout=6)
+        return (d or {}).get("text", "")
+
+    async def hdmi_port(self) -> str | None:
+        return None   # apps can't read the CEC address; set it in devices.json if you use two sticks
+
+    async def key(self, *codes: str) -> None:
+        if codes:
+            await self._call("POST", "/keys", json={"codes": list(codes)}, timeout=6)
+
+    async def view(self, url: str, package: str) -> RunResult:
+        t0 = time.monotonic()
+        d = await self._call("POST", "/view", json={"url": url, "package": package}, timeout=15)
+        return RunResult(bool(d and d.get("ok")), (d or {}).get("out", "agent unreachable"), time.monotonic() - t0)
+
+    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+        """Rewind live TV: the agent seeks the app's own media session (exact), else presses rewind."""
+        d = await self._call("POST", "/seek_back", json={"seconds": seconds, "key": key, "step_s": step_s},
+                             timeout=20)
+        return bool(d and d.get("ok"))
+
+    async def cec_wake(self) -> bool:
+        d = await self._call("POST", "/cec_wake", timeout=5)
+        return bool(d and d.get("ok"))
+
+    async def overlay(self, text: str, seconds: float = 8.0) -> bool:
+        d = await self._call("POST", "/overlay", json={"text": text, "seconds": seconds}, timeout=4)
+        return bool(d and d.get("ok"))

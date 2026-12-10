@@ -1,0 +1,92 @@
+"""AgentStick speaks the agent app's protocol (android/.../Router.kt) and drives the normal tuners."""
+import asyncio
+import json
+
+import httpx
+
+from redzone.tuners.agent import AgentStick
+from redzone.tuners.tuners import TUNERS
+
+YTTV = "com.amazon.firetv.youtube.tv"
+
+
+class FakeAgent:
+    def __init__(self, token="TOK"):
+        self.token = token
+        self.calls = []
+        self.playing = False
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        self.calls.append((req.method, path, req.content.decode() or dict(req.url.params)))
+        if req.headers.get("x-rz-token") != self.token:
+            return httpx.Response(401, json={"ok": False, "out": "wrong token"})
+        if path == "/info":
+            return httpx.Response(200, json={"ok": True, "model": "AFTKM", "os": "Fire OS 8", "name": "Living room",
+                                             "packages": {"youtubetv": YTTV, "prime": "", "espn": ""},
+                                             "perms": {"accessibility": True, "notifications": True, "overlay": True}})
+        if path == "/view":
+            self.playing = True
+            return httpx.Response(200, json={"ok": True, "out": "opened"})
+        if path == "/playback":
+            return httpx.Response(200, json={"state": "playing" if self.playing else "none",
+                                             "pkg": YTTV if self.playing else None, "position": 1000})
+        return httpx.Response(200, json={"ok": True, "out": ""})
+
+
+def _stick(agent, token="TOK"):
+    st = AgentStick("192.168.1.50", token=token)
+    st._client = httpx.AsyncClient(transport=httpx.MockTransport(agent), headers={"X-RZ-Token": token})
+    return st
+
+
+def test_connect_reads_model_apps_and_permissions():
+    st = _stick(FakeAgent())
+    assert asyncio.run(st.connect())
+    assert st.host == "192.168.1.50:8779"
+    assert st.name == "Fire TV Stick 4K (2023)" and st.os == "Fire OS 8"
+    assert st.packages == {"youtubetv": YTTV} and st.perms["notifications"]
+    assert st.controllable
+
+
+def test_wrong_token_is_unauthorized():
+    st = _stick(FakeAgent(token="RIGHT"), token="WRONG")
+    assert not asyncio.run(st.connect())
+    assert st.state == "unauthorized" and not st.controllable
+
+
+def test_youtube_tv_tune_through_the_agent():
+    agent = FakeAgent()
+    st = _stick(agent)
+
+    async def go():
+        await st.connect()
+        return await TUNERS["youtubetv"].tune(st, "espn-code", "youtubetv:espn")
+
+    res = asyncio.run(go())
+    assert res.ok, res
+    view = next(c for c in agent.calls if c[1] == "/view")
+    assert json.loads(view[2]) == {"url": "https://tv.youtube.com/watch/espn-code", "package": YTTV}
+    keys = [json.loads(b)["codes"] for _, p, b in agent.calls if p == "/keys"]
+    assert ["KEYCODE_WAKEUP"] in keys
+
+
+def test_seek_overlay_and_no_shell():
+    agent = FakeAgent()
+    st = _stick(agent)
+
+    async def go():
+        return (await st.seek_back(90, "KEYCODE_MEDIA_REWIND", 10), await st.overlay("hi", 5),
+                await st.shell("rm -rf /"))
+
+    seek, ov, sh = asyncio.run(go())
+    assert seek and ov and not sh.ok
+    assert json.loads(next(c for c in agent.calls if c[1] == "/seek_back")[2])["seconds"] == 90
+
+
+def test_offline_agent():
+    def down(req):
+        raise httpx.ConnectError("no route")
+    st = _stick(down)
+    assert not asyncio.run(st.connect()) and st.state == "offline"
+    assert asyncio.run(st.playback()) == {"state": "none", "pkg": None, "position": None}

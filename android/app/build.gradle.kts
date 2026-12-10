@@ -1,0 +1,45 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.redzone.agent"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.redzone.agent"
+        minSdk = 25          // Fire OS 6 (Android 7.1) and up; Vega OS sticks can't run Android apps
+        targetSdk = 30       // Fire OS 8 is Android 11
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Sideloaded with your own debug key; see android/README.md.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    lint {
+        // Sideloaded onto your own stick, not published on Google Play; the setup screen is English-only.
+        disable += setOf("ExpiredTargetSdkVersion", "SetTextI18n")
+        abortOnError = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // the real org.json for JVM unit tests (Android's is a stub)
+}

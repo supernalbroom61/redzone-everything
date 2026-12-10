@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +25,7 @@ from typing import Callable
 
 from redzone.channels import ChannelMap
 from redzone.tuners.adb import Stick, adb_available
+from redzone.tuners.agent import AgentStick
 from redzone.tuners.tuners import TUNERS, TuneResult
 from redzone.tv import SamsungTV
 
@@ -48,7 +48,7 @@ class Controller:
     def __init__(self, cfg, channels: ChannelMap):
         self.cfg = cfg
         self.channels = channels
-        self.sticks: list[Stick] = []
+        self.sticks: list[Stick | AgentStick] = []
         self.hdmi: dict[str, str] = {}          # stick host -> "HDMI1"
         self.tv = SamsungTV()
         self.on_target: str | None = None
@@ -75,7 +75,11 @@ class Controller:
             except ValueError:
                 d = {}
         for s in d.get("sticks", []):
-            st = Stick(s["host"], name=s.get("name", ""), model=s.get("model", ""), os=s.get("os", ""))
+            if s.get("kind") == "agent":
+                st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
+                                model=s.get("model", ""), os=s.get("os", ""))
+            else:
+                st = Stick(s["host"], name=s.get("name", ""), model=s.get("model", ""), os=s.get("os", ""))
             st.packages = s.get("packages", {})
             self.sticks.append(st)
             if s.get("hdmi"):
@@ -89,9 +93,9 @@ class Controller:
 
     async def keepalive(self) -> None:
         """Reconnect any stick that dropped (reboots, Wi-Fi blips). Called every ~10s."""
-        if not self.adb_ok:
-            return
         for s in self.sticks:
+            if s.kind == "adb" and not self.adb_ok:
+                continue
             if s.state != "connected" or time.time() - s.last_ok > 60:
                 if await s.connect() and not s.packages:
                     await s.identify()
@@ -163,11 +167,8 @@ class Controller:
         return res
 
     async def _rewind(self, stick: Stick, back_s: float) -> None:
-        step = float(self.cfg.get("replay.seek_step_s", 10))
-        presses = min(60, math.ceil(back_s / step))
-        key = self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND")
-        await stick.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20)
-        await stick.key("KEYCODE_MEDIA_PLAY")
+        await stick.seek_back(back_s, self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND"),
+                              float(self.cfg.get("replay.seek_step_s", 10)))
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
                       may_cut: Callable[[], bool] | None = None) -> Outcome:
@@ -227,10 +228,16 @@ class Controller:
     async def _flip_to(self, stick: Stick) -> bool:
         """Make the TV show this stick. CEC one-touch-play from the stick first (no tokens needed),
         then the TV's own network remote, then SmartThings."""
-        r = await stick.shell("cmd hdmi_control onetouchplay", timeout=5)
-        if r.ok and "unknown" not in r.out.lower() and "error" not in r.out.lower():
+        if await stick.cec_wake():
             return True
         return await self.tv.set_input(self.hdmi.get(stick.host, "HDMI1"))
+
+    def announce(self, text: str, seconds: float = 8.0) -> None:
+        """A banner over the video (agent sticks only; dry run too, it doesn't change the channel)."""
+        st = self.main
+        if st is None or not self.cfg.get("agent.overlay", True) or st.kind != "agent":
+            return
+        asyncio.get_running_loop().create_task(st.overlay(text, seconds))
 
     def preload(self, target: str | None) -> None:
         """Keep the hidden stick on the most likely next game (at most every 30s)."""
@@ -294,6 +301,7 @@ class Controller:
             role = "on screen" if self.two_stick and s is self.main else (
                 "standby" if self.two_stick and s is self.hidden else ("main" if s is self.main else "spare"))
             out.append({"host": s.host, "name": s.name or s.model or s.host, "os": s.os, "state": s.state,
+                        "kind": s.kind, "perms": getattr(s, "perms", None),
                         "role": role, "hdmi": self.hdmi.get(s.host),
                         "standby_for": self.hidden_target if s is self.hidden else None,
                         "ready": self.hidden_ready if s is self.hidden else None})

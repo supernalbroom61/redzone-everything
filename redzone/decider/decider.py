@@ -259,7 +259,7 @@ class Decider:
             d = self.delays.get(x.target or "unknown")
             play_len = PLAY_LEN_S.get(tl.league) or 8.0
             for e in tl.events:
-                if e.kind != "play" or not e.big or (gid, e.pid or e.label) in self._judged:
+                if e.kind != "play" or not e.wanted or (gid, e.pid or e.label) in self._judged:
                     continue
                 air_end = e.seen + d.mu
                 if now < air_end + 3:
@@ -272,6 +272,9 @@ class Decider:
                 kind = e.play_kind if e.play_kind in REPLAY_BASE else ("td" if "touchdown" in e.label.lower() else
                                                              "turnover" if "intercept" in e.label.lower() else "other")
                 value = REPLAY_BASE.get(kind, 40) + min(25.0, x.scored.personal)
+                if e.follow:
+                    kind = kind if kind in REPLAY_BASE else "fantasy"
+                    value += self.cfg.get("replay.fantasy_bonus", 15) * (1.0 if e.follow.startswith("your") else 0.5)
                 m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen)
                 if seen:
                     self.done_replays.append(m)  # eligible only as an "instant replay" when all else is dead

@@ -57,8 +57,15 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
    (or `scripts/rz.py link espn "<link>"`). Do ESPN, ESPN2, ABC, CBS, FOX, NBC, NFL Network, NFL RedZone,
    TNT, truTV, TBS, NBA TV, NHL Network, FS1. Sunday Ticket games and Prime/ESPN+ events are found
    automatically each day.
-6. **Optional — ESPN fantasy:** put your league ID in Settings → Fantasy. Private league: copy the
-   `espn_s2` and `SWID` cookies from fantasy.espn.com into `.env` (see `.env.example`).
+6. **Optional — fantasy (follow your players):** Settings → Fantasy.
+   - **Sleeper:** just your username (and optionally one league ID; empty = all your NFL leagues). No login.
+   - **ESPN:** your league ID. Private league: copy the `espn_s2` and `SWID` cookies from fantasy.espn.com
+     into `.env` (see `.env.example`).
+   See "Following your fantasy players" below for what it does.
+6b. **Optional — the RedZone Agent app on the stick** (recommended once it's working with adb): replaces adb
+   with a small Fire TV app, and adds an on-screen banner when your fantasy players make a play.
+   `cd android && ./gradlew assembleDebug`, then `scripts/doctor.py --agent-install <stick-ip>`.
+   Details and limits: `android/README.md`.
 7. **Optional — two-stick mode:** needs both sticks on Fire OS and the TV's HDMI-CEC (Anynet+) on.
    If input switching over CEC doesn't work on your TV, add a SmartThings token to `.env`.
 
@@ -110,6 +117,21 @@ nothing is live it lets the Mac sleep normally.
 5. **Catch it live:** when a big play happens in another game, the app has a ~30 s head start before it
    airs — if it's safe to leave, it goes there so you see it live.
 
+## 4b. Following your fantasy players
+
+Every play-by-play line names who made the play. RedZone matches those names to your fantasy starters
+(by ESPN athlete id, which both Sleeper and ESPN fantasy provide), across all your leagues:
+
+- **Your starter makes a play** (a TD, a turnover, or a gain of `fantasy.follow.min_yards`+, default 15):
+  the feed has it ~30 s before your stream shows it. If it's safe to leave what you're watching, RedZone
+  switches over and you see the play **live**; if not, it's queued as a **catch-up replay** for the next break.
+- **Your opponent's starters**: TDs only by default (`fantasy.follow.opponent`: `td_only` | `all` | `off`).
+- **Red zone**: a game gets a boost while one of the matchup's starters has the ball inside the 20.
+- With the agent app on the stick, a banner shows on the TV **after the play has aired** (no spoilers):
+  "🏈 your WR Chase: 34-yd catch · CIN @ BAL". The phone's Fantasy card lists the latest ones.
+
+All the usual rules still apply: never mid-play, never out of a locked moment for something small.
+
 ## 5. Tuning the weights
 
 Everything lives in `redzone/default_config.yaml`; your changes are saved to `data/config.yaml`
@@ -127,6 +149,8 @@ Most useful knobs:
 | `decider.break_destination_min` | what's worth visiting during a commercial |
 | `replay.*` | catch-up replays: window, clip length, rewind step |
 | `delay.default.*` | starting stream delay per app before you calibrate |
+| `fantasy.follow.min_yards` | how long a gain by your player must be to chase/replay it (15) |
+| `replay.fantasy_bonus` | extra replay priority for your players' plays (15) |
 
 **Test a change before it touches your TV** — replay real past games through the brain:
 ```bash
@@ -170,10 +194,13 @@ redzone/
   control.py       single-stick and two-stick hot standby
   tv.py            Samsung input + volume
   channels.py      which channel/app each game is on (your market, Sunday Ticket, overrides)
-  bets.py fantasy.py  personal boosts
+  bets.py          bet sweat boosts
+  fantasy/         ESPN + Sleeper rosters, follow-your-players play tagging
+  tuners/agent.py  talks to the on-stick agent app instead of adb
   recorder.py      flight recorder: real feed lag per source
   lab/             backtests, graders, optimizer
   web/             FastAPI server + phone page
+android/           RedZone Agent: the Fire TV app (Kotlin)
 scripts/           doctor, rz (stick tools), screen_lab, eval, backtest, downloads, service install
 tests/             pytest (scorer, decider, sources, control, app, audio, fantasy)
 ```

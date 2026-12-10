@@ -1,0 +1,213 @@
+package com.redzone.agent
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.widget.TextView
+import org.json.JSONObject
+import kotlin.math.ceil
+import kotlin.math.max
+
+/** The real stick: intents, media sessions, accessibility, and an overlay window. */
+class AndroidDevice(private val ctx: Context) : Device {
+    private val main = Handler(Looper.getMainLooper())
+    private var banner: TextView? = null
+    private var hideAt = 0L
+
+    // --- status ----------------------------------------------------------------------
+
+    override fun info(): JSONObject {
+        val pk = JSONObject()
+        for ((role, cands) in Apps.ROLES) {
+            pk.put(role, cands.firstOrNull { installed(it) } ?: "")
+        }
+        return JSONObject()
+            .put("model", Build.MODEL)
+            .put("name", Settings.Global.getString(ctx.contentResolver, "device_name") ?: Build.MODEL)
+            .put("os", fireOs())
+            .put("android", Build.VERSION.RELEASE)
+            .put("agent", BuildConfigVersion.NAME)
+            .put("packages", pk)
+            .put("perms", perms())
+    }
+
+    fun perms(): JSONObject = JSONObject()
+        .put("accessibility", ControlService.instance != null)
+        .put("notifications", notificationsOn())
+        .put("overlay", overlayOn())
+
+    fun notificationsOn(): Boolean =
+        (Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: "")
+            .contains(ctx.packageName)
+
+    fun overlayOn(): Boolean = Settings.canDrawOverlays(ctx)
+
+    private fun installed(pkg: String): Boolean = try {
+        ctx.packageManager.getPackageInfo(pkg, 0); true
+    } catch (e: Exception) { false }
+
+    @android.annotation.SuppressLint("PrivateApi")   // Fire OS's version name only lives in a system property
+    private fun fireOs(): String {
+        val name = try {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+                .invoke(null, "ro.build.version.name") as String
+        } catch (e: Exception) { "" }
+        return if (name.contains("Fire")) name.substringBefore("(").trim() else "Fire OS (Android ${Build.VERSION.RELEASE})"
+    }
+
+    // --- tuning ----------------------------------------------------------------------
+
+    override fun view(url: String, pkg: String): Pair<Boolean, String> = try {
+        wake()
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        ctx.startActivity(i)
+        true to "opened $pkg"
+    } catch (e: Exception) {
+        false to "couldn't open $pkg: ${e.message}"
+    }
+
+    // --- playback ground truth -------------------------------------------------------
+
+    private fun controllers(): List<MediaController> = try {
+        val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        msm.getActiveSessions(ComponentName(ctx, MediaListener::class.java))
+    } catch (e: SecurityException) {
+        emptyList()   // notification access is off
+    }
+
+    private fun pick(pkg: String?): MediaController? {
+        val cs = controllers().filter { pkg.isNullOrEmpty() || it.packageName == pkg }
+        return cs.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: cs.firstOrNull()
+    }
+
+    override fun playback(pkg: String?): JSONObject {
+        val c = pick(pkg) ?: return JSONObject().put("state", if (notificationsOn()) "none" else "unknown")
+            .put("pkg", JSONObject.NULL).put("position", JSONObject.NULL)
+            .put("note", if (notificationsOn()) "" else "notification access is off")
+        val st = c.playbackState
+        return JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
+            .put("position", st?.position ?: JSONObject.NULL)
+    }
+
+    override fun foreground(): String = ControlService.foreground
+
+    override fun screenText(): String = ControlService.instance?.screenText() ?: ""
+
+    // --- remote control --------------------------------------------------------------
+
+    override fun keys(codes: List<String>): Boolean {
+        var ok = true
+        for (c in codes) {
+            ok = key(c) && ok
+            SystemClock.sleep(120)
+        }
+        return ok
+    }
+
+    private fun key(name: String): Boolean {
+        val svc = ControlService.instance
+        return when (name) {
+            "KEYCODE_WAKEUP" -> { wake(); true }
+            "KEYCODE_DPAD_CENTER", "KEYCODE_ENTER" -> svc?.clickFocused() ?: false
+            "KEYCODE_DPAD_UP" -> svc?.move("UP") ?: false
+            "KEYCODE_DPAD_DOWN" -> svc?.move("DOWN") ?: false
+            "KEYCODE_DPAD_LEFT" -> svc?.move("LEFT") ?: false
+            "KEYCODE_DPAD_RIGHT" -> svc?.move("RIGHT") ?: false
+            "KEYCODE_BACK" -> svc?.global(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
+            "KEYCODE_HOME" -> svc?.global(AccessibilityService.GLOBAL_ACTION_HOME) ?: false
+            else -> media(name)
+        }
+    }
+
+    /** Media keys go to the app that's playing, no special permission needed. */
+    private fun media(name: String): Boolean {
+        val code = KeyEvent.keyCodeFromString(name)
+        if (code == KeyEvent.KEYCODE_UNKNOWN || !name.startsWith("KEYCODE_MEDIA_")) return false
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return true
+    }
+
+    override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean {
+        val c = pick(null)
+        val st = c?.playbackState
+        if (c != null && st != null && st.actions and PlaybackState.ACTION_SEEK_TO != 0L && st.position > 0) {
+            // Exact: seek the app's own player (live TV position = position + time since that report).
+            val now = st.position + ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+            c.transportControls.seekTo(max(0L, now - (seconds * 1000).toLong()))
+            c.transportControls.play()
+            return true
+        }
+        val presses = minOf(60, ceil(seconds / stepS).toInt())
+        repeat(presses) { media(key); SystemClock.sleep(150) }
+        return media("KEYCODE_MEDIA_PLAY")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wake() {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isInteractive) return
+        val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "rz:wake")
+        wl.acquire(1500)
+    }
+
+    // --- banner over the video -------------------------------------------------------
+
+    override fun overlay(text: String, seconds: Double): Boolean {
+        if (!overlayOn()) return false
+        main.post { showBanner(text, (seconds * 1000).toLong()) }
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showBanner(text: String, ms: Long) {
+        val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val tv = banner ?: TextView(ctx).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 22f
+            setPadding(36, 20, 36, 20)
+            background = GradientDrawable().apply { setColor(0xE6B3121B.toInt()); cornerRadius = 18f }
+            val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_PHONE
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT)
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.x = 48; lp.y = 40
+            wm.addView(this, lp)
+            banner = this
+        }
+        tv.text = text
+        hideAt = SystemClock.uptimeMillis() + ms
+        main.postAtTime({
+            if (SystemClock.uptimeMillis() >= hideAt) {
+                banner?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+                banner = null
+            }
+        }, hideAt + 10)
+    }
+}
+
+object BuildConfigVersion {
+    const val NAME = "0.1.0"
+}

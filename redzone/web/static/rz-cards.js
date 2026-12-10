@@ -231,6 +231,8 @@ export function fantasyCard(f) {
       <div class="fan-side fan-side--opp"><span class="fan-who">Opponent</span><span class="fan-nm ell">${esc(f.opponent, "Opponent")}</span><b class="fan-pts ${both && lead < 0 ? "lead" : ""}">${pts(op)}</b></div>
     </div>
     <div class="fan-bar" style="--p:${share.toFixed(1)}"><i></i></div>
+    ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">🏈 ${esc(x.label)}</div>`).join("")}</div>` : ""}
+    ${arr(f.leagues).length > 1 ? `<div class="t2 muted" style="font-size:12px;margin-top:8px">Following ${arr(f.leagues).filter((l) => !l.error).length} leagues</div>` : ""}
     ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}">${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
   </div>`;
 }

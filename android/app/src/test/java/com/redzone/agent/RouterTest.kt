@@ -1,0 +1,121 @@
+package com.redzone.agent
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+
+class FakeDevice : Device {
+    val viewed = mutableListOf<Pair<String, String>>()
+    val pressed = mutableListOf<String>()
+    var seek: Double = -1.0
+    override fun info() = JSONObject().put("model", "AFTKM").put("packages", JSONObject())
+    override fun view(url: String, pkg: String): Pair<Boolean, String> { viewed += url to pkg; return true to "opened" }
+    override fun playback(pkg: String?) = JSONObject().put("state", "playing").put("pkg", pkg ?: "x").put("position", 5)
+    override fun foreground() = "com.amazon.firetv.youtube.tv/.Main"
+    override fun screenText() = "Are you still watching? | Continue"
+    override fun keys(codes: List<String>): Boolean { pressed += codes; return true }
+    override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean { seek = seconds; return true }
+    override fun overlay(text: String, seconds: Double) = true
+}
+
+class RouterTest {
+    private val dev = FakeDevice()
+    private val router = Router({ "TOKEN123" }, dev)
+
+    private fun req(method: String, path: String, body: String = "", token: String? = "TOKEN123",
+                    query: Map<String, String> = emptyMap()) =
+        Request(method, path, query, if (token != null) mapOf("x-rz-token" to token) else emptyMap(), body)
+
+    @Test fun pingNeedsNoToken() {
+        assertEquals(200, router.handle(req("GET", "/ping", token = null)).status)
+    }
+
+    @Test fun everythingElseNeedsTheToken() {
+        assertEquals(401, router.handle(req("GET", "/info", token = null)).status)
+        assertEquals(401, router.handle(req("GET", "/info", token = "nope")).status)
+        assertEquals(200, router.handle(req("GET", "/info")).status)
+    }
+
+    @Test fun viewOnlyOpensStreamingAppsWithHttpsLinks() {
+        val ok = router.handle(req("POST", "/view",
+            """{"url":"https://tv.youtube.com/watch/abc","package":"com.amazon.firetv.youtube.tv"}"""))
+        assertEquals(200, ok.status)
+        assertTrue(JSONObject(ok.body).getBoolean("ok"))
+        assertEquals(403, router.handle(req("POST", "/view",
+            """{"url":"https://x.com","package":"com.android.settings"}""")).status)
+        assertEquals(400, router.handle(req("POST", "/view",
+            """{"url":"intent://evil","package":"com.amazon.firetv.youtube.tv"}""")).status)
+        assertEquals(1, dev.viewed.size)
+    }
+
+    @Test fun playbackKeysSeekAndText() {
+        val pb = JSONObject(router.handle(req("GET", "/playback", query = mapOf("package" to "p"))).body)
+        assertEquals("playing", pb.getString("state"))
+        assertEquals("p", pb.getString("pkg"))
+        router.handle(req("POST", "/keys", """{"codes":["KEYCODE_DPAD_CENTER","KEYCODE_MEDIA_PLAY"]}"""))
+        assertEquals(listOf("KEYCODE_DPAD_CENTER", "KEYCODE_MEDIA_PLAY"), dev.pressed)
+        router.handle(req("POST", "/seek_back", """{"seconds":99999}"""))
+        assertEquals(3600.0, dev.seek, 0.0)   // clamped
+        assertTrue(JSONObject(router.handle(req("GET", "/screen_text")).body).getString("text").contains("still watching"))
+    }
+
+    @Test fun cecIsHonestlyUnsupported() {
+        assertFalse(JSONObject(router.handle(req("POST", "/cec_wake")).body).getBoolean("ok"))
+    }
+
+    @Test fun badJsonAndUnknownPaths() {
+        assertEquals(400, router.handle(req("POST", "/keys", "{nope")).status)
+        assertEquals(404, router.handle(req("GET", "/shell")).status)
+    }
+
+    @Test fun stateNamesMatchThePythonSide() {
+        assertEquals("playing", Apps.stateName(3))
+        assertEquals("buffering", Apps.stateName(6))
+        assertEquals("state99", Apps.stateName(99))
+    }
+}
+
+class HttpTest {
+    @Test fun parsesARequest() {
+        val raw = "POST /keys?a=1&b=x%20y HTTP/1.1\r\nHost: s\r\nX-RZ-Token: T\r\nContent-Length: 2\r\n\r\n{}"
+        val r = Http.parse(ByteArrayInputStream(raw.toByteArray()))!!
+        assertEquals("POST", r.method)
+        assertEquals("/keys", r.path)
+        assertEquals(mapOf("a" to "1", "b" to "x y"), r.query)
+        assertEquals("T", r.headers["x-rz-token"])
+        assertEquals("{}", r.body)
+    }
+
+    @Test fun rejectsHugeBodiesAndGarbage() {
+        val big = "POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"
+        assertNull(Http.parse(ByteArrayInputStream(big.toByteArray())))
+        assertNull(Http.parse(ByteArrayInputStream("".toByteArray())))
+    }
+
+    @Test fun writesAResponse() {
+        val out = ByteArrayOutputStream()
+        Http.write(out, Response.json("{\"ok\":true}"))
+        val s = out.toString()
+        assertTrue(s.startsWith("HTTP/1.1 200 OK"))
+        assertTrue(s.contains("Content-Length: 11"))
+    }
+
+    @Test fun onlyHomeNetworkAddresses() {
+        assertTrue(Http.isLocal(InetAddress.getByName("192.168.1.20")))
+        assertTrue(Http.isLocal(InetAddress.getByName("10.0.0.5")))
+        assertTrue(Http.isLocal(InetAddress.getByName("100.101.1.2")))   // Tailscale
+        assertFalse(Http.isLocal(InetAddress.getByName("8.8.8.8")))
+    }
+
+    @Test fun tokensAreReadable() {
+        val t = Pairing.newToken()
+        assertEquals(8, t.length)
+        assertFalse(t.contains('0') || t.contains('O') || t.contains('1') || t.contains('I'))
+    }
+}

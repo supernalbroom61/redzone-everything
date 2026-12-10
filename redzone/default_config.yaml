@@ -106,13 +106,23 @@ decider:
     shortest_break_s:      # ~10th pct, stoppage -> next scrimmage play logged, late Q4/OT, 2025 games
       {timeout: 30, injury: 27, review: 80, score_break: 110, two_minute_warning: 150, end_period: 180}
 
-fantasy:                   # ESPN fantasy football (leave league_id empty to turn off)
-  league_id: ""
+fantasy:                   # follow your fantasy football players from game to game
+  league_id: ""            # ESPN league id (leave empty to turn ESPN off)
   team_id: 0               # 0 = figure it out from your ESPN_SWID cookie
   season: 2026
+  sleeper:
+    username: ""           # your Sleeper username (leave empty to turn Sleeper off)
+    league_id: ""          # empty = every NFL league you're in this season
+  follow:
+    enabled: true          # your players' plays are worth catching live (switch over) or replaying
+    min_yards: 15          # a gain this long counts (TDs and turnovers always do)
+    opponent: td_only      # your opponent's starters: td_only | all | off
 
 screen:
   mic_calibration: false   # let the Mac's mic hear crowd roars to measure your delay (nothing is recorded)
+
+agent:                     # the RedZone app on the stick (android/): used instead of adb when set up
+  overlay: true            # banner over the video when one of your fantasy players makes a play
 
 two_stick:
   enabled: true            # with two Fire OS sticks: tune the hidden one, flip the TV input at a safe moment
@@ -126,6 +136,7 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   seek_s: 6                # time spent rewinding to the play
   instant_window_s: 900    # when everything's on a break, re-show great plays from the last 15 min
   seek_key: KEYCODE_MEDIA_REWIND
+  fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
 
 delay:                     # seconds your screen runs behind real life, per app; "I just saw it" measures it

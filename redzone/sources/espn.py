@@ -433,6 +433,13 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
                        _kind(league, p), bool(p.get("scoringPlay")), seen, seen, "espn")
     g.recent_plays = [Play(str(x.get("id")), x.get("text") or "", _kind(league, x), bool(x.get("scoringPlay")),
                            _ts(x.get("wallclock"))) for x in cut[-8:]]
+    roster = athletes(league, data)
+    if roster:
+        for raw, pl in zip(cut[-8:], g.recent_plays):
+            pl.athletes = play_athlete_ids(raw, roster)
+            pl.yards = _int(raw.get("statYardage")) if league == League.NFL else None
+        if g.recent_plays and g.recent_plays[-1].id == g.last_play.id:
+            g.last_play.athletes, g.last_play.yards = g.recent_plays[-1].athletes, g.recent_plays[-1].yards
 
     if league == League.NFL:
         _nfl_situation(g, p, ids)
@@ -502,6 +509,24 @@ def play_athlete(league: League, p: dict, roster: dict[str, dict]) -> dict | Non
         before = [a for i, a in hits if i < cut]
         return before[-1] if before else hits[0][1]
     return hits[0][1]
+
+
+def play_athlete_ids(p: dict, roster: dict[str, dict]) -> list[str]:
+    """Every rostered player who made this play, in the order the play names them (passer, then receiver...).
+    Tacklers, named in parentheses, are left out."""
+    out = [str(_get(x, "athlete", "id") or "") for x in p.get("participants") or []]
+    out = [a for a in out if a]
+    squashed = re.sub(r"\([^)]*\)", "", p.get("text") or "").replace(" ", "")
+    if squashed:
+        hits = []
+        for aid, a in roster.items():
+            key = (a.get("short") or "").replace(" ", "") or _pbp_name(a.get("name") or "")
+            if len(key) > 3:
+                i = squashed.find(key)
+                if i >= 0:
+                    hits.append((i, aid))
+        out += [aid for _, aid in sorted(hits) if aid not in out]
+    return out
 
 
 _SUFFIXES = {"jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "v"}

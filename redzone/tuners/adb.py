@@ -53,6 +53,7 @@ class Stick:
     packages: dict[str, str] = field(default_factory=dict)  # role -> package
     state: str = "unknown"         # connected | offline | unauthorized | unknown
     last_ok: float = 0.0
+    kind: str = "adb"
     _next_retry: float = 0.0
     _backoff: float = 10.0
 
@@ -177,6 +178,20 @@ class Stick:
     async def key(self, *codes: str) -> None:
         for c in codes:
             await self.shell(f"input keyevent {c}", timeout=4)
+
+    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+        import math
+        presses = min(60, math.ceil(seconds / step_s))
+        r = await self.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20)
+        await self.key("KEYCODE_MEDIA_PLAY")
+        return r.ok
+
+    async def cec_wake(self) -> bool:
+        r = await self.shell("cmd hdmi_control onetouchplay", timeout=5)
+        return r.ok and "unknown" not in r.out.lower() and "error" not in r.out.lower()
+
+    async def overlay(self, text: str, seconds: float = 8.0) -> bool:
+        return False   # only the on-stick agent can draw over the video
 
     async def view(self, url: str, package: str) -> RunResult:
         url = url.replace("'", "")

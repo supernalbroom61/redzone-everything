@@ -83,8 +83,12 @@ export function renderSettings(root) {
   const f = S.fantasy;
   const fan = `${sec("Fantasy", { key: "s-fan" })}<div class="card card-pad" data-key="fantasy" id="fantasy">
     <div class="row" style="gap:10px;margin-bottom:12px">${f && !f.error ? `<span class="hdot hdot--g"></span><span style="font-size:13.5px">Connected: <b>${esc(f.me)}</b> vs ${esc(f.opponent)}</span>`
-      : f && f.error ? `<span class="hdot hdot--y"></span><span style="font-size:13.5px">${esc(f.error)}</span>` : `<span class="hdot"></span><span class="muted" style="font-size:13.5px">Not set up. Your starters get a boost when they're on the field.</span>`}</div>
-    <label class="overline" for="fan-league" style="display:block;margin-bottom:6px">League ID</label>
+      : f && f.error ? `<span class="hdot hdot--y"></span><span style="font-size:13.5px">${esc(f.error)}</span>` : `<span class="hdot"></span><span class="muted" style="font-size:13.5px">Not set up. Add Sleeper and/or ESPN: the TV follows your starters from game to game.</span>`}</div>
+    <label class="overline" for="fan-sleeper" style="display:block;margin-bottom:6px">Sleeper username</label>
+    <input id="fan-sleeper" class="input" placeholder="e.g. touchdowntom" value="${attr(cfg("fantasy.sleeper.username") ?? "")}" data-input="fan" autocomplete="off" autocapitalize="off">
+    <label class="overline" for="fan-sleeper-league" style="display:block;margin:12px 0 6px">Sleeper league ID <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(empty = all your leagues)</span></label>
+    <input id="fan-sleeper-league" class="input" inputmode="numeric" placeholder="optional" value="${attr(cfg("fantasy.sleeper.league_id") ?? "")}" data-input="fan" autocomplete="off">
+    <label class="overline" for="fan-league" style="display:block;margin:16px 0 6px">ESPN league ID</label>
     <input id="fan-league" class="input" inputmode="numeric" placeholder="e.g. 1234567" value="${attr(cfg("fantasy.league_id") ?? "")}" data-input="fan" autocomplete="off">
     <label class="overline" for="fan-team" style="display:block;margin:12px 0 6px">Team number <span style="text-transform:none;letter-spacing:0;font:500 12px var(--font-ui)">(0 = figure it out)</span></label>
     <input id="fan-team" class="input" inputmode="numeric" placeholder="0" value="${attr(cfg("fantasy.team_id") ?? 0)}" data-input="fan" autocomplete="off">
@@ -257,7 +261,10 @@ ACTIONS["fan-save"] = async (el) => {
   const team = parseInt((document.getElementById("fan-team") || {}).value || "0", 10);
   el.setAttribute("aria-busy", "true");
   try {
-    const r = await api("/api/settings", { body: { changes: { fantasy: { league_id: league.trim(), team_id: Number.isFinite(team) ? team : 0 } } } });
+    const sleeperUser = ((document.getElementById("fan-sleeper") || {}).value || "").trim();
+    const sleeperLeague = ((document.getElementById("fan-sleeper-league") || {}).value || "").trim();
+    const r = await api("/api/settings", { body: { changes: { fantasy: { league_id: league.trim(), team_id: Number.isFinite(team) ? team : 0,
+      sleeper: { username: sleeperUser, league_id: sleeperLeague } } } } });
     toast((r && r.message) || "Saved", r && r.ok === false ? "warn" : "ok");
     if (!r || r.ok !== false) { app.settings = null; loadSettings(true); }
   } catch (e) { toast(e.message, "error"); }

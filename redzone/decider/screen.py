@@ -156,6 +156,12 @@ class Event:
     pid: str = ""
     play_kind: str = ""
     spread: float = 0.0  # unsure by this much: it happened in [seen - spread, seen]
+    follow: str = ""     # a fantasy player you follow made this play (label); worth chasing/replaying too
+
+    @property
+    def wanted(self) -> bool:
+        """Worth catching live or replaying: a big play, or one of your fantasy players' plays."""
+        return self.big or bool(self.follow)
 
     @property
     def lo(self) -> float:
@@ -203,7 +209,8 @@ class Timeline:
             # In basketball every basket "scores"; only flag true highlights there.
             big = p.kind in ("td", "turnover", "goal", "hr") or (p.scoring and self.league != League.NBA)
             lo, hi = _bounds(p, now, prev_fresh)
-            self.events.append(Event(hi, "play", (p.text or p.kind)[:80], big, p.id, p.kind, hi - lo))
+            label = f"{p.follow} — {p.text}" if p.follow else (p.text or p.kind)
+            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, p.follow))
             if p.wallclock and prev_fresh is not None and not first_poll:
                 # It wasn't in the data at the last fresh poll, so the feed ran at least this far behind.
                 self._lags.append(min(45.0, max(0.0, prev_fresh - p.wallclock)))
@@ -399,7 +406,7 @@ def catchable(tl: Timeline, delay: Delay, now: float, tune_s: float) -> Event | 
     switch now and you'll see it live."""
     play_len = PLAY_LEN_S.get(tl.league, 8.0) or 8.0
     for e in reversed(tl.events):
-        if e.kind == "play" and e.big:
+        if e.kind == "play" and e.wanted:
             start_air = e.lo + delay.mu - play_len   # earliest it could start airing
             if now + tune_s + 2 * delay.current_sigma(now) < start_air:
                 return e

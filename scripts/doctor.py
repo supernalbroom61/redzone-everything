@@ -85,7 +85,18 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ip", action="append", default=[], help="Fire TV stick IP to add (repeatable)")
     ap.add_argument("--no-scan", action="store_true")
+    ap.add_argument("--agent", nargs=2, metavar=("IP", "TOKEN"),
+                    help="pair with the RedZone Agent app on a stick (IP and token are on its TV screen)")
+    ap.add_argument("--agent-install", metavar="IP",
+                    help="install the RedZone Agent app on a stick over adb, grant its permissions, and pair")
+    ap.add_argument("--apk", default=str(APK), help="APK to install (default: the one android/ builds)")
     a = ap.parse_args()
+    if a.agent_install:
+        await agent_install(a.agent_install, Path(a.apk))
+        return
+    if a.agent:
+        await agent_pair(*a.agent)
+        return
 
     print("\nRedZone Everything — setup check\n")
     print("1. Your Mac")
@@ -169,13 +180,100 @@ async def main() -> None:
     old = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
     if sticks:
         controllable = [s for s in sticks if s["controllable"]]
-        old["sticks"] = controllable + [s for s in sticks if not s["controllable"]]
+        agents = [s for s in old.get("sticks", []) if s.get("kind") == "agent"]
+        agent_ips = {s["host"].split(":")[0] for s in agents}
+        # A stick paired with the agent app is driven by the app, not adb.
+        old["sticks"] = agents + [s for s in controllable + [s for s in sticks if not s["controllable"]]
+                                  if s["host"].split(":")[0] not in agent_ips]
     if tvs:
         old["tv"] = tvs[0]
     DEVICES.write_text(json.dumps(old, indent=1))
     n = len([s for s in sticks if s["controllable"]])
     print(f"\nSaved to data/devices.json. Controllable sticks: {n} → "
           f"{'two-stick hot standby possible' if n >= 2 else 'single-stick mode' if n == 1 else 'none yet'}.\n")
+
+
+# --- the RedZone Agent app (android/) ------------------------------------------------
+
+PKG = "com.redzone.agent"
+APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+GRANTS = [
+    f"cmd notification allow_listener {PKG}/{PKG}.MediaListener",
+    f"appops set {PKG} SYSTEM_ALERT_WINDOW allow",
+    # Appends to any accessibility services you already use instead of replacing them.
+    "s=$(settings get secure enabled_accessibility_services); case \"$s\" in *" + PKG + "*) ;; "
+    "null|'') settings put secure enabled_accessibility_services " + f"{PKG}/{PKG}.ControlService" + ";; "
+    "*) settings put secure enabled_accessibility_services \"$s:" + f"{PKG}/{PKG}.ControlService" + "\";; esac",
+    "settings put secure accessibility_enabled 1",
+    f"am start -n {PKG}/.MainActivity",
+]
+
+
+async def agent_install(ip: str, apk: Path) -> None:
+    print("\nRedZone Agent — install on the stick\n")
+    if not apk.exists():
+        say(BAD, f"No APK at {apk}. Build it: cd android && ./gradlew assembleDebug")
+        return
+    if not await adb_available():
+        say(BAD, "adb missing — run: brew install --cask android-platform-tools")
+        return
+    st = Stick(ip if ":" in ip else f"{ip}:5555")
+    if not await st.connect():
+        say(BAD if st.state != "unauthorized" else WARN,
+            f"{ip}: {st.state} — turn on ADB Debugging on the stick (and pick 'Always allow'), then rerun.")
+        return
+    await st.identify()
+    if "Vega" in st.os:
+        say(BAD, f"{st.name}: Vega OS can't run Android apps. Use a Fire OS stick (e.g. Fire TV Stick 4K Plus).")
+        return
+    r = await st.run("install", "-r", "-g", str(apk), timeout=120)
+    if not r.ok or "Success" not in r.out:
+        say(BAD, f"install failed: {r.out.strip()[-200:]}")
+        return
+    say(OK, f"installed on {st.name or st.model} ({st.os})")
+    for cmd in GRANTS:
+        g = await st.shell(cmd, timeout=10)
+        say(OK if g.ok else WARN, cmd.split(";")[0][:70] + ("" if g.ok else f" → {g.out.strip()[:80]}"))
+    await asyncio.sleep(3)
+    # Debug builds let adb read the app's own files: pick up the pairing token without typing it.
+    t = await st.shell(f"run-as {PKG} cat shared_prefs/rz.xml", timeout=8)
+    m = re.search(r'name="token">([A-Z0-9]+)<', t.out)
+    if not m:
+        say(WARN, "Couldn't read the pairing token. Look at the TV and run: "
+                  f"scripts/doctor.py --agent {ip.split(':')[0]} <TOKEN>")
+        return
+    await agent_pair(ip.split(":")[0], m.group(1))
+
+
+async def agent_pair(ip: str, token: str) -> None:
+    from redzone.tuners.agent import AgentStick
+    print("\nRedZone Agent — pairing\n")
+    st = AgentStick(ip, token=token.strip().upper())
+    if not await st.connect():
+        say(BAD, {"unauthorized": "wrong token — check the TV (or press New token there and use that one)"}
+            .get(st.state, f"no agent answering at {st.host} — is the RedZone Agent app installed and open?"))
+        return
+    say(OK, f"{st.name or st.model} — {st.os}")
+    for role in ("youtubetv", "prime", "espn"):
+        say(OK if st.packages.get(role) else WARN, f"    {role}: {st.packages.get(role) or 'not installed'}")
+    labels = {"accessibility": "Accessibility (press through prompts)",
+              "notifications": "Notification access (see what's playing — needed to confirm tunes)",
+              "overlay": "Draw over apps (fantasy banner, open games from the background)"}
+    for k, label in labels.items():
+        say(OK if st.perms.get(k) else BAD, f"    {label}")
+    if not all(st.perms.get(k) for k in labels):
+        say(WARN, f"Missing permissions: run  scripts/doctor.py --agent-install {ip}  (grants them over adb)")
+    pb = await st.playback()
+    say(OK, f"    playing now: {pb['state']}" + (f" ({pb['pkg']})" if pb.get("pkg") else ""))
+    await st.overlay("RedZone is connected 🏈", 6)
+    DEVICES.parent.mkdir(parents=True, exist_ok=True)
+    old = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
+    others = [s for s in old.get("sticks", []) if s["host"].split(":")[0] != ip]
+    old["sticks"] = [{"host": st.host, "kind": "agent", "token": st.token, "name": st.name, "model": st.model,
+                      "os": st.os, "packages": st.packages, "controllable": True}] + others
+    DEVICES.write_text(json.dumps(old, indent=1))
+    print("\nSaved to data/devices.json — RedZone will drive this stick through the agent app "
+          "(look for the banner on your TV).\n")
 
 
 if __name__ == "__main__":
