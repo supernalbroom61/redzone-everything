@@ -26,7 +26,7 @@ so going back to a game takes seconds. While your game is in its finish, a big p
 as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
 
 **The phone app has 4 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
-- **Watch**: the game on the TV, **Change game** and **Stay here**, what's up next and the big plays you missed.
+- **Watch**: the game on the TV, **Switch game** (put another game on the TV) and **Stay here**, what's up next and the big plays you missed.
   **Pulse follows** (top) opens the list of games Auto switches between (My stuff / Every game / Only games I pick).
   The **cast button** (top left) picks which TV Pulse drives (`POST /api/tv/use`, saved as `"use"` in
   `devices.json`). Pause, Remote, TV view, Pick which games, Show it more, Never show this game, Fix the channel and

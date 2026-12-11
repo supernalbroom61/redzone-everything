@@ -1625,6 +1625,7 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .w-act small { font: 600 12px var(--font-ui); color: var(--text-3); margin-top: 2px; }
 .w-act .ico { width: 24px; height: 24px; flex: none; }
 .w-act--main { background: linear-gradient(180deg, #ff4b59, #e2182b); color: #fff; border-color: transparent; box-shadow: 0 14px 30px -14px rgba(255, 45, 61, .9); }
+.w-act--main small { color: rgba(255, 255, 255, .88); }
 .w-act--on { border-color: color-mix(in srgb, #f5c451 60%, transparent); background: color-mix(in srgb, #f5c451 12%, var(--surface-1)); }
 .w-act--on .ico { color: #f5c451; }
 .w-act:active { transform: scale(.97); }

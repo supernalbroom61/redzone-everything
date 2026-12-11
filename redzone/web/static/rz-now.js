@@ -68,10 +68,10 @@ ACTIONS["go-live"] = () => hooks.go("live");
 /* ---------- the two big buttons ---------- */
 function watchActs(S) {
   const n = S.now;
-  if (!n) return `<div class="w-acts w-acts--one" data-key="w-acts"><button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Pick a game</span></button></div>`;
+  if (!n) return `<div class="w-acts w-acts--one" data-key="w-acts"><button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Pick a game<small>Choose what goes on the TV</small></span></button></div>`;
   const stay = get(S, "mode.locked_game") === n.game_id || get(S, "mode.state") === "locked";
   return `<div class="w-acts" data-key="w-acts">
-    <button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Change game</span></button>
+    <button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Switch game<small>Put another game on the TV</small></span></button>
     <button class="w-act ${stay ? "w-act--on" : ""}" data-act="stay-toggle" aria-pressed="${stay}">${icon(stay ? "lock" : "pin")}<span>${stay ? "Staying" : "Stay here"}<small>${stay ? "Tap to let Pulse move" : "Keep this game on"}</small></span></button>
   </div>`;
 }
@@ -233,7 +233,7 @@ ACTIONS["now-act"] = async (el) => {
 };
 ACTIONS["replay"] = (el, e) => { e && e.stopPropagation(); act("replay", { game_id: el.dataset.gid, value: el.dataset.play }, el); };
 
-/* ---------- Change game sheet: let Pulse pick, next best, back, or keep one game on ---------- */
+/* ---------- Switch game sheet: let Pulse pick, next best, back, or keep one game on ---------- */
 function changeSheet() {
   const S = app.S || {};
   const m = S.mode || {};
@@ -248,19 +248,19 @@ function changeSheet() {
     <span class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</span>
     <span class="grow"><span class="t1" style="display:block">${esc(g.matchup)}${g.mine ? ` ${icon("star", "ico--fill ico--xs")}` : ""}${n && n.game_id === g.id ? ` <span class="on-tag">On now</span>` : ""}</span><span class="t2 ell" style="display:block">${esc(g.phase === "live" ? status(g).text + (g.reason ? " · " + g.reason : "") : fmtStart(g.start_time))}</span></span>
     <span class="tick">${icon("check")}</span></button>`;
-  return `<h3>Change game</h3>
-    <p class="lead">Let Pulse pick the best moment anywhere, or pick a game to keep on.</p>
+  return `<h3>Switch game</h3>
+    <p class="lead">Tap a game to put it on the TV now, or let Pulse keep jumping to the best moment.</p>
     <div class="pick-list" style="margin-top:14px">
       ${row("auto", "autopilot", "Let Pulse pick", "Best game anywhere, your teams first", !focused)}
       ${n ? row("skip", "skip", "Next best game", "Leave this one for now") : ""}
       ${n ? row("back", "back", "Go back", "To the game that was on before") : ""}
     </div>
-    ${live.length ? `<div class="sheet-sec"><h4>Keep one game on</h4><small>${live.length} live</small></div><div class="pick-list">${live.map(pick).join("")}</div>` : ""}
+    ${live.length ? `<div class="sheet-sec"><h4>Put this game on</h4><small>${live.length} live</small></div><div class="pick-list">${live.map(pick).join("")}</div>` : ""}
     ${pre.length ? `<div class="sheet-sec"><h4>Starting soon</h4></div><div class="pick-list">${pre.map(pick).join("")}</div>` : ""}
     <div class="sheet-sec"><h4>While one game is on</h4></div>
     ${seg([{ v: "focus", label: "Only leave at breaks" }, { v: "focus_must_see", label: "+ must-see plays" }], mode, { act: "focus-mode", label: "While one game is on" })}`;
 }
-ACTIONS["open-change"] = () => openSheet({ id: "change", live: true, label: "Change game", render: changeSheet });
+ACTIONS["open-change"] = () => openSheet({ id: "change", live: true, label: "Switch game", render: changeSheet });
 ACTIONS["open-focus"] = ACTIONS["open-change"];
 ACTIONS["change-pick"] = async (el) => {
   const gid = el.dataset.gid, a = el.dataset.a;
