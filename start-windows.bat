@@ -12,8 +12,13 @@ if not exist requirements.txt (
   exit /b 1
 )
 set PYTHONUTF8=1
-if not exist .venv\installed.ok (
-  echo Setting up Pulse the first time, about 2-3 minutes...
+rem Install, or catch up when an update needs something new (installed.ok is a copy of requirements.txt).
+set NEED=1
+if exist .venv\installed.ok (
+  fc /b requirements.txt .venv\installed.ok >nul 2>nul && set NEED=0
+)
+if "%NEED%"=="1" (
+  echo Setting up Pulse, about 2-3 minutes the first time...
   if not exist .venv\Scripts\python.exe (
     py -3.13 -m venv .venv 2>nul || python -m venv .venv
   )
@@ -31,7 +36,7 @@ if not exist .venv\installed.ok (
     pause
     exit /b 1
   )
-  echo ok> .venv\installed.ok
+  copy /y requirements.txt .venv\installed.ok >nul
 )
 echo.
 echo Leave this window open while you watch. Close it to stop Pulse.
