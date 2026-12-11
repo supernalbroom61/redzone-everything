@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Pulse">
   <title>Pulse</title>
   <link rel="apple-touch-icon" href="/static/pulse-icon.png">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' role='img' aria-label='Pulse'%3E%3Cdefs%3E%3ClinearGradient id='pm-gold' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='#ffd76a'/%3E%3Cstop offset='.55' stop-color='#f4b625'/%3E%3Cstop offset='1' stop-color='#c98a0b'/%3E%3C/linearGradient%3E%3CradialGradient id='pm-bg' cx='.5' cy='.62' r='.7'%3E%3Cstop offset='0' stop-color='#3a0508'/%3E%3Cstop offset='1' stop-color='#000'/%3E%3C/radialGradient%3E%3Cpath id='pm-beat' d='M-2 80 H38 L43 70 L50 94 L60 48 L67 88 L72 80 H102'/%3E%3C/defs%3E%3Crect width='100' height='100' fill='url(#pm-bg)'/%3E%3Cpath transform='translate(15,6) scale(.8) skewX(-9)' fill='url(#pm-gold)' fill-rule='evenodd' d='M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z'/%3E%3Cuse href='#pm-beat' fill='none' stroke='#000' stroke-width='10' stroke-linejoin='miter'/%3E%3Cuse href='#pm-beat' fill='none' stroke='#ff2a2a' stroke-width='5.5' stroke-linejoin='miter'/%3E%3Cuse href='#pm-beat' fill='none' stroke='#ffe7a8' stroke-width='1.6' stroke-linejoin='miter'/%3E%3C/svg%3E ">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' role='img' aria-label='Pulse'%3E%3Cdefs%3E%3ClinearGradient id='pm-gold' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='#ffe08a'/%3E%3Cstop offset='.5' stop-color='#f4b625'/%3E%3Cstop offset='1' stop-color='#b8780a'/%3E%3C/linearGradient%3E%3ClinearGradient id='pm-edge' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='#fff3c4'/%3E%3Cstop offset='1' stop-color='#f4b625' stop-opacity='0'/%3E%3C/linearGradient%3E%3CradialGradient id='pm-bg' cx='.5' cy='.6' r='.75'%3E%3Cstop offset='0' stop-color='#3a0508'/%3E%3Cstop offset='1' stop-color='#000'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='100' height='100' fill='url(#pm-bg)'/%3E%3Cg transform='translate(2,15) scale(.68) skewX(-9)'%3E%3Cpath fill='url(#pm-gold)' fill-rule='evenodd' d='M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z'/%3E%3Cpath fill='none' stroke='url(#pm-edge)' stroke-width='1.6' d='M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z'/%3E%3Cpath fill='none' stroke='#000' stroke-width='14' stroke-linejoin='round' d='M82 68 H92 L98 54 L104 92 L114 10 L122 80 L127 68 H140'/%3E%3Cpath fill='none' stroke='#ff2a2a' stroke-width='8' stroke-linejoin='miter' d='M82 68 H92 L98 54 L104 92 L114 10 L122 80 L127 68 H140'/%3E%3Cpath fill='none' stroke='#ffe7a8' stroke-width='2.6' stroke-linejoin='miter' d='M82 68 H92 L98 54 L104 92 L114 10 L122 80 L127 68 H140'/%3E%3Cpath fill='#fff6d6' d='M114 -2 L116.6 7.4 L126 10 L116.6 12.6 L114 22 L111.4 12.6 L102 10 L111.4 7.4 Z'/%3E%3C/g%3E%3C/svg%3E ">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">
@@ -20,17 +20,18 @@
 <body>
   <!-- Icon sprite: one stroke family (24px grid, 2px stroke, round joins). Paths adapted from Feather (MIT) / Lucide (ISC). -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <defs>
-      <linearGradient id="pl-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd76a"/><stop offset=".55" stop-color="#f4b625"/><stop offset="1" stop-color="#c98a0b"/></linearGradient>
-      <filter id="pl-glow" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-      <path id="pl-beat" d="M80 58 H98 L101 46 L101 88 H123 V46 L123 88 H130 L137 6 L144 88 H151 L172 88 L172 68 L152 68 L152 48 L172 48 L178 60 L183 48 H205 V68 H184 M184 48 V88 H206 L214 72 L220 96 L232 22 L238 60 L246 50 L254 58 H266"/>
-    </defs>
-    <!-- the Pulse logo: a big gold P, then "ulse" drawn as one electric heartbeat line -->
-    <symbol id="i-logo" viewBox="0 0 280 110"><g transform="skewX(-9) translate(14,0)">
-      <path fill="url(#pl-gold)" fill-rule="evenodd" d="M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z"/>
-      <use href="#pl-beat" fill="none" stroke="#000" stroke-width="17" stroke-linejoin="miter"/>
-      <use href="#pl-beat" fill="none" stroke="#ff2a2a" stroke-width="11" stroke-linejoin="miter" filter="url(#pl-glow)"/>
-      <use href="#pl-beat" fill="none" stroke="#ffe7a8" stroke-width="3.6" stroke-linejoin="miter"/></g></symbol>
+    <defs><linearGradient id="pl-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#f4b625"/><stop offset="1" stop-color="#b8780a"/></linearGradient>
+<linearGradient id="pl-edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="1" stop-color="#f4b625" stop-opacity="0"/></linearGradient>
+<filter id="pl-glow" filterUnits="userSpaceOnUse" x="-50" y="-50" width="420" height="220"><feGaussianBlur stdDeviation="2.8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="pl-pglow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#ff1e2d" flood-opacity=".55"/></filter></defs>
+    <!-- the Pulse logo: a big glowing gold P, then "ulse" drawn as one electric heartbeat line -->
+    <symbol id="i-logo" viewBox="0 0 300 110"><g transform="skewX(-9) translate(14,0)">
+<path fill="url(#pl-gold)" fill-rule="evenodd" filter="url(#pl-pglow)" d="M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z"/>
+<path fill="none" stroke="url(#pl-edge)" stroke-width="1.6" d="M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z"/>
+<path fill="none" stroke="#000" stroke-width="18" stroke-linejoin="round" d="M82 68 H97 L100 48 V88 H124 V48 V88 H134 L141 4 L148 88 H156 M156 88 H181 V68 H158 V48 H182 M192 68 H216 V48 H192 V88 H218 L224 88 L230 74 L238 100 L250 16 L258 70 L264 60 L270 68 H292"/>
+<path fill="none" stroke="#ff2a2a" stroke-width="12" stroke-linejoin="miter" filter="url(#pl-glow)" d="M82 68 H97 L100 48 V88 H124 V48 V88 H134 L141 4 L148 88 H156 M156 88 H181 V68 H158 V48 H182 M192 68 H216 V48 H192 V88 H218 L224 88 L230 74 L238 100 L250 16 L258 70 L264 60 L270 68 H292"/>
+<path fill="none" stroke="#ffe7a8" stroke-width="3.6" stroke-linejoin="miter" d="M82 68 H97 L100 48 V88 H124 V48 V88 H134 L141 4 L148 88 H156 M156 88 H181 V68 H158 V48 H182 M192 68 H216 V48 H192 V88 H218 L224 88 L230 74 L238 100 L250 16 L258 70 L264 60 L270 68 H292"/>
+<path fill="#fff6d6" filter="url(#pl-glow)" d="M250 3 L252.6 13.4 L263 16 L252.6 18.6 L250 29 L247.4 18.6 L237 16 L247.4 13.4 Z"/></g></symbol>
     <defs>
       <symbol id="i-now" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8"/><path d="M10 8.2v5.6l4.6-2.8z"/></symbol>
       <symbol id="i-scores" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16"/><path d="M6 10h2.5v4H6zM15.5 10H18v4h-2.5z"/></symbol>
@@ -101,7 +102,7 @@
   <header class="appbar" id="appbar">
     <div class="appbar-in">
       <a class="brand" href="#now" data-go="now" aria-label="Pulse, go to Watch">
-        <svg class="brand-logo" viewBox="0 0 280 110" aria-hidden="true"><use href="#i-logo"/></svg>
+        <svg class="brand-logo" viewBox="0 0 300 110" aria-hidden="true"><use href="#i-logo"/></svg>
       </a>
       <div class="appbar-right">
         <button class="pill pill--dry" id="dry-pill" data-act="go-tv" hidden><svg class="ico"><use href="#i-power"/></svg><span>Practice</span></button>
