@@ -72,6 +72,13 @@ On the TV, the app shows **Sign in** and then a code. The subscriber opens
 a connection to the server open and the brain drives that TV. Signing out on the TV, or removing the
 TV on the account page, cuts the connection.
 
+## Shared channel codes
+
+The server also keeps the anonymous shared table of YouTube TV channel codes (README, "Channels that link
+themselves"): `GET /api/yttv/table` and `POST /api/yttv/report`, no sign-in, rate limited, stored in
+`yttv_shared.db` in the data folder (salted install-id hashes, channel keys, codes, times; no IPs). Home
+installs use it when their `channel_sharing.url` is set to this server's address.
+
 ## Before you charge anyone
 
 - **Sports data.** The free ESPN and league endpoints the brain polls are unofficial and not licensed

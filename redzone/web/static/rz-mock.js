@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=51";
+import { Q, num, nowS } from "./rz-core.js?v=52";
 
-const J = (p) => fetch(`/static/${p}?v=51`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=52`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -26,9 +26,11 @@ const CONFIG = {
 const LIMITS = { "polling.live_s": [5, 60], "polling.idle_s": [30, 3600], "score.personal_cap": [0, 60],
   "decider.min_dwell_s": [10, 600], "decider.min_gap_s": [5, 300], "decider.max_switches_per_5min": [1, 20],
   score: [-100, 100], decider: [0, 1000], delay: [0, 180], replay: [0, 7200] };
-const CHANNELS = [["espn", "ESPN", "D1vdtklRyHg"], ["espn2", "ESPN2", null], ["abc", "ABC", null], ["cbs", "CBS", "aB3dEfGhIjK"],
+// The 4th field marks a channel linked automatically (shared/built-in table), as the brain's /api/channels does.
+const CHANNELS = [["espn", "ESPN", "D1vdtklRyHg"], ["espn2", "ESPN2", "Espn2Auto01", "builtin"], ["abc", "ABC", null], ["cbs", "CBS", "aB3dEfGhIjK"],
   ["fox", "FOX", "Zx9Yw8Vu7Ts"], ["nbc", "NBC", null], ["nflnetwork", "NFL Network", null], ["redzone", "NFL RedZone", "Rz0ne000001"],
-  ["tnt", "TNT", null], ["nhlnetwork", "NHL Network", null], ["mlbnetwork", "MLB Network", null]].map(([key, label, code]) => ({ key, label, code }));
+  ["tnt", "TNT", null], ["nhlnetwork", "NHL Network", null], ["mlbnetwork", "MLB Network", null]].map(([key, label, code, source]) =>
+  ({ key, label, code, source: code ? source || "you" : null, auto: !!source }));
 
 function shiftTimes(data) {
   const d = nowS() - num(data.ts, nowS());
@@ -357,7 +359,7 @@ export async function mockApi(path, { method, body } = {}) {
     const c = CHANNELS.find((c) => c.key === b.channel);
     const code = String(b.link || "").match(/watch\/([\w-]{6,})/);
     if (!code) return { ok: false, message: "That doesn't look like a tv.youtube.com/watch/… link" };
-    if (c) c.code = code[1];
+    if (c) Object.assign(c, { code: code[1], source: "you", auto: false });
     return { ok: true, message: `Saved (${code[1]})` };
   }
   if (path === "/api/override") {
