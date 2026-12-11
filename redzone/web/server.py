@@ -230,6 +230,44 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
             return {"ok": False, "message": str(e)}
         return {"ok": True, "message": f"Saved ({code})"}
 
+    @app.post("/api/channels/custom")
+    async def add_custom_channel(body: dict, engine: Engine = Depends(current)):
+        try:
+            key = engine.channels.add_custom(str(body.get("name", "")), str(body.get("link", "")))
+        except ValueError as e:
+            return {"ok": False, "message": str(e)}
+        engine.decide()
+        engine.broadcast()
+        return {"ok": True, "key": key, "message": "Channel saved"}
+
+    @app.post("/api/channels/remove")
+    async def remove_channel(body: dict, engine: Engine = Depends(current)):
+        engine.channels.remove(str(body.get("channel", "")))
+        return {"ok": True, "message": "Link removed"}
+
+    @app.post("/api/channels/import")
+    async def import_channels(body: dict, engine: Engine = Depends(current)):
+        """Links grabbed from the YouTube TV guide on a computer. save=false: just match and show them."""
+        items = body.get("items") if isinstance(body.get("items"), list) else []
+        found, missed = engine.channels.match_links(items[:600])
+        picked = body.get("keys")
+        if body.get("save"):
+            if isinstance(picked, list):
+                found = {k: v for k, v in found.items() if k in picked}
+            engine.channels.save_codes(found)
+            engine.decide()
+            engine.broadcast()
+            return {"ok": True, "message": f"Saved {len(found)} channel{'s' if len(found) != 1 else ''}"}
+        from redzone.channels import PRETTY
+        return {"ok": True, "found": [{"key": k, "label": PRETTY.get(k, k), "code": v,
+                                       "had": engine.channels.codes.get(k)} for k, v in found.items()],
+                "missed": missed}
+
+    @app.post("/api/remote")
+    async def remote(body: dict, engine: Engine = Depends(current)):
+        ok, msg = await engine.remote_key(str(body.get("key", "")))
+        return {"ok": ok, "message": msg}
+
     @app.post("/api/channels/sunday-ticket")
     async def set_st(body: dict, engine: Engine = Depends(current)):
         try:

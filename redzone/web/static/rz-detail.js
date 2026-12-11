@@ -3,13 +3,13 @@
 import {
   app, ACTIONS, hooks, store, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, raw, onColor, lum,
   gameById, games, fmtStart, whereLabel, teamBy, imgSrc, vibrate,
-} from "./rz-core.js?v=39";
-import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=39";
-import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=39";
-import { board, gameCard, golfRows } from "./rz-cards.js?v=39";
-import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=39";
-import { api, act } from "./rz-api.js?v=39";
-import { pop } from "./rz-dom.js?v=39";
+} from "./rz-core.js?v=40";
+import { icon, logo, leagueImg, avatar, empty, skel, stateBadge, chip } from "./rz-ui.js?v=40";
+import { situation, wpBar, sparkline, linescore } from "./rz-viz.js?v=40";
+import { board, gameCard, golfRows } from "./rz-cards.js?v=40";
+import { openSheet, sheetById, closeSheet, confirmSheet, toast, updateSheets } from "./rz-sheet.js?v=40";
+import { api, act } from "./rz-api.js?v=40";
+import { pop } from "./rz-dom.js?v=40";
 
 /* ====================================================================== game detail */
 async function loadDetail(gid, force = false) {
@@ -190,21 +190,50 @@ export async function openChannel(gid) {
 }
 function channelSheet(gid) {
   const g = gameById(gid);
-  const cur = get(g, "where.target", "");
+  const cur = g && g.where ? g.where.target : null;
   const chs = arr(get(app.channels, "channels"));
   const row = (target, ic, t1, t2) => `<button class="pick pick--compact" data-act="set-target" data-target="${attr(target)}" data-gid="${attr(gid)}" aria-pressed="${!!target && cur === target}">
     <span class="pick-ic">${icon(ic)}</span><span class="grow"><span class="t1" style="display:block">${esc(t1)}</span>${t2 ? `<span class="t2" style="display:block">${t2}</span>` : ""}</span><span class="tick">${icon("check")}</span></button>`;
-  return `<h3>Where's it on?</h3><p class="lead lead--game">${g ? `<span class="logo-pair">${logo(g.away, { size: 24 })}${logo(g.home, { size: 24 })}</span>` : ""}<span>${esc(g ? g.matchup : "This game")} — pick the channel and it'll remember.</span></p>
-    <div class="pick-list" style="margin-top:16px">
-      ${!app.channels ? skel("row", 3) : chs.map((c) => row(`youtubetv:${c.key}`, "tv", c.label || c.key, c.code ? `<span style="color:var(--success-ink)">Linked</span>` : "No link yet")).join("")}
-      ${row("youtubetv:st", "football", "Sunday Ticket", "NFL out-of-market games")}
-      ${row("prime:leaguepass", "play", "Prime Video", "NBA League Pass, Monumental, TNF")}
+  const linked = chs.filter((c) => c.code);
+  const unlinked = chs.filter((c) => !c.code);
+  const open = app.ui.sheetChan;
+  const addRow = (c) => `<div class="chan"><div class="chan-top"><span class="chan-ic">${icon("tv")}</span><b>${esc(c.label || c.key)}</b>
+      <button class="btn btn--sm" data-act="sheet-chan-open" data-key="${attr(c.key)}" data-gid="${attr(gid)}">${open === c.key ? "Cancel" : "Add link"}</button></div>
+    ${open === c.key ? `<div class="chan-paste"><input class="input" id="sheet-chan-link" placeholder="Paste tv.youtube.com/watch/… link" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" data-keep>
+      <button class="btn btn--sm btn--primary" data-act="sheet-chan-save" data-key="${attr(c.key)}" data-gid="${attr(gid)}">Use</button></div>` : ""}</div>`;
+  const isNfl = g && g.league === "nfl";
+  const prime = row("prime:prime", "play", "Prime Video", isNfl ? "Thursday Night Football and other Prime games" : "Games on Prime Video (NBA, NHL, TNF)");
+  return `<h3>Where's it on?</h3><p class="lead lead--game">${g ? `<span class="logo-pair">${logo(g.away, { size: 24 })}${logo(g.home, { size: 24 })}</span>` : ""}<span>${esc(g ? g.matchup : "This game")} — pick where Auto sends the TV for it. It'll remember.</span></p>
+    ${g && g.where && g.where.label ? `<p class="dim" style="font-size:13px;margin:6px 0 0">Now: ${esc(g.where.label)}</p>` : ""}
+    <div class="pick-list" style="margin-top:14px">
+      ${isNfl ? prime : ""}
+      ${!app.channels ? skel("row", 3) : linked.map((c) => row(`youtubetv:${c.key}`, "tv", c.label || c.key, `<span style="color:var(--success-ink)">YouTube TV</span>`)).join("")}
+      ${isNfl ? row("youtubetv:st", "football", "Sunday Ticket", "NFL out-of-market games") : prime}
     </div>
-    <div class="sheet-sec"><h4>Or paste a link</h4></div>
+    ${unlinked.length ? `<div class="sheet-sec"><h4>Other channels (need a link once)</h4></div><div class="chan-list">${unlinked.map(addRow).join("")}</div>` : ""}
+    <div class="sheet-sec"><h4>Or paste the game's own link</h4></div>
     <div class="chan-paste" style="margin-top:0"><input id="custom-target" class="input" placeholder="YouTube TV, Prime, Peacock, Paramount+ or Apple TV link" autocapitalize="off" autocomplete="off" spellcheck="false" data-keep>
       <button class="btn btn--primary" data-act="set-target-custom" data-gid="${attr(gid)}">Use</button></div>
-    <button class="btn btn--ghost btn--block" style="margin-top:14px" data-act="set-target" data-target="" data-gid="${attr(gid)}">${icon("undo")}Clear — auto-detect again</button>`;
+    <button class="btn btn--ghost btn--block" style="margin-top:14px" data-act="set-target" data-target="" data-gid="${attr(gid)}">${icon("undo")}Clear — find it by itself again</button>`;
 }
+ACTIONS["sheet-chan-open"] = (el) => {
+  app.ui.sheetChan = app.ui.sheetChan === el.dataset.key ? null : el.dataset.key;
+  const s = sheetById("channel"); if (s) s.update();
+  setTimeout(() => { const i = document.getElementById("sheet-chan-link"); if (i) i.focus(); }, 30);
+};
+ACTIONS["sheet-chan-save"] = async (el) => {
+  const link = ((document.getElementById("sheet-chan-link") || {}).value || "").trim();
+  if (!link) { toast("Paste the channel link first", "warn"); return; }
+  try {
+    const r = await api("/api/channels", { body: { channel: el.dataset.key, link } });
+    if (r && r.ok === false) { toast(r.message || "That link didn't work", "warn"); return; }
+    await api("/api/override", { body: { game_id: el.dataset.gid, target: `youtubetv:${el.dataset.key}` } });
+    app.ui.sheetChan = null;
+    app.channels = await api("/api/channels").catch(() => app.channels);
+    toast("Saved — Auto will use it", "ok");
+    closeSheet(sheetById("channel"));
+  } catch (err) { toast(err.message, "error"); }
+};
 ACTIONS["set-channel"] = (el, e) => { e && e.stopPropagation(); openChannel(el.dataset.gid); };
 ACTIONS["set-target"] = async (el) => {
   try {

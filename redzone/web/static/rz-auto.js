@@ -5,10 +5,10 @@
    These replace the old Must watch / Auto / Skip buttons. The Auto list sheet (home screen) shows every game
    with its switch, plus "Every game" and "None" to start over. */
 
-import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=39";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=39";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=39";
-import { api } from "./rz-api.js?v=39";
+import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=40";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=40";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=40";
+import { api } from "./rz-api.js?v=40";
 
 const isOn = (g) => (g.auto_on === undefined ? !g.muted : !!g.auto_on);
 
@@ -59,6 +59,14 @@ export function autoListButton(S) {
 }
 ACTIONS["open-autolist"] = () => openSheet({ id: "autolist", live: true, label: "Auto list", render: autoSheet });
 
+function chanChip(g) {
+  if (g.league === "golf" && !(g.where && g.where.tunable)) return "";
+  const w = g.where || {};
+  const ok = !!w.tunable;
+  const label = ok ? String(w.label || "").replace(/\s*\((event link|channel|opens Prime)[^)]*\)\s*/gi, " ").trim() : (w.label && w.label !== "unknown" ? "Pick a channel" : "Pick a channel");
+  return `<button class="al-ch ${ok ? "" : "al-ch--warn"}" data-act="set-channel" data-gid="${attr(g.id)}">${icon("tv")}<span class="ell">${esc(label)}</span>${icon("chevron-right")}</button>`;
+}
+
 function row(g) {
   const live = phase(g) === "live", st = status(g);
   const name = g.league === "golf" ? esc(g.event || g.matchup)
@@ -66,7 +74,8 @@ function row(g) {
   return `<div class="al-row ${isOn(g) ? "on" : ""}" data-key="al:${attr(g.id)}">
     <span class="al-lg">${leagueImg(g.league)}</span>
     <div class="grow"><div class="al-teams">${name}${g.on_now ? `<span class="al-now">On TV</span>` : ""}</div>
-      <div class="t2 muted ell">${live ? `<i class="live-dot"></i> ${esc(st.text || "Live")}` : esc(fmtStart(g.start_time) || st.text)}${g.where && g.where.label && g.where.label !== "unknown" ? ` · ${esc(g.where.label)}` : ""}</div></div>
+      <div class="t2 muted ell">${live ? `<i class="live-dot"></i> ${esc(st.text || "Live")}` : esc(fmtStart(g.start_time) || st.text)}</div>
+      ${chanChip(g)}</div>
     ${autoCtl(g, { label: false })}</div>`;
 }
 /* Sections by league, in the home screen's order. Soccer splits by competition when the game says which. */

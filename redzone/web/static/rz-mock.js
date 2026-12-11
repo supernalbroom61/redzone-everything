@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=39";
+import { Q, num, nowS } from "./rz-core.js?v=40";
 
-const J = (p) => fetch(`/static/${p}?v=39`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=40`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -273,7 +273,16 @@ export async function mockApi(path, { method, body } = {}) {
     emit(); return { ok: true, message: "Saved" };
   }
   if (path === "/api/settings/rollback") return { ok: true, message: "Undid the last change" };
-  if (path === "/api/channels" && m === "GET") return { channels: copy(CHANNELS), overrides: {} };
+  if (path === "/api/channels" && m === "GET") {
+    const tonight = {};
+    for (const g of STATE.games || []) { const k = String((g.where && g.where.target) || "").replace(/^youtubetv:/, ""); if (k && g.phase !== "post") (tonight[k] = tonight[k] || []).push(g.matchup); }
+    return { channels: copy(CHANNELS).map((c) => ({ ...c, tonight: tonight[c.key] || [] })), overrides: {},
+      prime: { tonight: (STATE.games || []).filter((g) => String((g.where && g.where.target) || "").startsWith("prime:")).map((g) => g.matchup), bare: true }, other_tonight: {} };
+  }
+  if (path === "/api/remote") return { ok: true, message: "" };
+  if (path === "/api/channels/remove") { const c = CHANNELS.find((c) => c.key === b.channel); if (c) c.code = null; return { ok: true, message: "Link removed" }; }
+  if (path === "/api/channels/custom") { CHANNELS.push({ key: "c-x" + CHANNELS.length, label: b.name, code: "Cust0m00001", custom: true }); return { ok: true, message: "Channel saved" }; }
+  if (path === "/api/channels/import") return b.save ? { ok: true, message: `Saved ${(b.keys || []).length} channels` } : { ok: true, found: [{ key: "espn2", label: "ESPN2", code: "Espn2000001", had: null }, { key: "tnt", label: "TNT", code: "Tnt00000001", had: null }], missed: ["Hallmark"] };
   if (path === "/api/channels") {
     const c = CHANNELS.find((c) => c.key === b.channel);
     const code = String(b.link || "").match(/watch\/([\w-]{6,})/);

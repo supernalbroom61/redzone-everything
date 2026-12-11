@@ -85,6 +85,7 @@ class ChannelMap:
         self.espn_ids: dict[str, str] = {}     # game_id -> ESPN watch id (ESPN+ events)
         self.st_codes: list[str] = []          # YouTube TV codes of "NFL Sunday Ticket 1..16" (fixed)
         self.link_notes: dict[str, str] = {}   # game_id -> "blacked out here" etc.
+        self.custom: dict[str, str] = {}       # channel key -> name, for channels you added yourself (c-...)
         self.load()
 
     def load(self) -> None:
@@ -100,6 +101,8 @@ class ChannelMap:
             self.st_slots = d.get("st_slots", {})
             self.espn_ids = d.get("espn_ids", {})
             self.st_codes = d.get("st_codes", [])
+            self.custom = d.get("custom", {})
+            PRETTY.update(self.custom)
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,7 +110,7 @@ class ChannelMap:
         tmp.write_text(json.dumps({"codes": self.codes, "overrides": self.overrides,
                                    "team_rules": self.team_rules, "prime_gti": self.prime_gti,
                                    "st_slots": self.st_slots, "espn_ids": self.espn_ids,
-                                   "st_codes": self.st_codes,
+                                   "st_codes": self.st_codes, "custom": self.custom,
                                    "saved": time.time()}, indent=1))
         tmp.replace(self.path)
 
@@ -121,6 +124,50 @@ class ChannelMap:
         self.codes[channel] = code
         self.save()
         return code
+
+    def add_custom(self, name: str, link: str) -> str:
+        """A channel that isn't on the list (say your regional sports network): its name as the TV guide
+        writes it, and its YouTube TV link. Games whose broadcast names it are sent there."""
+        name = re.sub(r"\s+", " ", (name or "").strip())[:40]
+        if len(name) < 2:
+            raise ValueError("Type the channel's name")
+        code = parse_yttv_link(link)
+        if not code:
+            raise ValueError("That doesn't look like a YouTube TV watch link")
+        key = known_key(name) or "c-" + _slug(name)
+        if key.startswith("c-"):
+            self.custom[key] = name
+            PRETTY[key] = name
+        self.codes[key] = code
+        self.save()
+        return key
+
+    def remove(self, key: str) -> None:
+        self.codes.pop(key, None)
+        if self.custom.pop(key, None) is not None:
+            PRETTY.pop(key, None)
+        self.save()
+
+    def match_links(self, items: list[dict]) -> tuple[dict[str, str], list[str]]:
+        """Links grabbed from the YouTube TV guide ({code, text}) -> {channel key: code}, and the texts that
+        matched no channel. The first link found for a channel wins (the guide lists the channel row first)."""
+        found: dict[str, str] = {}
+        missed: list[str] = []
+        for it in items or []:
+            code = parse_yttv_link(str(it.get("code") or it.get("href") or ""))
+            text = str(it.get("text") or "")[:300]
+            if not code:
+                continue
+            key = known_key(text, self.custom)
+            if key and key not in found:
+                found[key] = code
+            elif not key and text.strip():
+                missed.append(text.strip()[:80])
+        return found, missed[:40]
+
+    def save_codes(self, found: dict[str, str]) -> None:
+        self.codes.update({k: v for k, v in found.items() if parse_yttv_link(v)})
+        self.save()
 
     def set_st_codes(self, text: str) -> list[str]:
         """Paste the Sunday Ticket channel links (1..16, any order/format); codes kept in paste order."""
@@ -147,6 +194,10 @@ class ChannelMap:
         if g.game_id in self.overrides:
             t = self.overrides[g.game_id]
             return Where(t, describe(t), "you set it", self._tunable(t))
+        for b in g.broadcasts:
+            ck = "c-" + _slug(b)
+            if ck in self.custom and ck in self.codes:
+                return self._yttv(ck)
         nets = [NETWORKS.get(b.lower().strip()) for b in g.broadcasts]
         nets = [n for n in nets if n]
         lg = g.league
@@ -378,3 +429,30 @@ def match_title(text: str, games: list[GameState]) -> GameState | None:
             if score > best_score:
                 best, best_score = g, score
     return best
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:40]
+
+
+def known_key(text: str, custom: dict[str, str] | None = None) -> str | None:
+    """The channel a name (or a line of guide text) is about: the longest channel name found in it as whole
+    words. "ESPN2 · College Basketball" -> espn2, "FOX Sports 1" -> fs1."""
+    t = " " + re.sub(r"[^a-z0-9+]+", " ", (text or "").lower()) + " "
+    names: dict[str, str] = {}
+    for alias, key in NETWORKS.items():
+        if key in PRETTY and key not in ("prime", "golf") or key in ("golf",):
+            names[alias] = key
+    for key, label in PRETTY.items():
+        if not key.startswith("c-") and key != "st":
+            names[label.lower()] = key
+    names.update({"fox sports 1": "fs1", "fox sports 2": "fs2", "nfl redzone": "redzone", "golf channel": "golf",
+                  "cbs sports network": "cbssn", "espnews": "espnews", "usa network": "usa"})
+    for key, label in (custom or {}).items():
+        names[label.lower()] = key
+    best = None
+    for name, key in names.items():
+        n = " " + re.sub(r"[^a-z0-9+]+", " ", name).strip() + " "
+        if len(n) > 2 and n in t and (best is None or len(n) > len(best[0])):
+            best = (n, key)
+    return best[1] if best else None

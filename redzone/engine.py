@@ -1472,9 +1472,38 @@ class Engine:
 
     def channels_view(self) -> dict:
         from redzone.channels import PRETTY
-        return {"channels": [{"key": k, "label": PRETTY.get(k, k), "code": self.channels.codes.get(k)}
-                             for k in SETUP_CHANNELS],
-                "overrides": self.channels.overrides}
+        # Which channels today's games (live or still to come) are on, so the phone can ask for those first.
+        tonight: dict[str, list[str]] = {}
+        for gid, w in list(self.where.items()):
+            g = self.merger.games.get(gid)
+            if not g or g.phase == Phase.POST:
+                continue
+            k = channel_key(getattr(w, "target", None))
+            if k:
+                tonight.setdefault(k, []).append(g.matchup)
+        keys = list(SETUP_CHANNELS) + [k for k in self.channels.custom if k not in SETUP_CHANNELS]
+        chs = [{"key": k, "label": PRETTY.get(k, k), "code": self.channels.codes.get(k),
+                "custom": k in self.channels.custom, "tonight": tonight.get(k, [])[:6]} for k in keys]
+        prime = sum((v for k, v in tonight.items() if k in ("prime", "leaguepass", "monumental")), [])
+        return {"channels": chs, "overrides": self.channels.overrides,
+                "prime": {"tonight": prime[:6], "bare": self.channels.prime_bare},
+                "other_tonight": {k: v[:6] for k, v in tonight.items()
+                                  if k not in keys and k not in ("prime", "leaguepass", "monumental")}}
+
+    async def remote_key(self, key: str) -> tuple[bool, str]:
+        """A button from the phone's remote, sent to the TV (to pick the game inside Prime, say)."""
+        keys = {"up": "KEYCODE_DPAD_UP", "down": "KEYCODE_DPAD_DOWN", "left": "KEYCODE_DPAD_LEFT",
+                "right": "KEYCODE_DPAD_RIGHT", "ok": "KEYCODE_DPAD_CENTER", "back": "KEYCODE_BACK",
+                "home": "KEYCODE_HOME", "play": "KEYCODE_MEDIA_PLAY_PAUSE",
+                "volup": "KEYCODE_VOLUME_UP", "voldown": "KEYCODE_VOLUME_DOWN", "mute": "KEYCODE_VOLUME_MUTE"}
+        code = keys.get(key)
+        stick = self.control.main
+        if not code:
+            return False, "Unknown button"
+        if stick is None:
+            return False, "No TV connected"
+        await stick.key(code)
+        return True, ""
 
     # ------------------------------------------------------------------ push
 

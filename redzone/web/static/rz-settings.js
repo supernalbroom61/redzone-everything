@@ -3,14 +3,15 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=39";
-import { patch } from "./rz-dom.js?v=39";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=39";
-import { confirmSheet, toast } from "./rz-sheet.js?v=39";
-import { api, act } from "./rz-api.js?v=39";
-import { loadTeams, teamList } from "./rz-detail.js?v=39";
-import { showTeams } from "./rz-games.js?v=39";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=39";
+} from "./rz-core.js?v=40";
+import { patch } from "./rz-dom.js?v=40";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=40";
+import { confirmSheet, toast } from "./rz-sheet.js?v=40";
+import { api, act } from "./rz-api.js?v=40";
+import { loadTeams, teamList } from "./rz-detail.js?v=40";
+import { showTeams } from "./rz-games.js?v=40";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=40";
+import { channelsCard, openRemote } from "./rz-channels.js?v=40";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -123,7 +124,7 @@ export function renderSettings(root) {
 
   patch(root, head + tv + sharingCard() + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
-    + channels() + sundayTicket() + healthSec(S)
+    + channelsCard() + sundayTicket() + healthSec(S)
     + `<div class="foot-note" data-key="foot">Pulse · home network only</div>` + save);
 }
 
@@ -144,18 +145,6 @@ function advanced() {
         <input id="adv-${attr(path)}" class="${path in ui.pending ? "changed" : ""}" inputmode="decimal" value="${attr(cfg(path))}" data-sync data-change="adv" data-path="${attr(path)}" ${lim ? `data-min="${lim[0]}" data-max="${lim[1]}"` : ""}></div>`;
     }).join("")}</div>`;
   }).join("");
-}
-
-function channels() {
-  const chs = arr(get(app.channels, "channels"));
-  const set = chs.filter((c) => c.code).length;
-  return `${sec("YouTube TV channels", { key: "s-ch", aside: chs.length ? `${set} of ${chs.length} linked` : "" })}<div class="card card-pad" data-key="channels">
-    <div class="howto"><b>${icon("info", "ico--sm")}Get a channel link</b><ol><li>On a computer, open tv.youtube.com → Live.</li><li>Right-click a channel → Copy link.</li><li>Paste it next to that channel here.</li></ol></div>
-    ${chs.length ? `<div class="chan-list">${chs.map((c) => `<div class="chan" data-key="ch:${attr(c.key)}"><div class="chan-top"><span class="chan-ic ${c.code ? "on" : ""}">${icon("tv")}</span><b>${esc(c.label || c.key)}</b>
-        <span class="chan-st ${c.code ? "chan-st--ok" : "chan-st--no"}">${c.code ? `${icon("check", "ico--xs")}Linked` : "Not set"}</span>
-        <button class="btn btn--sm ${c.code ? "btn--ghost" : ""}" data-act="chan-open" data-key="${attr(c.key)}" aria-expanded="${ui.chanOpen === c.key}">${ui.chanOpen === c.key ? "Cancel" : c.code ? "Replace" : "Add link"}</button></div>
-      ${ui.chanOpen === c.key ? `<div class="chan-paste"><input class="input" data-chan="${attr(c.key)}" placeholder="tv.youtube.com/watch/…" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="btn btn--sm btn--primary" data-act="chan-save" data-key="${attr(c.key)}">Save</button></div>` : ""}</div>`).join("")}</div>` : `<p class="dim" style="font-size:13px;margin:12px 0 0">No channels listed.</p>`}</div>`;
 }
 
 function sundayTicket() {
@@ -593,19 +582,6 @@ ACTIONS["fan-save"] = async (el) => {
   } catch (e) { toast(e.message, "error"); }
   finally { el.removeAttribute("aria-busy"); }
 };
-ACTIONS["chan-save"] = async (el) => {
-  const key = el.dataset.key;
-  const inp = document.querySelector(`[data-chan="${CSS.escape(key)}"]`);
-  const link = inp ? inp.value.trim() : "";
-  if (!link) { toast("Paste the channel link first", "warn"); return; }
-  el.setAttribute("aria-busy", "true");
-  try {
-    const r = await api("/api/channels", { body: { channel: key, link } });
-    toast((r && r.message) || "Saved", r && r.ok === false ? "warn" : "ok");
-    if (!r || r.ok !== false) { if (inp) inp.value = ""; ui.chanOpen = null; app.channels = await api("/api/channels").catch(() => app.channels); rerender(); }
-  } catch (e) { toast(e.message, "error"); }
-  finally { el.removeAttribute("aria-busy"); }
-};
 ACTIONS["st-save"] = async (el) => {
   const ta = document.getElementById("st-links");
   const text = ta ? ta.value.trim() : "";
@@ -619,11 +595,6 @@ ACTIONS["st-save"] = async (el) => {
   finally { el.removeAttribute("aria-busy"); }
 };
 ACTIONS["st-scan"] = (el) => act("scan_st", {}, el);
-ACTIONS["chan-open"] = (el) => {
-  ui.chanOpen = ui.chanOpen === el.dataset.key ? null : el.dataset.key;
-  rerender();
-  if (ui.chanOpen) setTimeout(() => { const i = document.querySelector(`[data-chan="${CSS.escape(ui.chanOpen)}"]`); if (i) i.focus(); }, 30);
-};
 
 /* ---------- announcer: short ORIGINAL callouts in a generic system voice ---------- */
 const SPEAK = [

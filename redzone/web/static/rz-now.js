@@ -5,15 +5,15 @@
 import {
   app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=39";
-import { patch } from "./rz-dom.js?v=39";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=39";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=39";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=39";
-import { act } from "./rz-api.js?v=39";
-import { autoListButton } from "./rz-auto.js?v=39";
-import { suggestCards } from "./rz-alerts.js?v=39";
-import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=39";
+} from "./rz-core.js?v=40";
+import { patch } from "./rz-dom.js?v=40";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=40";
+import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=40";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=40";
+import { act } from "./rz-api.js?v=40";
+import { autoListButton } from "./rz-auto.js?v=40";
+import { suggestCards } from "./rz-alerts.js?v=40";
+import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=40";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -68,7 +68,7 @@ function modeRow(S) {
     </button>
     <span class="state-txt" data-s="${attr(st)}">${m.mic ? `${icon("mic", "ico--xs")}` : ""}<i></i>${esc(STATE_LABEL[st] || "Idle")}${liveN ? ` · ${liveN} live` : ""}</span>
   </div>
-  <div class="quick-row" data-key="quick">${autoListButton(S)}<button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button></div>`;
+  <div class="quick-row" data-key="quick">${autoListButton(S)}<button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button><button class="tv-open" data-act="remote-open" aria-label="Remote for the TV">${icon("grid")}<span>Remote</span></button></div>`;
 }
 
 function dock(S) {
