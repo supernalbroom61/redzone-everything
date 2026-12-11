@@ -4,7 +4,7 @@ name: Windows installer
 on:
   workflow_dispatch:
   push:
-    paths: ["redzone/**", "installer/**", ".github/workflows/windows-installer.yml"]
+    paths: ["redzone/**", "installer/**", "android/**", ".github/workflows/windows-installer.yml"]
 
 jobs:
   build:
@@ -15,6 +15,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # The TV app for sticks rides along in the installer (Downloader on the stick gets it from the PC).
+      # If it doesn't build, the installer is still made, just without it.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the TV app
+        continue-on-error: true
+        working-directory: android
+        shell: pwsh
+        run: ./gradlew.bat --no-daemon assembleDebug
       - name: Build Pulse-Setup.exe
         shell: pwsh
         env:
