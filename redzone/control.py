@@ -95,7 +95,9 @@ class Controller:
                                   picker_ok_again_s=float(s.get("picker_ok_again_s", 0.0)),
                                   dial_restart=bool(s.get("dial_restart", True)),
                                   picker_youtube=bool(s.get("picker_youtube", False)),
-                                  resume=bool(s.get("resume", False)))
+                                  resume=bool(s.get("resume", False)),
+                                  cast=bool(s.get("cast", True)), cast_ok=bool(s.get("cast_ok", False)),
+                                  cast_theme=str(s.get("cast_theme", "cl")))
             elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
                                 model=s.get("model", ""), os=s.get("os", ""))

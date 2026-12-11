@@ -113,6 +113,10 @@ class SamsungStick:
                                     # quick resume, checked on screen, with a fresh start if the TV doesn't show it
     resume_check_s: float = 2.5     # how long a resume gets to show the app before we start it fresh instead
     _showing: dict[str, str] = field(default_factory=dict)  # app ID -> the link it was last opened on
+    cast: bool = True               # change channel inside an open YouTube TV over the cast link (see lounge.py)
+    cast_ok: bool = False           # the cast test saw it work here: then an open YouTube TV is never restarted
+    cast_theme: str = "cl"
+    _lounge: object = None
     _last_role: str = ""            # the role of the app we last opened (a "youtube" clip, a game channel...)
     close_wait_s: float = 1.5       # after asking an app to close, wait this long before checking it did
     last_resumed: float = 0.0       # when the last switch was a quick resume (for the phone's test)
@@ -344,32 +348,35 @@ class SamsungStick:
         picker = (role in PICKER_ROLES or (role == "youtube" and self.picker_youtube)) and self.picker_ok_s > 0
         from_clip = self._last_role == "youtube" and role != "youtube"
         self._last_role = role
-        if (self.resume or (self.resume_after_clip and from_clip)) and self._showing.get(package) == url:
-            r = await self._resume(package)
+        keep = self._keeps(package)
+        if (keep or (self.resume_after_clip and from_clip)) and self._showing.get(package) == url:
+            r = await self._resume(package)     # still open on this channel: just bring it to the front
             if r is not None:
                 return r
         was_open = False
-        if "close" not in tokens and (picker or self.dial_restart):
+        if ("close" not in tokens or (role == "youtubetv" and self.cast)) and (picker or self.dial_restart):
             was_open = bool((await self.app_status(package) or {}).get("running"))
+        if was_open and role == "youtubetv" and self.cast and tokens[0] != "none":
+            # YouTube TV is open: change the channel inside it, like a phone casting. No close, no restart.
+            r = await self._cast_channel(url, package)
+            if r is not None:
+                return r
         if was_open and self.dial_restart and any(t.startswith("dial:") for t in tokens) and tokens[0] != "none":
-            # Samsung + YouTube TV: a channel sent to the open app is ignored, but a fresh start takes it.
+            # The cast link isn't working on this TV (yet): a channel sent to the open app over DIAL is
+            # ignored, but a fresh start takes it.
             if await self.close_app(package):
                 was_open = False
         others_closed = 0
-        if picker and not was_open and self.resume:
-            # Leave the other apps open behind (that's what makes going back quick), and give the slower
-            # start the extra wait instead.
-            others = [p for p in dict.fromkeys(self.packages.values()) if p and p != package]
-            statuses = await asyncio.gather(*(self.app_status(p) for p in others))
-            others_closed = sum(1 for st in statuses if (st or {}).get("running"))
-        elif picker and not was_open:
+        if picker and not was_open:
             # Coming from another app (say Prime), YouTube TV loads slower and the OK can land before the
-            # account page is up. Close our other apps first so it starts the same way every time.
+            # account page is up: wait longer. YouTube TV (and, with quick resume, every app) is left open
+            # behind, so going back to it is quick; other apps are closed so this one starts the same way.
             others = [p for p in dict.fromkeys(self.packages.values()) if p and p != package]
             statuses = await asyncio.gather(*(self.app_status(p) for p in others))
             for p, st in zip(others, statuses):
                 if (st or {}).get("running"):
-                    await self.close_app(p)
+                    if not self._keeps(p):
+                        await self.close_app(p)
                     others_closed += 1
         r = await self._open(url, package, style)
         if r.ok:
@@ -385,6 +392,40 @@ class SamsungStick:
                 wait += self.picker_ok_again_s
             r = RunResult(True, r.out + "; picked the last-used account", r.took + wait)
         return r
+
+    def _keeps(self, package: str) -> bool:
+        """Is this app left open behind others (and brought back instead of restarted)? YouTube TV always is
+        once the cast link can change its channel; every app is with quick resume on."""
+        return self.resume or (package == self.packages.get("youtubetv") and self.cast)
+
+    @staticmethod
+    def _code(url: str) -> str:
+        u = urlparse(url)
+        return u.query.split("v=", 1)[1].split("&", 1)[0] if "v=" in u.query else u.path.rstrip("/").rsplit("/", 1)[-1]
+
+    async def _cast(self, code: str) -> bool:
+        from redzone.tuners.lounge import Lounge
+        if self._lounge is None:
+            self._lounge = Lounge(self.host, "YouTubeTV", theme=self.cast_theme)
+        return await self._lounge.play(code)
+
+    async def _cast_channel(self, url: str, package: str) -> RunResult | None:
+        """Change channel in the open YouTube TV. None = the cast link didn't work and it's not known to work
+        here, so the caller may restart the app instead."""
+        t0 = time.monotonic()
+        st = await self.app_status(package) or {}
+        if not st.get("visible"):
+            await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)   # to the front, no restart
+        if await self._cast(self._code(url)):
+            self._showing[package] = url
+            self._launched[package] = time.time()
+            self.last_resumed = time.time()
+            return RunResult(True, "changed channel in the open YouTube TV", time.monotonic() - t0)
+        err = getattr(self._lounge, "last_error", "") or "the cast link didn't answer"
+        log.info("samsung cast failed: %s", err)
+        if self.cast_ok:
+            return RunResult(False, f"couldn't change channel in the open YouTube TV: {err}", time.monotonic() - t0)
+        return None
 
     async def _resume(self, package: str) -> RunResult | None:
         """Bring an app that's still open behind back to the front, on what it was showing. None = it isn't open."""

@@ -50,7 +50,7 @@ class Tuner:
         await stick.key("KEYCODE_WAKEUP")
         for attempt in (1, 2):
             r = await stick.view(self.url(ref), pkg)
-            steps.append(f"deep link #{attempt}: {'ok' if r.ok else r.out[:80]}")
+            steps.append(f"deep link #{attempt}: {('ok, ' + r.out[:80]) if r.ok else r.out[:80]}")
             if await self._confirm(stick, pkg, steps):
                 return TuneResult(True, target, time.monotonic() - t0, steps)
         return TuneResult(False, target, time.monotonic() - t0, steps, "video never started")

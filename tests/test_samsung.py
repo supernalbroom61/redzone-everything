@@ -42,6 +42,14 @@ class FakeSamsung(SamsungStick):
         self.sent = []
         self.installed = {YTTV, PRIME, NETFLIX}
         self.visible_works = visible_works
+        self.casts = []          # channels sent over the cast link
+        self.cast_works = False  # (no network in tests: the cast link fails unless a test says it works)
+
+    async def _cast(self, code):
+        self.casts.append(code)
+        if self.cast_works:
+            self.screen = YTTV
+        return self.cast_works
 
     def _remote(self):
         return FakeWS(self)
@@ -212,7 +220,8 @@ def test_presses_ok_on_the_account_page_only_after_a_cold_start():
         await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)       # already open: no picker
         assert tv.sent[n:] == [("run_app", YTTV, "DEEP_LINK", "watch/ZyXwVuTsRqP")]
         await tv.view("https://app.primevideo.com", PRIME)                     # Prime's profile page: one OK
-        assert tv.sent[-3:] == [("rest_close", YTTV), ("rest_open", PRIME), ("key", "KEY_ENTER")]
+        assert tv.sent[-2:] == [("rest_open", PRIME), ("key", "KEY_ENTER")]   # YouTube TV is left open behind
+        assert ("rest_close", YTTV) not in tv.sent
     run(go())
 
 
@@ -352,10 +361,10 @@ def test_without_quick_switching_every_switch_starts_fresh_and_a_closed_app_is_n
         espn = "https://tv.youtube.com/watch/AbCdEfGhIjK"
         await tv.view(espn, YTTV)
         await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
-        assert ("rest_close", YTTV) in tv.sent                                 # closed, as before
+        assert ("rest_close", YTTV) not in tv.sent             # YouTube TV is never closed behind Prime now
         tv.sent.clear()
-        await tv.view(espn, YTTV)
-        assert ("dial", "v=AbCdEfGhIjK") in tv.sent and ("key", "KEY_ENTER") in tv.sent
+        r = await tv.view(espn, YTTV)
+        assert "resumed" in r.out and ("key", "KEY_ENTER") not in tv.sent   # back to the front, no restart
         # Quick switching on, but the TV closed YouTube TV by itself: start fresh.
         tv2 = _multi(resume=True)
         await tv2.connect()
@@ -450,4 +459,42 @@ def test_a_resume_the_tv_does_not_show_falls_back_to_a_fresh_start():
         tv.sent.clear()
         r = await tv.view(espn, YTTV)
         assert r.ok and "resumed" not in r.out and ("dial", "YouTubeTV", "v=AbCdEfGhIjK") in tv.sent
+    run(go())
+
+
+def test_open_youtube_tv_changes_channel_over_the_cast_link_without_a_restart():
+    async def go():
+        tv = _multi(resume=False)
+        tv.cast_works = True
+        await tv.connect()
+        await tv.identify()
+        await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)       # from closed: the one cold start
+        tv.sent.clear()
+        r = await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert r.ok and "changed channel" in r.out and tv.casts == ["ZyXwVuTsRqP"]
+        assert not any(x[0] in ("rest_close", "dial", "key") for x in tv.sent)  # no close, no restart, no OK
+        # From Prime to another channel: YouTube TV comes to the front and changes channel in place.
+        await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
+        tv.sent.clear()
+        r = await tv.view("https://tv.youtube.com/watch/QqQqQqQqQqQ", YTTV)
+        assert r.ok and tv.casts[-1] == "QqQqQqQqQqQ" and ("rest_open", YTTV) in tv.sent
+        assert not any(x[0] in ("rest_close", "dial") for x in tv.sent)
+    run(go())
+
+
+def test_once_the_cast_is_known_to_work_an_open_youtube_tv_is_never_restarted():
+    async def go():
+        tv = _multi(resume=False)
+        await tv.connect()
+        await tv.identify()
+        await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        tv.cast_ok = True                       # the cast test passed on this TV, but YouTube is down right now
+        tv.sent.clear()
+        r = await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert not r.ok and "couldn't change channel" in r.out and ("rest_close", YTTV) not in tv.sent
+        # Not known to work yet: the old restart is the fallback.
+        tv.cast_ok = False
+        tv.sent.clear()
+        r = await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert r.ok and ("rest_close", YTTV) in tv.sent and ("dial", "v=ZyXwVuTsRqP") in tv.sent
     run(go())
