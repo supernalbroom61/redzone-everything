@@ -14,6 +14,7 @@ export function renderLive(root) {
   const liveN = games().filter((g) => g.phase === "live").length;
   const html = [
     screenHead("Scores", liveN ? `<span style="color:var(--live-ink)">${liveN} live</span> · fantasy, bets and big plays` : "Fantasy, bets and big plays"),
+    !S.fantasy || S.fantasy.error ? `<button class="w-follow" data-act="open-fantasy" data-key="sc-fan">${icon("users")}<span class="grow"><small>Fantasy</small><b>Connect your fantasy team</b><small>${esc(S.fantasy && S.fantasy.error ? S.fantasy.error : "Sleeper or ESPN: see your points here and their plays on the TV")}</small></span><span class="w-follow-c">Connect</span></button>` : "",
     fantasyBoard(S),
     S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
     betsBlock(S),

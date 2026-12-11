@@ -27,6 +27,7 @@ as a small clip **on the phone** instead of moving the TV (Setup → *Big plays 
 
 **The phone app has 4 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
 - **Watch**: the game on the TV, **Change game** and **Stay here**, what's up next and the big plays you missed.
+  **Pulse follows** (top) opens the list of games Auto switches between (My stuff / Every game / Only games I pick).
   The **cast button** (top left) picks which TV Pulse drives (`POST /api/tv/use`, saved as `"use"` in
   `devices.json`). Pause, Remote, TV view, Pick which games, Show it more, Never show this game, Fix the channel and
   the votes are under **More controls**.
@@ -34,8 +35,11 @@ as a small clip **on the phone** instead of moving the TV (Setup → *Big plays 
 - **Bets**: every bet and parlay with its chance to cash, Scan a bet slip, and Type it in. **In games you bet on, switch the
   TV for** (`bets.follow`): *Plays that help my bet* (your side scores or takes the ball away; any score for an over, a
   takeaway for an under; your prop player's plays), *Every big play*, or *Neither* (`redzone/bets.py` `bet_play_labels`).
-- **Setup**: a checklist (your TV, practice mode or for real, teams and players, fantasy, channels), the everyday
+- **Setup**: a checklist (your TV, practice mode or for real, teams and players, **games Pulse follows**, **your fantasy
+  team**, channels), the everyday
   switches and Sharing the TV. Everything else (leagues, how it picks, Sunday Ticket, health, Lab) is under **Advanced**.
+**Your fantasy team** (Setup or Scores): pick **Sleeper** (username) or **ESPN** (league ID; a private league also needs
+the `espn_s2` and `SWID` cookies, pasted on the phone and saved in `.env` on the PC by `POST /api/fantasy/espn-login`).
 Older docs below still say "Settings": that is now Setup (often under Advanced).
 
 ## 0. First night checklist (stick arrives → games tonight)

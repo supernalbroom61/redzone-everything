@@ -6,7 +6,8 @@ import {
 } from "./rz-core.js?v=45";
 import { patch } from "./rz-dom.js?v=45";
 import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=45";
-import { confirmSheet, toast } from "./rz-sheet.js?v=45";
+import { confirmSheet, toast, openSheet, sheetById } from "./rz-sheet.js?v=45";
+import { autoMode } from "./rz-auto.js?v=45";
 import { api, act } from "./rz-api.js?v=45";
 import { loadTeams, teamList } from "./rz-detail.js?v=45";
 import { showTeams } from "./rz-games.js?v=45";
@@ -66,7 +67,8 @@ export function renderSettings(root) {
     ${item(!dry, "power", "Change the TV for real", dry ? "Practice mode: it shows what it <i>would</i> do. The TV isn't touched." : "On: Pulse changes channels by itself.",
       `<label class="switch switch--danger"><input type="checkbox" data-change="tv-control" ${dry ? "" : "checked"} aria-label="Change the TV for real"><span></span></label>`)}
     ${item(nFollow > 0, "star", "Teams and players", nFollow ? `Following ${nFollow}` : "Pick who Pulse chases", `<button class="btn btn--sm btn--ghost" data-go="follow">Pick</button>`)}
-    ${item(fanOk, "users", "Fantasy", fanOk ? `${esc(S.fantasy.me)} vs ${esc(S.fantasy.opponent)}` : "Sleeper or ESPN", openBtn("fantasy", fanOk ? "Edit" : "Add"))}
+    ${item(true, "autopilot", "Games Pulse follows", esc(autoText(S)), `<button class="btn btn--sm btn--primary" data-act="open-autolist">Pick</button>`)}
+    ${item(fanOk, "users", "Your fantasy team", fanOk ? `${esc(S.fantasy.me)}${S.fantasy.opponent ? ` vs ${esc(S.fantasy.opponent)}` : ""}` : S.fantasy && S.fantasy.error ? esc(S.fantasy.error) : "Sleeper or ESPN: Pulse follows your starters", `<button class="btn btn--sm ${fanOk ? "btn--ghost" : "btn--primary"}" data-act="open-fantasy">${fanOk ? "Edit" : "Connect"}</button>`)}
     ${item(nLinked > 0, "link", "Channels", nLinked ? `${nLinked} linked` : "Link your YouTube TV channels", openBtn("channels", nLinked ? "Edit" : "Link"))}
   </div>`;
   const everyday = `${sec("Everyday", { key: "s-every" })}<div class="card set" data-key="every">
@@ -139,7 +141,7 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  const shown = ui.setShow === "fantasy" ? `<div data-key="show-fan">${fan}</div>` : ui.setShow === "channels" ? `<div data-key="show-ch">${channelsCard()}</div>` : "";
+  const shown = ui.setShow === "channels" ? `<div data-key="show-ch">${channelsCard()}</div>` : "";
   const adv = ui.setAdv ? teams + leagues + collegeFootballCard() + madnessGolfCard() + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + sundayTicket() + sec("Microphone", { key: "s-mic" }) + mic + healthSec(S)
@@ -153,6 +155,13 @@ export function renderSettings(root) {
 ACTIONS["set-show"] = (el) => { ui.setShow = ui.setShow === el.dataset.k ? "" : el.dataset.k; hooks.renderScreen("settings");
   if (ui.setShow) setTimeout(() => { const c = document.querySelector(ui.setShow === "fantasy" ? '[data-key="show-fan"]' : '[data-key="show-ch"]'); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); };
 ACTIONS["set-adv"] = () => { ui.setAdv = !ui.setAdv; hooks.renderScreen("settings"); };
+
+function autoText(S) {
+  const A = (S && S.autopilot) || {};
+  const m = autoMode(S);
+  return m === "all" ? "Every game, like RedZone" : m === "mine" ? "My stuff: your teams, fantasy players and bets"
+    : `Only games you pick${num(A.live) ? ` · ${num(A.live_on)} of ${num(A.live)} live on` : ""}`;
+}
 
 function advanced() {
   const c = (app.settings && app.settings.config) || {};
@@ -601,23 +610,97 @@ ACTIONS["nba-plays"] = (el) => { setPending("fantasy.follow.nba_plays", el.datas
 ACTIONS["go-fantasy"] = () => { hooks.go("settings"); setTimeout(() => { const f = document.getElementById("fantasy"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" }); }, 350); };
 ACTIONS["go-tv"] = () => { hooks.go("settings"); setTimeout(() => { const f = document.getElementById("tv-control"); if (f) f.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350); };
 ACTIONS["fan-save"] = async (el) => {
-  const league = (document.getElementById("fan-league") || {}).value || "";
-  const team = parseInt((document.getElementById("fan-team") || {}).value || "0", 10);
+  const has = (id) => !!document.getElementById(id);
+  const val = (id) => ((document.getElementById(id) || {}).value || "").trim();
+  const fantasy = {};
+  if (has("fan-sleeper")) fantasy.sleeper = { username: val("fan-sleeper"), league_id: val("fan-sleeper-league") };
+  if (has("fan-league")) {
+    const team = parseInt(val("fan-team") || "0", 10);
+    fantasy.league_id = val("fan-league");
+    fantasy.team_id = Number.isFinite(team) ? team : 0;
+  }
+  if (has("fan-nba-league")) fantasy.nba = { league_id: val("fan-nba-league") };
+  if (has("fan-nba-sleeper")) fantasy.nba = { ...(fantasy.nba || {}), sleeper: document.getElementById("fan-nba-sleeper").checked };
+  if (has("fan-nhl-league")) fantasy.nhl = { league_id: val("fan-nhl-league") };
+  if (fantasy.sleeper && !fantasy.sleeper.username && ui.fanWhere === "sleeper") { toast("Type your Sleeper username first", "warn"); return; }
+  if ("league_id" in fantasy && !fantasy.league_id && ui.fanWhere === "espn") { toast("Type your ESPN league ID first", "warn"); return; }
   el.setAttribute("aria-busy", "true");
   try {
-    const sleeperUser = ((document.getElementById("fan-sleeper") || {}).value || "").trim();
-    const sleeperLeague = ((document.getElementById("fan-sleeper-league") || {}).value || "").trim();
-    const val = (id) => ((document.getElementById(id) || {}).value || "").trim();
-    const nbaSleeper = document.getElementById("fan-nba-sleeper");
-    const r = await api("/api/settings", { body: { changes: { fantasy: { league_id: league.trim(), team_id: Number.isFinite(team) ? team : 0,
-      sleeper: { username: sleeperUser, league_id: sleeperLeague },
-      nba: { league_id: val("fan-nba-league"), sleeper: nbaSleeper ? nbaSleeper.checked : true },
-      nhl: { league_id: val("fan-nhl-league") } } } } });
-    toast((r && r.message) || "Saved", r && r.ok === false ? "warn" : "ok");
-    if (!r || r.ok !== false) { app.settings = null; loadSettings(true); }
+    const r = await api("/api/settings", { body: { changes: { fantasy } } });
+    const ok = !r || r.ok !== false;
+    toast(ok ? "Saved. Your team shows up here within a minute." : (r.message || "Not saved"), ok ? "ok" : "warn");
+    if (ok) { app.settings = null; await loadSettings(true); const sh = sheetById("fantasy"); if (sh) sh.update(); }
   } catch (e) { toast(e.message, "error"); }
   finally { el.removeAttribute("aria-busy"); }
 };
+ACTIONS["fan-espn-login"] = async (el) => {
+  const s2 = ((document.getElementById("fan-s2") || {}).value || "").trim();
+  const swid = ((document.getElementById("fan-swid") || {}).value || "").trim();
+  el.setAttribute("aria-busy", "true");
+  try {
+    const r = await api("/api/fantasy/espn-login", { body: el.dataset.clear ? { clear: true } : { s2, swid } });
+    toast((r && r.message) || "Saved", r && r.ok === false ? "warn" : "ok");
+    if (r && r.ok !== false) { await loadSettings(true); const sh = sheetById("fantasy"); if (sh) sh.update(); }
+  } catch (e) { toast(e.message, "error"); }
+  finally { el.removeAttribute("aria-busy"); }
+};
+ACTIONS["fan-where"] = (el) => { ui.fanWhere = el.dataset.w; const sh = sheetById("fantasy"); if (sh) sh.update(); };
+ACTIONS["fan-private"] = () => { ui.fanPrivate = !ui.fanPrivate; const sh = sheetById("fantasy"); if (sh) sh.update(); };
+ACTIONS["open-fantasy"] = () => {
+  if (!app.settings) loadSettings();
+  if (!ui.fanWhere) ui.fanWhere = cfg("fantasy.league_id") && !cfg("fantasy.sleeper.username") ? "espn" : "sleeper";
+  openSheet({ id: "fantasy", live: true, label: "Your fantasy team", render: fantasySheet });
+};
+
+/* ---------- Connect your fantasy team: pick Sleeper or ESPN, then just the fields that one needs ---------- */
+function fantasySheet() {
+  const S = app.S || {};
+  if (!app.settings) return `<h3>Your fantasy team</h3>${skel("line", 4, 'style="margin:12px 0"')}`;
+  const f = S.fantasy;
+  const boards = arr(get(S, "fantasy.boards"));
+  const sl = String(cfg("fantasy.sleeper.username") || ""), es = String(cfg("fantasy.league_id") || "");
+  const where = ui.fanWhere || "sleeper";
+  const tab = (w, label, on) => `<button class="fan-pick ${where === w ? "on" : ""}" data-act="fan-where" data-w="${w}" aria-pressed="${where === w}"><b>${label}</b><small>${on ? `${icon("check", "ico--xs")} Connected` : "Not connected"}</small></button>`;
+  const status = f && !f.error && (f.me || boards.length)
+    ? `<div class="fan-ok">${icon("check")}<span>Following ${boards.length > 1 ? `${boards.length} teams` : `<b>${esc(f.me)}</b>${f.opponent ? ` vs ${esc(f.opponent)}` : ""}`}. Their plays get the TV.</span></div>`
+    : f && f.error ? `<div class="fan-warn">${icon("alert")}<span>${esc(f.error)}</span></div>` : "";
+  const sleeper = `<label class="overline" for="fan-sleeper">Sleeper username</label>
+    <input id="fan-sleeper" class="input" placeholder="e.g. touchdowntom" value="${attr(sl)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="fan-help">In the Sleeper app, tap your picture in the top left. Your username is under your name. Pulse finds every league you're in.</p>
+    <details class="adv" data-keep-open><summary>Only one league? ${icon("chevron-down")}</summary>
+      <label class="overline" for="fan-sleeper-league" style="margin-top:10px">Sleeper league ID</label>
+      <input id="fan-sleeper-league" class="input" inputmode="numeric" placeholder="Empty: all your leagues" value="${attr(cfg("fantasy.sleeper.league_id") ?? "")}" autocomplete="off">
+      <p class="fan-help">In the league, tap ⚙ League settings, then scroll down: the long number at the bottom.</p></details>`;
+  const espn = `<label class="overline" for="fan-league">ESPN league ID</label>
+    <input id="fan-league" class="input" inputmode="numeric" placeholder="e.g. 1234567" value="${attr(es)}" autocomplete="off">
+    <p class="fan-help">Open your league on <b>fantasy.espn.com</b> in a browser. The address has <b>leagueId=1234567</b>: type that number.</p>
+    <label class="overline" for="fan-team">Your team number <span class="dim">(optional)</span></label>
+    <input id="fan-team" class="input" inputmode="numeric" placeholder="0 = find it for me" value="${attr(cfg("fantasy.team_id") || "")}" autocomplete="off">
+    <p class="fan-help">On your team's page the address also has <b>teamId=3</b>. Leave it empty if you added your ESPN sign-in below.</p>
+    <button class="fan-priv" data-act="fan-private" aria-expanded="${!!ui.fanPrivate}">${icon("lock", "ico--sm")}<span class="grow">Private league? ${app.settings.espn_login ? "<b>Sign-in saved</b>" : "Add your ESPN sign-in"}</span>${icon("chevron-down", ui.fanPrivate ? "rot" : "")}</button>
+    ${ui.fanPrivate ? `<div class="fan-privbox">
+      <p class="fan-help">Most leagues are private. ESPN only shows them to you, so Pulse needs two codes from your browser. They're saved on your PC only.</p>
+      <ol class="fan-steps"><li>On your PC, open <b>fantasy.espn.com</b> in Chrome and sign in.</li>
+        <li>Press <b>F12</b>, choose <b>Application</b>, then <b>Cookies</b> → <b>https://fantasy.espn.com</b>.</li>
+        <li>Copy the value of <b>espn_s2</b> and of <b>SWID</b> into the boxes below.</li></ol>
+      <label class="overline" for="fan-s2">espn_s2</label><input id="fan-s2" class="input" placeholder="AEB…long code" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label class="overline" for="fan-swid" style="margin-top:10px">SWID</label><input id="fan-swid" class="input" placeholder="{1A2B3C4D-…}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn btn--primary" data-act="fan-espn-login">Save sign-in</button>${app.settings.espn_login ? `<button class="btn btn--ghost" data-act="fan-espn-login" data-clear="1">Remove</button>` : ""}</div></div>` : ""}
+    <details class="adv" data-keep-open><summary>Basketball and hockey ${icon("chevron-down")}</summary>
+      <label class="overline" for="fan-nba-league" style="margin-top:10px">ESPN fantasy basketball league ID</label>
+      <input id="fan-nba-league" class="input" inputmode="numeric" placeholder="optional" value="${attr(cfg("fantasy.nba.league_id") ?? "")}" autocomplete="off">
+      <label class="overline" for="fan-nhl-league" style="margin-top:10px">ESPN fantasy hockey league ID</label>
+      <input id="fan-nhl-league" class="input" inputmode="numeric" placeholder="optional" value="${attr(cfg("fantasy.nhl.league_id") ?? "")}" autocomplete="off"></details>`;
+  return `<h3>Your fantasy team</h3>
+    <p class="lead">Pulse follows your starters from game to game and puts their big plays on the TV.</p>
+    ${status}
+    <div class="sheet-sec"><h4>Where do you play?</h4><small>You can connect both</small></div>
+    <div class="fan-picks">${tab("sleeper", "Sleeper", !!sl || boards.some((x) => String(x.key || "").startsWith("sleeper")))}${tab("espn", "ESPN", !!es || boards.some((x) => String(x.key || "").startsWith("espn")))}</div>
+    <div class="fan-form">${where === "sleeper" ? sleeper : espn}
+      <button class="btn btn--primary btn--block btn--lg" style="margin-top:16px" data-act="fan-save">Save ${where === "sleeper" ? "Sleeper" : "ESPN"}</button></div>
+    ${boards.length || f ? `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-go="follow">Choose which teams and players to follow</button>` : ""}`;
+}
+
 ACTIONS["st-save"] = async (el) => {
   const ta = document.getElementById("st-links");
   const text = ta ? ta.value.trim() : "";

@@ -13,6 +13,7 @@ import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=
 import { act } from "./rz-api.js?v=45";
 import { suggestCards } from "./rz-alerts.js?v=45";
 import { tvsOf } from "./rz-tvsetup.js?v=45";
+import { autoMode } from "./rz-auto.js?v=45";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -33,6 +34,7 @@ export function renderNow(root) {
   const ghost = before && n && before.dataset.gid !== n.game_id ? before.cloneNode(true) : null;
   const html = [
     watchTop(S),
+    followRow(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
     watchActs(S),
     suggestCards(S),
@@ -79,6 +81,15 @@ ACTIONS["stay-toggle"] = (el) => {
   const stay = get(app.S, "mode.locked_game") === gid || get(app.S, "mode.state") === "locked";
   return act(stay ? "unlock" : "lock", { game_id: gid }, el);
 };
+
+/* ---------- what Pulse follows: always one tap away on Watch ---------- */
+function followRow(S) {
+  const A = S.autopilot || {};
+  const m = autoMode(S);
+  const t = m === "all" ? "Every game" : m === "mine" ? "My stuff" : "Games I pick";
+  const sub = m === "mine" ? "Your teams, fantasy players and bets" : m === "all" ? "The best moment anywhere" : num(A.live) ? `${num(A.live_on)} of ${num(A.live)} live games on` : "Tap to pick the games";
+  return `<button class="w-follow w-follow--top" data-act="open-autolist" data-key="w-follow">${icon("autopilot")}<span class="grow"><small>Pulse follows</small><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="w-follow-c">Change</span></button>`;
+}
 
 /* ---------- one "up next" row: the hidden stick's game when it has one, else the next switch ---------- */
 function upNext(S) {

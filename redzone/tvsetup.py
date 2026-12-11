@@ -127,3 +127,13 @@ def set_use(devices_path: Path, host: str) -> None:
     tmp = devices_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, indent=1))
     tmp.replace(devices_path)
+
+
+def set_env(values: dict[str, str], path: Path | None = None) -> None:
+    """Set (or, with "", remove) lines in Pulse's .env file, keeping every other line as it was."""
+    from redzone.tv import ROOT
+    path = path or ROOT / ".env"
+    lines = path.read_text().splitlines() if path.exists() else []
+    lines = [ln for ln in lines if ln.split("=", 1)[0].strip() not in values]
+    lines += [f"{k}={v}" for k, v in values.items() if v]
+    path.write_text("\n".join(lines) + ("\n" if lines else ""))

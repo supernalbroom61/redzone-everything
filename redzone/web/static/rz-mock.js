@@ -86,6 +86,7 @@ function autoFlags() {
 }
 const byId = (id) => STATE.games.find((g) => g.id === id);
 
+const MOCK_ESPN = { on: false };
 export async function startMock(handlers) {
   H = handlers;
   H.conn("mock");
@@ -299,7 +300,12 @@ export async function mockApi(path, { method, body } = {}) {
     if (!team.record) team.record = "";
     return { team, roster: r ? copy(r.roster) : [], game: gameForTeam(lg, id) };
   }
-  if (path === "/api/settings" && m === "GET") return { config: copy(CONFIG), limits: copy(LIMITS) };
+  if (path === "/api/settings" && m === "GET") return { config: copy(CONFIG), limits: copy(LIMITS), espn_login: !!MOCK_ESPN.on };
+  if (path === "/api/fantasy/espn-login") {
+    if (b.clear) { MOCK_ESPN.on = false; return { ok: true, message: "ESPN sign-in removed" }; }
+    if (String(b.s2 || "").length < 20 || !b.swid) return { ok: false, message: "Paste both: espn_s2 is a long code, SWID looks like {ABC-123…}" };
+    MOCK_ESPN.on = true; return { ok: true, message: "Saved on your computer. Your ESPN team shows up within a minute." };
+  }
   if (path === "/api/settings") {
     deepMerge(CONFIG, b.changes || {}); applyConfig();
     if (b.changes && b.changes.bets && b.changes.bets.follow) STATE.bet_follow = b.changes.bets.follow;

@@ -64,7 +64,7 @@ async def fetch(client: httpx.AsyncClient, league_id: str, season: int, team_id:
         m.error = f"fantasy unreachable: {e}"
         return m
     if r.status_code in (401, 403):
-        m.error = "private league: add ESPN_S2 and ESPN_SWID to .env"
+        m.error = "private ESPN league: add your ESPN sign-in in Setup → Fantasy"
         return m
     if r.status_code != 200:
         m.error = f"fantasy HTTP {r.status_code}"

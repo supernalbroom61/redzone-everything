@@ -138,7 +138,25 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
 
     @app.get("/api/settings")
     async def get_settings(engine: Engine = Depends(current)):
-        return {"config": engine.cfg.data, "limits": {k: list(v) for k, v in LIMITS.items()}}
+        from redzone.tv import _env
+        return {"config": engine.cfg.data, "limits": {k: list(v) for k, v in LIMITS.items()},
+                "espn_login": bool(_env("ESPN_S2") and _env("ESPN_SWID"))}
+
+    @app.post("/api/fantasy/espn-login")
+    async def espn_login(body: dict, engine: Engine = Depends(current)):
+        """A private ESPN league's sign-in (the espn_s2 and SWID cookies), saved in .env on this computer only."""
+        from redzone import tvsetup
+        s2, swid = str(body.get("s2", "")).strip(), str(body.get("swid", "")).strip()
+        if body.get("clear"):
+            tvsetup.set_env({"ESPN_S2": "", "ESPN_SWID": ""})
+            return {"ok": True, "message": "ESPN sign-in removed"}
+        if len(s2) < 20 or not swid:
+            return {"ok": False, "message": "Paste both: espn_s2 is a long code, SWID looks like {ABC-123…}"}
+        if not swid.startswith("{"):
+            swid = "{" + swid.strip("{}") + "}"
+        tvsetup.set_env({"ESPN_S2": s2, "ESPN_SWID": swid})
+        engine.refresh_fantasy()
+        return {"ok": True, "message": "Saved on your computer. Your ESPN team shows up within a minute."}
 
     @app.post("/api/settings")
     async def set_settings(body: dict, engine: Engine = Depends(current)):
