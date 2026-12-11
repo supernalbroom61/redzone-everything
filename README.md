@@ -15,10 +15,12 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 ## 0a. No stick: Windows PC + Samsung TV
 
 No Mac and no Fire TV stick? A Windows PC can run RedZone and drive a Samsung smart TV's own YouTube TV and
-Prime Video apps over your Wi-Fi. Follow **[WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.md)**: double-click
-`start-windows.bat`, then `samsung-test.bat` to find out what your TV allows. (Code: `redzone/tuners/samsung.py`,
-`scripts/samsung_probe.py`.) Fewer features than a stick: no banners on the TV, no remote shortcuts; the phone
-does the heads-up and Stay.
+Prime Video apps over your Wi-Fi. Follow **[WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.md)**: run
+`start-windows.bat` once, then `pulse-start-with-windows.bat` (runs Pulse hidden and at every startup;
+`pulse-stop.bat` stops it). Everything else is on the phone: **Connect your TV** finds and pairs the TV, links
+channels and runs a switch test (`redzone/tvsetup.py`, `/api/tv/*`). A Samsung can't rewind live TV, so missed
+big plays come back as the league's **highlight clip** in the TV's YouTube app (`redzone/highlights.py`).
+No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay.
 
 ## 0. First night checklist (stick arrives → games tonight)
 
@@ -108,39 +110,20 @@ nothing is live it lets the Mac sleep normally.
 
 ## 3. Using the phone page
 
-- **Now** (home) — top to bottom:
-  - **Auto list** (top of the screen): every game today with its own **Auto switch** and a ★. On = Auto may
-    switch there by itself; off = it won't (you can still watch it yourself); ★ = Must watch (the TV goes
-    there whenever it's close; starring a game turns its switch on). "Every game" starts over with
-    everything on; "None" turns everything off so you can switch on just the games you want. The same switch
-    and star are on every game card (Games tab), in each sport row and on the Follow tab. They replace the
-    old Must watch / Auto / Skip buttons;
-  - **"Just started: add to Auto?"**: when a game with your team, your fantasy players or your bet goes live
-    and Auto isn't switching to it, a card asks (Add to Auto / Not now). Turn on **Phone alerts** in
-    Settings → Sharing the TV to also get it as a notification while the page is open in the background
-    (there's no push server, so a closed browser gets no alert; the card is waiting when you open it);
-  - the game on your TV, and why, with Go back · Skip · Pause and More (Lock, Mute, Boost, 👍/👎, "I just saw it");
-  - **What Auto switches between**: tap the groups Auto may use (your fantasy players, your teams and
-    players, your bets, NFL, NCAA Football, NBA, NHL, March Madness, Golf, Soccer, MLB). Nothing picked
-    means every game. Groups are saved (`autopilot.groups`), so your last pick stays next time. Under
-    "Single games and channels" you can open the Auto list and limit Auto to channels
-    (`autopilot.channels`). Clear all goes back to every game. You can still pick any game yourself;
-    this only limits where Auto goes on its own;
-  - the fantasy scoreboard: with more than one fantasy team, one row each (points, lead, players playing)
-    with a switch to follow it; Fantasy Premier League shows while its gameweek is on;
-  - your fantasy points, live;
-  - **Your bets**: the tensest ones first, with a link to the Bets tab;
-  - **Your sports**: Fantasy Football, NFL, NCAA Football, NBA, NHL, March Madness and Golf (then Soccer and
-    MLB). Tap one to open it. Fantasy: switch which of your fantasy teams, and which starters, the TV follows,
-    or add any player. Every other sport: every team as a chip to tap on or off (no teams are picked at first;
-    college shows today's teams and yours, with "Show every team" for the rest), an **Any live game** switch
-    that lets Auto use every live game in that sport, **Deselect all** (unfollows that sport's teams and
-    players), a search for players, and today's games with Must watch / Auto / Skip. NBA and NHL players can
-    be followed without a fantasy team (`nba.players`, `nhl.players`): their clutch buckets, goals and assists
-    are caught live or replayed;
-  - **Big plays**: the last few hours' touchdowns, goals, home runs and turnovers, newest first, yours marked;
-    tap one to watch that game;
-  - **Top players right now**: the stat leaders in live games, players you follow first.
+- **Now** (home) is only for running the TV, top to bottom:
+  - **Your TV**: shown only when something needs you ("Connect your TV", "Your TV isn't answering", or the
+    dry-run reminder);
+  - **Mode** (Autopilot / Focus) with the **Auto** button, **TV view** and **Remote**;
+  - **Auto**: three choices — **My stuff** (your fantasy players, teams and bets), **Every game**, or
+    **Only games I pick** — then today's live games, each with its channel and an Auto switch
+    ("Later today" folds the rest away);
+  - **"Just started: add to Auto?"** cards when a game with your team, players or bet goes live;
+  - the game on your TV and why (a highlight clip shows its title), with Go back · Skip · Pause · More
+    (Lock, Mute, Boost, 👍/👎, "I just saw it");
+  - what's next, and the queue of missed big plays (tap ▶ to replay one);
+  - a link to **Live**.
+- **Live** — scores and everything to read: fantasy scoreboard and points, your bets, big plays, top
+  players, Fantasy Premier League and your sports (pick teams, players, "Any live game", Deselect all).
 - **TV view** — the TV button next to Mode (or open the page at `/#tv`) fills the screen with the game on,
   the score, your fantasy scores, big plays and a row of live games. It works with a TV remote, a keyboard
   or a tap: arrows move, OK/Enter watches the highlighted game or presses the button, Back/Escape leaves.
@@ -155,8 +138,12 @@ nothing is live it lets the Mac sleep normally.
 - **"I just saw it"** — tap the instant a play ends on your TV. That measures your stream delay, which is
   how the app knows what your screen is showing. Do it 3–4 times on each app the first night.
 - **👍/👎** — every vote is training data for the tuner.
-- **Bets** — add a bet in ~20 seconds; games where your bet is sweating get boosted.
-- **Lab** — backtest report cards, the auto-tuner, the Screen Lab buttons, and the log of recent switches.
+- **Bets** — **Scan a bet slip**: paste the slip's text from iPhone Live Text (Photos → Live Text button →
+  Select All → Copy), from any sportsbook app or a casino ticket. Spreads, moneylines, totals, props, ladder
+  props ("50+ yards") and parlays (one bet per leg), with stake and to-win (`redzone/betslip.py`,
+  `/api/bets/scan`, `/api/bets/slip`). A picture also works if the PC has the optional OCR package
+  (`pip install rapidocr onnxruntime`). Or **Type it in** in ~20 seconds. Games where your bet is sweating get boosted.
+- **Lab** (Settings → Lab) — backtest report cards, the auto-tuner, the Screen Lab buttons, and the log of recent switches.
 
 ## 4. How it decides (plain English)
 
@@ -385,6 +372,9 @@ redzone/
   tv.py            Samsung input + volume
   channels.py      which channel/app each game is on (your market, Sunday Ticket, overrides)
   bets.py          bet sweat boosts
+  betslip.py       reads a bet slip's text (Live Text paste, casino ticket, optional OCR)
+  highlights.py    finds a missed play's clip on the league's YouTube channel (for TVs that can't rewind)
+  tvsetup.py       find and pair a Samsung TV from the phone
   sources/golf.py  PGA Tour leaderboard -> one "game" per tournament; birdies from leaderboard changes
   scoring/golf.py  golf excitement: round, tight leaderboard, closing holes, golfers you follow
   fantasy/         ESPN + Sleeper rosters, follow-your-players play tagging

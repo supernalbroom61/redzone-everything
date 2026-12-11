@@ -1,7 +1,7 @@
 # Pulse tonight: Windows PC + iPhone + Samsung TV (no stick)
 
 The PC runs Pulse and talks to the TV over your Wi-Fi. The iPhone is your remote and scoreboard.
-YouTube TV and Prime Video stay on the TV itself. About 45 minutes the first time.
+YouTube TV and Prime Video stay on the TV itself. About 30 minutes the first time, almost all of it on the phone.
 
 What you need: the Windows PC, the iPhone and the Samsung TV, all on the **same Wi-Fi**, plus your
 YouTube TV, Amazon (Prime) and Sleeper sign-ins.
@@ -29,65 +29,56 @@ YouTube TV, Amazon (Prime) and Sleeper sign-ins.
 
 - [ ] Python installed, `start-windows.bat` ran once
 
-## 2. The Samsung TV (15 min)
+## 2. Run Pulse in the background (2 min)
 
-1. Turn the TV on. Open **YouTube TV** and **Prime Video** on the TV once each and make sure you're signed in.
-2. On the PC, open **tv.youtube.com** in a browser and sign in. You'll copy two channel links from it in a moment.
-3. **Double-click `samsung-test.bat`.** It asks you questions; answer with `y` or `n` and Enter.
-   - **Pairing:** the TV shows a box asking to allow "Pulse". Pick **Allow** with the TV remote.
-   - **Two channel links:** in tv.youtube.com click **LIVE**, click a channel's logo (say ESPN) so it plays,
-     copy the address bar (`tv.youtube.com/watch/…`), and paste it. Do it for a second channel too.
-   - **Channel jumps:** it opens YouTube TV on the TV a few different ways. Each time, look at the TV and
-     say whether it landed on the right channel.
-   - **Prime Video:** it opens Prime and asks if it opened.
-4. Write down what it said:
+**Double-click `pulse-start-with-windows.bat`.** Pulse now runs quietly with no window, and starts again
+whenever the PC turns on. Its log goes to `data\pulse.log`.
+To stop it, double-click `pulse-stop.bat` (it asks whether to stop it starting with Windows too).
 
-| Test | Result |
-|---|---|
-| Paired | |
-| YouTube TV channel jump worked (which try?) | |
-| TV says which app is on screen | |
-| Prime opened | |
+(You can still use `start-windows.bat` instead if you'd rather see the window.)
 
-If the TV isn't found: find its address on the TV (Settings → General → Network → Network Status),
-then open a Command Prompt in the Pulse folder and run `samsung-test.bat --ip 192.168.1.50` (use your address).
+- [ ] Pulse running in the background
 
-- [ ] Samsung test done, results written down
+## 3. Everything else happens on the iPhone (15 min)
 
-## 3. The iPhone (10 min)
+1. On the iPhone, open **Safari** and type `http://<the PC's address>:8777` (the address
+   `start-windows.bat` showed, e.g. `http://10.2.8.97:8777`). Then **Share → Add to Home Screen**.
+2. **Connect the TV.** On **Now**, tap **Connect your TV** (or Settings → Your TV → Set up).
+   - **Find my TV**: Pulse looks on your Wi-Fi. With one Samsung found it pairs straight away; the TV shows a box
+     asking to allow "Pulse": pick **Allow** with the TV remote.
+   - Not found? Type its address (TV: Settings → General → Network → Network Status) and tap **Pair**.
+3. **Link your channels.** Same sheet, step 2 (or Settings → YouTube TV channels). Channels with games
+   today are at the top. For each: open tv.youtube.com → LIVE → tap the channel → copy the address → paste.
+   On a PC browser, the **grab all channels** bookmark does them all at once.
+   **Thursday Night Football and other Prime games** need no link: pick Prime on the game's channel chip.
+4. **Test switching.** Step 3: Pulse switches the TV four times (a channel, another channel, Prime, back) and asks
+   after each one whether it worked. When it's done, tap **Turn on TV control**.
+5. **Settings → Fantasy:** your **Sleeper username**. Save.
+6. **Auto** (on Now): pick **My stuff** (your fantasy players, teams and bets), **Every game**, or
+   **Only games I pick**.
 
-1. On the PC, **double-click `start-windows.bat`** again and leave it open.
-2. On the iPhone, open **Safari** and type the address it shows (`http://192.168.x.x:8777`).
-   Then **Share → Add to Home Screen**, so it opens like an app.
-3. **Tip:** you can also open `http://localhost:8777` in a browser **on the PC**. It's the same page and
-   easier for pasting links.
-4. **Settings → Fantasy:** type your **Sleeper username** (the league ID can stay empty). Save.
-5. **Settings → YouTube TV channels:** paste the links for the channels with games tonight. For NBA/NHL/college
-   that's usually ESPN, ESPN2, TNT, TBS, truTV, FS1, NBA TV, NHL Network and your local sports channel.
-   Get each one the same way as in step 2: tv.youtube.com → LIVE → click the channel → copy the address.
-   **Thursday Night Football on Prime is found by itself**; no link needed.
-6. **Home:** tap the teams you care about in each sport. On the **Auto list**, choose what Auto may
-   switch between (or **Every game** for the first night).
+- [ ] TV paired and tested from the phone, Sleeper added
 
-- [ ] Phone page open, Sleeper added, channels linked
+## 4. Watching
 
-## 4. Watching tonight
-
-1. **Dry run first (10 minutes).** Pulse starts in dry run: the phone shows what it *would* switch to,
-   and the TV isn't touched. Check that the picks make sense.
-2. **Turn it on:** phone → **Settings → TV control** → **On air**.
-3. **Thursday Night Football:** when Auto goes to the game, Prime Video opens on the TV. The first time,
-   **pick the game with the TV remote**. Going back to Prime later usually picks up where it was.
-4. **Before each switch** the phone shows "Switching to … in 5s" with a **Stay** button.
-   (A Samsung can't show that on the TV itself.)
-5. **Taking the TV back:** tap **Pause** on the phone. If the test said the TV reports which app is on
-   screen, opening Netflix or going to the TV's home screen also pauses Auto by itself.
-6. **To stop:** close the Pulse window on the PC.
+1. **Now** is just for running the TV: what's on, why, what's next, and the buttons
+   (**Go back · Skip · Pause · More**). Scores, fantasy and big plays are on the **Live** tab.
+2. **Before each switch** the phone shows "Switching to … in 5s" with a **Stay** button.
+3. **Missed a big play?** During the next quiet moment Pulse plays that play's **highlight clip** in the
+   YouTube app on the TV (the league's own clip), then goes back to live. The phone shows which clip.
+   If no clip is up yet, Pulse just stays on the game. Big plays are on the **Now** queue too: tap ▶ to play one.
+4. **Bets:** Bets tab → **Scan a bet slip**. Open the slip's screenshot in Photos (or point the Camera at a
+   casino ticket), tap the **Live Text** button, **Select All → Copy**, then paste it in Pulse and tap **Read it**.
+   Check the bets it found and tap **Add**. Close games you have money on get a big boost.
+5. **Taking the TV back:** **Pause** on the phone. Opening Netflix or the TV's home screen also pauses Auto
+   by itself. The **Remote** button on Now works the TV from the phone.
+6. Pulse learns how long each app takes to switch on your TV and weighs that when choosing.
 
 ### What a Samsung can't do (a Fire TV stick can)
 - Show banners on the TV, or let the TV remote's Back button cancel a switch. Use the phone's **Stay** instead.
 - Hold-button shortcuts on the TV remote. Use **Pause** / **Skip** on the phone instead.
 - Confirm the video is actually playing, or notice you changed channels inside YouTube TV.
+- Rewind live TV: missed plays come back as **highlight clips** instead (they appear a few minutes after the play).
 - **iPhone alerts** (banner notifications) need a secure (https) address, so at home they show on the page only.
 
 ## If something's off
@@ -96,9 +87,11 @@ then open a Command Prompt in the Pulse folder and run `samsung-test.bat --ip 19
 |---|---|
 | iPhone can't open the page | Same Wi-Fi as the PC? Wi-Fi set to **Private** (step 1.5)? Windows Security → Firewall → "Allow an app through firewall" → **Python**, Private ticked. |
 | `start-windows.bat` says Python isn't installed | Install Python 3.13 (step 1.1), then run it again. |
-| TV not found | TV **on** (not standby), same Wi-Fi, no VPN on the PC. Use `--ip` (step 2). |
-| You pressed Deny on the TV | TV: Settings → General → External Device Manager → Device Connection Manager → Device List → remove Pulse. Run `samsung-test.bat` again. |
+| TV not found | TV **on** (not standby), same Wi-Fi, no VPN on the PC. Type its address in the TV sheet (step 3.2). |
+| You pressed Deny on the TV | TV: Settings → General → External Device Manager → Device Connection Manager → Device List → remove Pulse. Pair again from the phone. |
+| Highlight clips don't open | Open YouTube (the regular app) on the TV once and sign in. Send Claude the end of `data\pulse.log`. |
+| A bet slip isn't read right | Fix the pasted text (one bet per line helps) or use **Type it in**. Send Claude the text so it can learn that book's layout. |
 | Channel jumps didn't work | Auto can still flip between Prime and YouTube TV, but can't pick the YouTube TV channel. Send Claude the results table. |
 | YouTube TV or Prime stops on **Who's watching?** | Press OK on the TV remote once. If it keeps happening, open `data\devices.json` in Notepad, add `"picker_ok_s": 12.0,` (YouTube TV) or `"prime_ok_s": 14.0,` (Prime) under your TV, then restart Pulse. Bigger = slower but surer. |
 | Auto switched when you didn't want it | Tap **Pause** on the phone, or take that game off the **Auto list**. |
-| Anything else | Copy the last lines of the Pulse window and send them to Claude. |
+| Anything else | Send Claude the last lines of `data\pulse.log` (or of the Pulse window). |
