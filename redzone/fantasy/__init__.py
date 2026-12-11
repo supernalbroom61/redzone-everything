@@ -30,6 +30,9 @@ class Starter:
     picked: bool = False  # you chose this player specifically (Settings → Fantasy → Who to follow)
     sport: str = "nfl"    # nfl | nba | nhl
     team_id: str = ""     # ESPN team id when known (ESPN fantasy pro-team ids are ESPN's team ids)
+    points: float | None = None   # fantasy points so far this week (live)
+    proj: float | None = None     # projected fantasy points for the week (Sleeper / ESPN projections)
+    sleeper_id: str = ""
 
     @property
     def key(self) -> str:

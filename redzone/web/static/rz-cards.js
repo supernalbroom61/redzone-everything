@@ -294,9 +294,22 @@ export function fantasyCard(f) {
       <div class="fan-side fan-side--opp"><span class="fan-who">Opponent</span><span class="fan-nm ell">${esc(f.opponent, "Opponent")}</span><b class="fan-pts ${both && lead < 0 ? "lead" : ""}">${pts(op)}</b></div>
     </div>
     <div class="fan-bar" style="--p:${share.toFixed(1)}"><i></i></div>
+    ${fanOutlook(f.outlook)}
     ${arr(f.feed).length ? `<div class="fan-feed">${arr(f.feed).slice(0, 4).map((x) => `<div class="t2" style="font-size:13px;margin-top:6px">${feedEmoji(x)} ${esc(x.label)}</div>`).join("")}</div>` : ""}
     ${arr(f.leagues).length > 1 ? `<div class="t2 muted" style="font-size:12px;margin-top:8px">Following ${arr(f.leagues).filter((l) => !l.error).length} leagues</div>` : ""}
-    ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}"${p.picked ? ' title="You picked this player"' : ""}>${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></span></span>`).join("")}</div>` : ""}
+    ${starters.length ? `<div class="fan-st">${starters.slice(0, 8).map((p) => `<span class="fan-p ${p.mine ? "mine" : ""}"${p.picked ? ' title="You picked this player"' : ""}>${avatarInit(p, teamColorByAbbr(p.team))}<span class="ell"><b>${esc(p.name)}</b><small>${esc(p.pos, "")}${p.team ? ` · ${esc(p.team)}` : ""}${p.points != null ? ` · ${num(p.points).toFixed(1)}${p.proj != null ? `/${num(p.proj).toFixed(0)}` : ""}` : ""}</small></span></span>`).join("")}</div>` : ""}
+  </div>`;
+}
+/* projected finals, win chance and the players who'll swing it */
+export function fanOutlook(o) {
+  if (!o || o.win == null) return "";
+  const w = Math.round(num(o.win) * 100);
+  const tone = w >= 65 ? "good" : w <= 35 ? "bad" : "close";
+  const sw = arr(o.swing).slice(0, 4);
+  return `<div class="fan-out fan-out--${tone}">
+    <div class="fan-win"><b>${w}%</b><span>to win<small>Projected ${num(o.my_proj).toFixed(1)} – ${num(o.opp_proj).toFixed(1)}${o.projections === false ? " (typical numbers)" : ""}</small></span></div>
+    ${o.need ? `<div class="fan-need">${esc(o.need)}</div>` : ""}
+    ${sw.length ? `<div class="fan-swing">${sw.map((x) => `<span class="fs ${x.mine ? "mine" : ""}${x.live ? " live" : ""}"><b class="ell">${esc(String(x.name).split(" ").slice(-1)[0])}</b><small>${x.mine ? "Yours" : "Theirs"} · ${esc(x.pos)} · ${num(x.left).toFixed(1)} to come${x.live ? " · live" : ""}</small></span>`).join("")}</div>` : ""}
   </div>`;
 }
 function avatarInit(p, ring) {

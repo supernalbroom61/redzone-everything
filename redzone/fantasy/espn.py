@@ -112,10 +112,29 @@ def parse(d: dict, team_id: int | None, swid: str, sport: str = "nfl") -> Matchu
             abbr = pro.get(p.get("proTeamId"))
             if abbr:
                 # ESPN fantasy player ids are ESPN athlete ids.
-                m.starters.append(Starter(p.get("fullName") or "", positions.get(p.get("defaultPositionId"), ""),
-                                          abbr, mine, str(p.get("id") or "") if (p.get("id") or 0) > 0 else "",
-                                          sport=sport, team_id="" if sport == "nfl" else str(p.get("proTeamId"))))
+                st = Starter(p.get("fullName") or "", positions.get(p.get("defaultPositionId"), ""),
+                             abbr, mine, str(p.get("id") or "") if (p.get("id") or 0) > 0 else "",
+                             sport=sport, team_id="" if sport == "nfl" else str(p.get("proTeamId")))
+                st.points, st.proj = _week_stats(p, d.get("scoringPeriodId"))
+                m.starters.append(st)
     return m
+
+
+def _week_stats(p: dict, period) -> tuple[float | None, float | None]:
+    """(points so far, projected) for this scoring period: ESPN stat rows, source 0 = actual, 1 = projected."""
+    pts = proj = None
+    for row in p.get("stats") or []:
+        if period is not None and row.get("scoringPeriodId") != period:
+            continue
+        try:
+            v = round(float(row.get("appliedTotal")), 2)
+        except (TypeError, ValueError):
+            continue
+        if row.get("statSourceId") == 0:
+            pts = v
+        elif row.get("statSourceId") == 1:
+            proj = v
+    return pts, proj
 
 
 def _pts(side: dict) -> float | None:

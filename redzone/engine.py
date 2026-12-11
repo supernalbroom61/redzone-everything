@@ -775,6 +775,14 @@ class Engine:
                     b = fpl.boost(squad, g, per, cap)
                     if b:
                         fan[g.game_id] = b
+        # A close fantasy matchup: the live games with the players who'll decide it get a boost.
+        per = float(self.cfg.get("score.personal.fantasy_swing", 6) or 0)
+        if per > 0:
+            from redzone.fantasy.outlook import swing_boosts
+            for look in self.fantasy_outlooks(followed_only=True):
+                for gid, (pts, lab) in swing_boosts(look, per).items():
+                    cur = fan.get(gid)
+                    fan[gid] = (cur[0] + pts, f"{cur[1]} · {lab}") if cur else (pts, lab)
         golfers = self.personal_golfers()
         return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted),
                         golfers=golfers)
@@ -1423,9 +1431,34 @@ class Engine:
         return {"me": f.me, "opponent": f.opponent, "my_points": f.my_points, "opp_points": f.opp_points,
                 "error": f.error, "has_matchup": bool(self.fantasy_leagues and f.me),
                 "starters": [{"name": x.name, "pos": x.pos, "team": x.team, "mine": x.mine, "league": x.league, "sport": x.sport,
-                              "picked": x.picked} for x in f.starters],
+                              "picked": x.picked, "points": x.points, "proj": x.proj} for x in f.starters],
                 "feed": [{"t": t, "game": gid, "label": lab} for t, gid, lab in reversed(self.fantasy_feed)],
-                "boards": self._fantasy_boards()}
+                "boards": (boards := self._fantasy_boards()),
+                "outlook": self._head_outlook(f, boards)}
+
+    def _head_outlook(self, f, boards) -> dict | None:
+        """The matchup the phone shows big: the followed league's projected finals and who'll swing it."""
+        looks = self.fantasy_outlooks()
+        if not looks:
+            return None
+        key = getattr(f, "key", "")
+        return next((x for x in looks if x["key"] == key), looks[0])
+
+    def fantasy_outlooks(self, followed_only: bool = False) -> list[dict]:
+        """Projected finals and win chance, one per fantasy football matchup you have."""
+        from redzone.fantasy.outlook import outlook
+        chosen = set(self.cfg.get("fantasy.follow.teams") or ())
+        games = [g for g in self.merger.games.values() if g.league == League.NFL]
+        out = []
+        for m in self.fantasy_leagues:
+            if m.error or (followed_only and chosen and m.key not in chosen):
+                continue
+            if not any(st.sport == "nfl" for st in m.starters):
+                continue
+            look = outlook(m, games)
+            if look:
+                out.append(look)
+        return out
 
     def _fantasy_boards(self) -> list[dict]:
         """One scoreboard row per fantasy team you have, followed or not: the phone's summary board."""
@@ -1433,14 +1466,17 @@ class Engine:
         chosen = set(self.cfg.get("fantasy.follow.teams") or ())
         live = [g for g in self.merger.games.values() if g.phase == Phase.LIVE]
         out = []
+        looks = {x["key"]: x for x in self.fantasy_outlooks()}
         for m in self.fantasy_leagues:
             if m.error or not m.key:
                 continue
+            lk = looks.get(m.key) or {}
             playing = sum(1 for st in m.starters if st.mine and any(fantasy.in_game(st, g) for g in live))
             out.append({"key": m.key, "me": m.me, "opponent": m.opponent, "my_points": m.my_points,
                         "opp_points": m.opp_points, "league": m.league, "provider": m.provider,
                         "sport": next((x.sport for x in m.starters), "nfl"), "on": not chosen or m.key in chosen,
-                        "playing": playing})
+                        "playing": playing, "win": lk.get("win"), "my_proj": lk.get("my_proj"),
+                        "opp_proj": lk.get("opp_proj"), "need": lk.get("need", "")})
         return out
 
     def _follow_view(self) -> dict:

@@ -150,6 +150,7 @@ async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "", s
     except (httpx.HTTPError, RuntimeError, ValueError) as e:
         return [Matchup(fetched=time.time(), error=f"Sleeper {sport.upper()}: {e}", provider="sleeper")]
     out = []
+    proj_cache: dict[str, dict[str, float]] = {}
     for lg in leagues:
         lid = str(lg.get("league_id") or "")
         try:
@@ -161,6 +162,13 @@ async def fetch(client: httpx.AsyncClient, username: str, league_id: str = "", s
             continue
         m = parse(rosters, users, matchups, uid, pmap)
         m.provider, m.league, m.key = "sleeper", lg.get("name") or f"Sleeper {lid}", f"sleeper:{lid}"
+        if sport == "nfl" and m.starters:
+            key = scoring_key(lg)
+            if key not in proj_cache:
+                proj_cache[key] = await projections(client, sport, season, week,
+                                                    str(state.get("season_type") or "regular"), key)
+            for s in m.starters:
+                s.proj = proj_cache[key].get(s.sleeper_id)
         for s in m.starters:
             s.league = m.league
             s.sport = sport
@@ -193,12 +201,65 @@ def parse(rosters: list, users: list, matchups: list, uid: str, pmap: dict) -> M
         if roster is None:
             continue
         starters = (mu or {}).get("starters") or roster.get("starters") or []
+        pts = (mu or {}).get("players_points") or {}
         for pid in starters:
             p = pmap.get(str(pid))
             if not p or not p.get("team"):
                 continue
-            m.starters.append(Starter(p["name"], p["pos"], p["team"], is_mine, p.get("espn_id", "")))
+            st = Starter(p["name"], p["pos"], p["team"], is_mine, p.get("espn_id", ""))
+            st.points = _num(pts.get(str(pid)))
+            st.sleeper_id = str(pid)
+            m.starters.append(st)
     return m
+
+
+def _num(v) -> float | None:
+    try:
+        return round(float(v), 2) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def scoring_key(league: dict) -> str:
+    """Which projection column matches the league's scoring: full PPR, half PPR or standard."""
+    rec = (league.get("scoring_settings") or {}).get("rec", 1.0)
+    try:
+        rec = float(rec)
+    except (TypeError, ValueError):
+        rec = 1.0
+    return "pts_ppr" if rec >= 0.75 else "pts_half_ppr" if rec >= 0.25 else "pts_std"
+
+
+def parse_projections(data, key: str = "pts_ppr") -> dict[str, float]:
+    """Sleeper projections (either shape it serves) -> player id -> projected points."""
+    out: dict[str, float] = {}
+    rows = data.items() if isinstance(data, dict) else ((str(r.get("player_id")), r.get("stats") or {})
+                                                        for r in (data or []) if isinstance(r, dict))
+    for pid, st in rows:
+        if not isinstance(st, dict):
+            continue
+        v = st.get(key, st.get("pts_ppr", st.get("pts_half_ppr", st.get("pts_std"))))
+        n = _num(v)
+        if n is not None:
+            out[str(pid)] = n
+    return out
+
+
+async def projections(client: httpx.AsyncClient, sport: str, season: str, week: int, season_type: str = "regular",
+                      key: str = "pts_ppr") -> dict[str, float]:
+    """This week's projected points per player. Unofficial endpoints; empty if Sleeper doesn't answer."""
+    urls = [f"https://api.sleeper.com/projections/{sport}/{season}/{week}?season_type={season_type}",
+            f"{API}/projections/{sport}/{season_type}/{season}/{week}"]
+    for u in urls:
+        try:
+            r = await client.get(u, timeout=10)
+            if r.status_code == 200:
+                got = parse_projections(r.json(), key)
+                if got:
+                    return got
+        except (httpx.HTTPError, ValueError):
+            continue
+    return {}
 
 
 def _pts(mu: dict | None) -> float | None:

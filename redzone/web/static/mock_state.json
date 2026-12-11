@@ -50,14 +50,14 @@
   "moment": 88,
   "stakes": 1.0,
   "personal": 25,
-  "reason": "Your team in the red zone \u2014 WSH 2nd & goal at the 6, up 1 with 12:14 left",
+  "reason": "Your team in the red zone — WSH 2nd & goal at the 6, up 1 with 12:14 left",
   "tags": [
    "WSH"
   ],
   "is_break": false,
   "lock": "red zone drive",
   "pre_moment": "goal to go",
-  "where": "FOX \u00b7 YouTube TV",
+  "where": "FOX · YouTube TV",
   "odds": "",
   "mine": true,
   "boosted": false,
@@ -81,7 +81,7 @@
    "half": null,
    "timeouts_home": 2,
    "timeouts_away": 3,
-   "text": "WSH \u00b7 2nd & goal at the 6"
+   "text": "WSH · 2nd & goal at the 6"
   },
   "leaders": [
    {
@@ -135,13 +135,13 @@
  "next": {
   "game_id": "401909990",
   "matchup": "BOS @ WSH",
-  "reason": "BOS @ WSH \u00b7 WSH up 3 \u00b7 5:12 left in Q4",
-  "why_waiting": "a play is on screen \u2014 leaving right after it"
+  "reason": "BOS @ WSH · WSH up 3 · 5:12 left in Q4",
+  "why_waiting": "a play is on screen — leaving right after it"
  },
  "standby": {
   "game_id": "401909990",
   "matchup": "BOS @ WSH",
-  "where": "Monumental (Prime Video) \u00b7 stick 2",
+  "where": "Monumental (Prime Video) · stick 2",
   "ready": true
  },
  "games": [
@@ -180,7 +180,7 @@
    "moment": 88,
    "stakes": 1.0,
    "personal": 25,
-   "reason": "WSH 2nd & goal at the 6 \u00b7 up 1 \u00b7 12:14 left in Q4",
+   "reason": "WSH 2nd & goal at the 6 · up 1 · 12:14 left in Q4",
    "tags": [
     "WSH"
    ],
@@ -188,7 +188,7 @@
    "lock": "red zone drive",
    "pre_moment": "goal to go",
    "where": {
-    "label": "FOX \u00b7 YouTube TV",
+    "label": "FOX · YouTube TV",
     "confidence": "sure",
     "tunable": true,
     "target": "youtubetv:fox"
@@ -216,7 +216,7 @@
     "half": null,
     "timeouts_home": 2,
     "timeouts_away": 3,
-    "text": "WSH \u00b7 2nd & goal at the 6"
+    "text": "WSH · 2nd & goal at the 6"
    },
    "leaders": [
     {
@@ -298,7 +298,7 @@
    "moment": 80,
    "stakes": 1.0,
    "personal": 25,
-   "reason": "WSH up 3 \u00b7 5:12 left in Q4 \u00b7 BOS on an 8-0 run",
+   "reason": "WSH up 3 · 5:12 left in Q4 · BOS on an 8-0 run",
    "tags": [
     "WSH"
    ],
@@ -311,7 +311,7 @@
     "tunable": true,
     "target": "prime:monumental"
    },
-   "odds": "WSH +4.5 \u00b7 O/U 231.5",
+   "odds": "WSH +4.5 · O/U 231.5",
    "mine": true,
    "boosted": false,
    "muted": false,
@@ -370,7 +370,7 @@
     "short": "T. Young",
     "headshot": "https://a.espncdn.com/i/headshots/nba/players/full/4277905.png",
     "team": "WSH",
-    "text": "Trae Young pulls up from 30 feet \u2014 splash. Wizards by 3.",
+    "text": "Trae Young pulls up from 30 feet — splash. Wizards by 3.",
     "play_id": "401909990457"
    },
    "venue": {
@@ -416,7 +416,7 @@
    "moment": 79,
    "stakes": 1.0,
    "personal": 25,
-   "reason": "Tied 3-3 \u00b7 WSH power play (5v4) \u00b7 8:22 left in the 3rd",
+   "reason": "Tied 3-3 · WSH power play (5v4) · 8:22 left in the 3rd",
    "tags": [
     "WSH"
    ],
@@ -429,7 +429,7 @@
     "tunable": true,
     "target": "prime:monumental"
    },
-   "odds": "PIT -120 \u00b7 O/U 6.5",
+   "odds": "PIT -120 · O/U 6.5",
    "mine": true,
    "boosted": false,
    "muted": false,
@@ -488,7 +488,7 @@
     "short": "A. Ovechkin",
     "headshot": "https://a.espncdn.com/i/headshots/nhl/players/full/3101.png",
     "team": "WSH",
-    "text": "Ovechkin one-timer from the left circle \u2014 his 2nd of the night.",
+    "text": "Ovechkin one-timer from the left circle — his 2nd of the night.",
     "play_id": "401892990211"
    },
    "venue": {
@@ -534,7 +534,7 @@
    "moment": 70,
    "stakes": 1.0,
    "personal": 25,
-   "reason": "WSH down 1 \u00b7 Bot 8th \u00b7 runners on 1st & 3rd \u00b7 2 out",
+   "reason": "WSH down 1 · Bot 8th · runners on 1st & 3rd · 2 out",
    "tags": [
     "WSH"
    ],
@@ -542,12 +542,12 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "MASN \u00b7 YouTube TV",
+    "label": "MASN · YouTube TV",
     "confidence": "likely",
     "tunable": true,
     "target": "youtubetv:masn"
    },
-   "odds": "NYM -135 \u00b7 O/U 8.5",
+   "odds": "NYM -135 · O/U 8.5",
    "mine": true,
    "boosted": false,
    "muted": false,
@@ -574,7 +574,7 @@
     "half": "bottom",
     "timeouts_home": null,
     "timeouts_away": null,
-    "text": "Bottom 8th \u00b7 2 out"
+    "text": "Bottom 8th · 2 out"
    },
    "leaders": [
     {
@@ -656,15 +656,15 @@
    "moment": 64,
    "stakes": 1.0,
    "personal": 14,
-   "reason": "KC 1st & 10 at the DAL 22 \u00b7 down 6 \u00b7 2:12 left in Q3",
+   "reason": "KC 1st & 10 at the DAL 22 · down 6 · 2:12 left in Q3",
    "tags": [
-    "your bet: KC +3.5 \u00b7 needs 2.5"
+    "your bet: KC +3.5 · needs 2.5"
    ],
    "is_break": false,
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "CBS \u00b7 YouTube TV",
+    "label": "CBS · YouTube TV",
     "confidence": "sure",
     "tunable": true,
     "target": "youtubetv:cbs"
@@ -692,7 +692,7 @@
     "half": null,
     "timeouts_home": null,
     "timeouts_away": null,
-    "text": "KC \u00b7 1st & 10 at OPP 22"
+    "text": "KC · 1st & 10 at OPP 22"
    },
    "leaders": [
     {
@@ -774,7 +774,7 @@
    "moment": 46,
    "stakes": 1.0,
    "personal": 0,
-   "reason": "comeback \u2014 it's close again \u00b7 DEN up 4 \u00b7 3:10 left in Q2",
+   "reason": "comeback — it's close again · DEN up 4 · 3:10 left in Q2",
    "tags": [
     "Doncic 24 pts"
    ],
@@ -782,12 +782,12 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "ESPN \u00b7 YouTube TV",
+    "label": "ESPN · YouTube TV",
     "confidence": "sure",
     "tunable": true,
     "target": "youtubetv:espn"
    },
-   "odds": "DEN -4.5 \u00b7 O/U 236.5",
+   "odds": "DEN -4.5 · O/U 236.5",
    "mine": false,
    "boosted": false,
    "muted": false,
@@ -885,7 +885,7 @@
    "moment": 8,
    "stakes": 1.0,
    "personal": 0,
-   "reason": "garbage time \u2014 MIN up 38 \u00b7 6:00 left in Q3",
+   "reason": "garbage time — MIN up 38 · 6:00 left in Q3",
    "tags": [
     "garbage time"
    ],
@@ -893,7 +893,7 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "unknown \u2014 set it on the phone",
+    "label": "unknown — set it on the phone",
     "confidence": "unknown",
     "tunable": false,
     "target": null
@@ -1009,12 +1009,12 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "ESPN+ \u00b7 YouTube TV",
+    "label": "ESPN+ · YouTube TV",
     "confidence": "likely",
     "tunable": false,
     "target": null
    },
-   "odds": "CAR -150 \u00b7 O/U 6",
+   "odds": "CAR -150 · O/U 6",
    "mine": false,
    "boosted": false,
    "muted": false,
@@ -1090,12 +1090,12 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "ESPN \u00b7 YouTube TV",
+    "label": "ESPN · YouTube TV",
     "confidence": "sure",
     "tunable": true,
     "target": "youtubetv:espn"
    },
-   "odds": "SEA -3 \u00b7 O/U 46.5",
+   "odds": "SEA -3 · O/U 46.5",
    "mine": false,
    "boosted": false,
    "muted": false,
@@ -1274,7 +1274,7 @@
    "lock": null,
    "pre_moment": null,
    "where": {
-    "label": "NBA League Pass \u00b7 Prime",
+    "label": "NBA League Pass · Prime",
     "confidence": "likely",
     "tunable": true,
     "target": "prime:leaguepass"
@@ -1326,46 +1326,107 @@
     "name": "Jayden Daniels",
     "pos": "QB",
     "team": "WSH",
-    "mine": true
+    "mine": true,
+    "points": 18.2,
+    "proj": 22.0
    },
    {
     "name": "Terry McLaurin",
     "pos": "WR",
     "team": "WSH",
-    "mine": true
+    "mine": true,
+    "points": 9.4,
+    "proj": 13.5
    },
    {
     "name": "CeeDee Lamb",
     "pos": "WR",
     "team": "DAL",
-    "mine": true
+    "mine": true,
+    "points": 0.0,
+    "proj": 16.0
    },
    {
     "name": "Patrick Mahomes",
     "pos": "QB",
     "team": "KC",
-    "mine": false
+    "mine": false,
+    "points": 21.6,
+    "proj": 21.0
    },
    {
     "name": "Travis Kelce",
     "pos": "TE",
     "team": "KC",
-    "mine": false
+    "mine": false,
+    "points": 7.2,
+    "proj": 11.0
    },
    {
     "name": "D'Andre Swift",
     "pos": "RB",
     "team": "CHI",
-    "mine": false
+    "mine": false,
+    "points": 4.1,
+    "proj": 12.5
    }
-  ]
+  ],
+  "outlook": {
+   "me": "Nick's Nightmare",
+   "opponent": "Tua Tango & Cash",
+   "league": "",
+   "key": "sleeper:1",
+   "my_points": 87.4,
+   "opp_points": 79.2,
+   "my_proj": 112.6,
+   "opp_proj": 104.9,
+   "win": 0.68,
+   "my_left": 2,
+   "opp_left": 2,
+   "need": "Projected to win by 7.7",
+   "swing": [
+    {
+     "name": "CeeDee Lamb",
+     "pos": "WR",
+     "team": "DAL",
+     "mine": true,
+     "left": 16.0,
+     "live": false
+    },
+    {
+     "name": "Jayden Daniels",
+     "pos": "QB",
+     "team": "WSH",
+     "mine": true,
+     "left": 5.1,
+     "live": true
+    },
+    {
+     "name": "D'Andre Swift",
+     "pos": "RB",
+     "team": "CHI",
+     "mine": false,
+     "left": 7.2,
+     "live": true
+    },
+    {
+     "name": "Travis Kelce",
+     "pos": "TE",
+     "team": "KC",
+     "mine": false,
+     "left": 3.0,
+     "live": true
+    }
+   ],
+   "projections": true
+  }
  },
  "queue": [
   {
    "game_id": "401892990",
    "matchup": "WSH @ PIT",
    "play_id": "401892990211",
-   "label": "Ovechkin power-play one-timer \u2014 WSH ties it 2-2... then leads 3-2",
+   "label": "Ovechkin power-play one-timer — WSH ties it 2-2... then leads 3-2",
    "at": 1793668990.0,
    "kind": "goal"
   },
@@ -1392,7 +1453,7 @@
    "kind": "chase",
    "to": "401772717",
    "matchup": "CHI @ WSH",
-   "reason": "catch it live \u2014 Daniels 37-yd strike to Lane sets up 1st & goal",
+   "reason": "catch it live — Daniels 37-yd strike to Lane sets up 1st & goal",
    "dry_run": true,
    "ok": true,
    "took": 2.4,
@@ -1403,7 +1464,7 @@
    "kind": "break_visit",
    "to": "401909990",
    "matchup": "BOS @ WSH",
-   "reason": "FOX in commercial \u2014 WSH-BOS is close late",
+   "reason": "FOX in commercial — WSH-BOS is close late",
    "dry_run": true,
    "ok": true,
    "took": 3.1,
@@ -1436,7 +1497,7 @@
    "kind": "better",
    "to": "401772694",
    "matchup": "KC @ DAL",
-   "reason": "better game \u2014 KC driving, your bet is live",
+   "reason": "better game — KC driving, your bet is live",
    "dry_run": true,
    "ok": false,
    "took": null,
@@ -1447,14 +1508,14 @@
  "delays": [
   {
    "target": "youtubetv:fox",
-   "label": "FOX \u00b7 YouTube TV",
+   "label": "FOX · YouTube TV",
    "mu": 44.0,
    "sigma": 3.0,
    "calibrated": true
   },
   {
    "target": "youtubetv:cbs",
-   "label": "CBS \u00b7 YouTube TV",
+   "label": "CBS · YouTube TV",
    "mu": 47.0,
    "sigma": 4.0,
    "calibrated": true
@@ -1468,7 +1529,7 @@
   },
   {
    "target": "youtubetv:espn",
-   "label": "ESPN \u00b7 YouTube TV",
+   "label": "ESPN · YouTube TV",
    "mu": 45.0,
    "sigma": 15.0,
    "calibrated": false
@@ -1543,7 +1604,7 @@
    "line": 3.5,
    "side": "",
    "note": "",
-   "label": "your bet: KC +3.5 \u00b7 needs 2.5",
+   "label": "your bet: KC +3.5 · needs 2.5",
    "sweat": 0.74
   },
   {
@@ -1555,7 +1616,7 @@
    "line": 44.5,
    "side": "over",
    "note": "",
-   "label": "your bet: Over 44.5 \u00b7 needs 11.5",
+   "label": "your bet: Over 44.5 · needs 11.5",
    "sweat": 0.41
   },
   {
@@ -1567,7 +1628,7 @@
    "line": null,
    "side": "",
    "note": "",
-   "label": "your bet: WSH ML \u00b7 winning",
+   "label": "your bet: WSH ML · winning",
    "sweat": 0.66
   }
  ],

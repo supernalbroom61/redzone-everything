@@ -316,7 +316,7 @@ export function fantasyBoard(S) {
     const my = num(b.my_points, NaN), op = num(b.opp_points, NaN), lead = Number.isFinite(my) && Number.isFinite(op) ? my - op : null;
     return `<div class="fb-row ${b.on ? "" : "off"}"><span class="fb-emo" aria-hidden="true">${SPORT_EMO[b.sport] || "🏆"}</span>
       <div class="grow"><div class="t1 ell">${esc(b.me || "My team")} <span class="muted">vs</span> ${esc(b.opponent || "—")}</div>
-        <div class="t2 muted ell">${esc(b.league)} · ${b.provider === "sleeper" ? "Sleeper" : "ESPN"}${b.playing ? ` · <b class="fb-live"><i class="live-dot"></i>${b.playing} playing</b>` : ""}</div></div>
+        <div class="t2 muted ell">${b.win != null ? `<b class="fb-win">${Math.round(num(b.win) * 100)}% to win</b> · ` : ""}${esc(b.league)} · ${b.provider === "sleeper" ? "Sleeper" : "ESPN"}${b.playing ? ` · <b class="fb-live"><i class="live-dot"></i>${b.playing} playing</b>` : ""}</div></div>
       <div class="fb-pts"><b>${pts(b.my_points)}</b><small class="${lead === null ? "" : lead >= 0 ? "up" : "down"}">${lead === null ? pts(b.opp_points) : `${lead >= 0 ? "+" : ""}${lead.toFixed(1)}`}</small></div>
       <label class="switch"><input type="checkbox" data-change="hs-fteam" data-key="${attr(b.key)}" ${b.on ? "checked" : ""} aria-label="Follow ${attr(b.me || b.league)}"><span></span></label></div>`;
   });
