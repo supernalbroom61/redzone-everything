@@ -1097,6 +1097,12 @@ class Engine:
             self.skipped.clear()
             self.cfg.update({"autopilot": {"groups": []}})
             return True, "Auto can switch to every game"
+        if action == "auto_mine":  # only what's yours: fantasy players, teams/players you follow, your bets
+            u.only.clear()
+            u.muted.clear()
+            self.skipped.clear()
+            self.cfg.update({"autopilot": {"groups": ["fantasy", "myteams", "bets"]}})
+            return True, "Auto follows your teams, fantasy players and bets"
         if action == "auto_none":  # switch everything off, then turn on just the ones you want
             u.only.clear()
             for xid, g in self.merger.games.items():

@@ -3,15 +3,15 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=40";
-import { patch } from "./rz-dom.js?v=40";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=40";
-import { confirmSheet, toast } from "./rz-sheet.js?v=40";
-import { api, act } from "./rz-api.js?v=40";
-import { loadTeams, teamList } from "./rz-detail.js?v=40";
-import { showTeams } from "./rz-games.js?v=40";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=40";
-import { channelsCard, openRemote } from "./rz-channels.js?v=40";
+} from "./rz-core.js?v=41";
+import { patch } from "./rz-dom.js?v=41";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=41";
+import { confirmSheet, toast } from "./rz-sheet.js?v=41";
+import { api, act } from "./rz-api.js?v=41";
+import { loadTeams, teamList } from "./rz-detail.js?v=41";
+import { showTeams } from "./rz-games.js?v=41";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=41";
+import { channelsCard, openRemote } from "./rz-channels.js?v=41";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -125,6 +125,7 @@ export function renderSettings(root) {
   patch(root, head + tv + sharingCard() + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
     + channelsCard() + sundayTicket() + healthSec(S)
+    + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="go-lab" data-key="go-lab">${icon("flask")}Lab: tune how it scores moments</button>`
     + `<div class="foot-note" data-key="foot">Pulse · home network only</div>` + save);
 }
 
@@ -621,3 +622,5 @@ export function announce(n) {
 ACTIONS["announcer-on"] = () => { ui.announcer = true; store.set("announcer", true); say("Announcer on. I'll call out every switch."); rerender(); };
 ACTIONS["announcer-off"] = () => { ui.announcer = false; store.set("announcer", false); try { speechSynthesis.cancel(); } catch { /* none */ } rerender(); };
 ACTIONS["announcer-test"] = () => { const n = get(app.S, "now"); if (n) announce(n); else say("Announcer is on. Nothing is live yet."); };
+
+ACTIONS["go-lab"] = () => hooks.go("lab");

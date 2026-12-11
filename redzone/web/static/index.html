@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/static/app.css?v=40">
+  <link rel="stylesheet" href="/static/app.css?v=41">
 </head>
 <body>
   <!-- Icon sprite: one stroke family (24px grid, 2px stroke, round joins). Paths adapted from Feather (MIT) / Lucide (ISC). -->
@@ -104,6 +104,7 @@
     <section class="screen" id="scr-follow" data-screen="follow" aria-label="Follow" hidden></section>
     <section class="screen" id="scr-games" data-screen="games" aria-label="Games" hidden></section>
     <section class="screen" id="scr-bets" data-screen="bets" aria-label="Bets" hidden></section>
+    <section class="screen" id="scr-live" data-screen="live" aria-label="Live" hidden></section>
     <section class="screen" id="scr-lab" data-screen="lab" aria-label="Lab" hidden></section>
     <section class="screen" id="scr-settings" data-screen="settings" aria-label="Settings" hidden></section>
   </main>
@@ -111,16 +112,17 @@
   <nav class="tabbar" id="tabbar" role="tablist" aria-label="Sections" style="--i:0">
     <span class="tab-ind" aria-hidden="true"></span>
     <button class="tab" role="tab" data-go="now" aria-selected="true"><span class="tab-ic"><svg class="ico"><use href="#i-now"/></svg><i class="tab-live" hidden></i></span><span>Now</span></button>
+    <button class="tab" role="tab" data-go="live" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-activity"/></svg></span><span>Live</span></button>
     <button class="tab" role="tab" data-go="follow" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-star"/></svg></span><span>Follow</span></button>
     <button class="tab" role="tab" data-go="games" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-scores"/></svg></span><span>Games</span></button>
     <button class="tab" role="tab" data-go="bets" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-ticket"/></svg><b class="tab-pip" hidden></b></span><span>Bets</span></button>
-    <button class="tab" role="tab" data-go="lab" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-flask"/></svg></span><span>Lab</span></button>
+
     <button class="tab" role="tab" data-go="settings" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-sliders"/></svg></span><span>Settings</span></button>
   </nav>
 
   <div id="sheets" class="sheets"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
-  <script type="module" src="/static/app.js?v=40"></script>
+  <script type="module" src="/static/app.js?v=41"></script>
 </body>
 </html>

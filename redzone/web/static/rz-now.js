@@ -3,17 +3,16 @@
    catch-up queue, recent switches. Plus the Focus and More sheets. */
 
 import {
-  app, ACTIONS, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
+  app, ACTIONS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=40";
-import { patch } from "./rz-dom.js?v=40";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=40";
-import { heroCard, fantasyCard, fplCard } from "./rz-cards.js?v=40";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=40";
-import { act } from "./rz-api.js?v=40";
-import { autoListButton } from "./rz-auto.js?v=40";
-import { suggestCards } from "./rz-alerts.js?v=40";
-import { homeSports, autoBlock, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=40";
+} from "./rz-core.js?v=41";
+import { patch } from "./rz-dom.js?v=41";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=41";
+import { heroCard } from "./rz-cards.js?v=41";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=41";
+import { act } from "./rz-api.js?v=41";
+import { autoListButton } from "./rz-auto.js?v=41";
+import { suggestCards } from "./rz-alerts.js?v=41";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -37,21 +36,21 @@ export function renderNow(root) {
     suggestCards(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
     dock(S),
-    autoBlock(S),
-    fantasyBoard(S),
-    S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
-    betsBlock(S),
-    homeSports(S),
-    bigPlays(S),
-    topPlayers(S),
-    S.fpl && (arr(S.fpl.players).some((x) => x.playing) || S.fpl.error) ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl", live: true })}${fplCard(S.fpl)}</div>` : "",   // only while your FPL team is playing
     standby(S),
     nextUp(S),
     queue(S),
+    moreLink(S),
   ].join("");
   patch(root, html);
   if (ghost) heroSwitch(root, ghost);
 }
+
+function moreLink(S) {
+  const pts = S.fantasy && S.fantasy.me ? Number(S.fantasy.me.points) : NaN;
+  const f = Number.isFinite(pts) ? `Fantasy ${pts.toFixed(1)} pts` : "Fantasy";
+  return `<button class="more-link" data-act="go-live" data-key="more-link">${icon("activity")}<span class="grow"><b>Scores, fantasy &amp; big plays</b><small>${f} · player stats · highlights</small></span>${icon("chevron-right")}</button>`;
+}
+ACTIONS["go-live"] = () => hooks.go("live");
 
 function modeRow(S) {
   const m = S.mode || {};

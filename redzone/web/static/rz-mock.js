@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=40";
+import { Q, num, nowS } from "./rz-core.js?v=41";
 
-const J = (p) => fetch(`/static/${p}?v=40`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=41`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -374,6 +374,11 @@ function action(b) {
       STATE.autopilot = { ...(STATE.autopilot || {}), only: [], groups: [] };
       try { localStorage.setItem("rz-mock-autopilot", JSON.stringify({ channels: STATE.autopilot.channels || [], groups: [] })); } catch (e) { /* ignore */ }
       msg = "Auto can switch to every game"; break;
+    case "auto_mine":
+      for (const x of STATE.games) { x.muted = false; x.in_auto = false; }
+      CONFIG.autopilot = { ...(CONFIG.autopilot || {}), groups: ["fantasy", "myteams", "bets"] };
+      STATE.autopilot = { ...(STATE.autopilot || {}), only: [], groups: ["fantasy", "myteams", "bets"], everything: false };
+      msg = "Auto follows your teams, fantasy players and bets"; break;
     case "auto_none":
       for (const x of STATE.games) { x.in_auto = false; x.boosted = false; if (x.phase !== "post") x.muted = true; }
       CONFIG.autopilot = { ...(CONFIG.autopilot || {}), groups: [] };

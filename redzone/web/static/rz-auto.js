@@ -5,19 +5,19 @@
    These replace the old Must watch / Auto / Skip buttons. The Auto list sheet (home screen) shows every game
    with its switch, plus "Every game" and "None" to start over. */
 
-import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=40";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=40";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=40";
-import { api } from "./rz-api.js?v=40";
+import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=41";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=41";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=41";
+import { api } from "./rz-api.js?v=41";
 
 const isOn = (g) => (g.auto_on === undefined ? !g.muted : !!g.auto_on);
 
 /** The star + Auto switch. Safe inside a tappable card: taps on it don't open the game. */
-export function autoCtl(g, { label = true } = {}) {
+export function autoCtl(g, { label = true, star = true } = {}) {
   if (!g || phase(g) === "post") return "";
   const on = isOn(g), must = !!g.boosted && on, name = g.league === "golf" ? g.event || g.matchup : g.matchup;
   return `<span class="ac ${on ? "on" : ""}" data-act="stop">
-    <button class="ac-star" data-act="g-must" data-gid="${attr(g.id)}" aria-pressed="${must}" aria-label="Must watch ${attr(name)}" title="Must watch">${icon("star", must ? "ico--fill" : "")}</button>
+    ${star ? `<button class="ac-star" data-act="g-must" data-gid="${attr(g.id)}" aria-pressed="${must}" aria-label="Must watch ${attr(name)}" title="Must watch">${icon("star", must ? "ico--fill" : "")}</button>` : ""}
     <label class="ac-sw">${label ? `<span class="ac-lbl">Auto</span>` : ""}<span class="switch switch--sm"><input type="checkbox" data-change="g-auto" data-gid="${attr(g.id)}" ${on ? "checked" : ""} aria-label="Auto can switch to ${attr(name)}"><span></span></span></label>
   </span>`;
 }
@@ -54,8 +54,9 @@ ACTIONS["g-must"] = (el) => {
 export function autoListButton(S) {
   const A = (S && S.autopilot) || {};
   const live = num(A.live), on = num(A.live_on);
-  const txt = A.everything || !live ? "All games" : `${on} of ${live} live`;
-  return `<button class="al-open" data-act="open-autolist" aria-label="Auto list: ${attr(txt)}">${icon("autopilot")}<span class="al-t"><small>Auto list</small><b>${esc(txt)}</b></span></button>`;
+  const m = autoMode(S);
+  const txt = m === "all" ? "Every game" : m === "mine" ? "My stuff" : live ? `${on} of ${live} live` : "Games I pick";
+  return `<button class="al-open" data-act="open-autolist" aria-label="Auto list: ${attr(txt)}">${icon("autopilot")}<span class="al-t"><small>Auto follows</small><b>${esc(txt)}</b></span></button>`;
 }
 ACTIONS["open-autolist"] = () => openSheet({ id: "autolist", live: true, label: "Auto list", render: autoSheet });
 
@@ -76,70 +77,40 @@ function row(g) {
     <div class="grow"><div class="al-teams">${name}${g.on_now ? `<span class="al-now">On TV</span>` : ""}</div>
       <div class="t2 muted ell">${live ? `<i class="live-dot"></i> ${esc(st.text || "Live")}` : esc(fmtStart(g.start_time) || st.text)}</div>
       ${chanChip(g)}</div>
-    ${autoCtl(g, { label: false })}</div>`;
+    ${autoCtl(g, { label: false, star: false })}</div>`;
 }
-/* Sections by league, in the home screen's order. Soccer splits by competition when the game says which. */
-const LG_ORDER = ["nfl", "ncaaf", "nba", "ncaam", "ncaaw", "nhl", "mlb", "soccer", "golf"];
-const LG_ABBR = { nfl: "NFL", ncaaf: "NCAAF", nba: "NBA", ncaam: "NCAAM", ncaaw: "NCAAW", nhl: "NHL", mlb: "MLB", soccer: "Soccer", golf: "PGA" };
-const SOCCER_ABBR = [[/premier league/i, "EPL"], [/champions league/i, "UCL"], [/major league soccer|\bmls\b/i, "MLS"],
-  [/la ?liga/i, "LALIGA"], [/serie a/i, "SERIE A"], [/bundesliga/i, "BUND"], [/europa/i, "UEL"]];
-function lgKey(g) {
-  if (g.league === "soccer") {
-    const t = `${g.tournament || ""} ${g.event || ""}`;
-    const hit = SOCCER_ABBR.find(([re]) => re.test(t));
-    if (hit) return `soccer:${hit[1]}`;
-  }
-  return g.league;
+const MINE = ["fantasy", "myteams", "bets"];
+export function autoMode(S) {
+  const A = (S && S.autopilot) || {};
+  if (A.everything) return "all";
+  const g = (A.groups || []).slice().sort().join(",");
+  if (g === MINE.slice().sort().join(",") && !(A.only || []).length) return "mine";
+  return "picked";
 }
-const lgLabel = (k) => (k.startsWith("soccer:") ? k.slice(7) : LG_ABBR[k] || String(k).toUpperCase());
-const lgRank = (k) => { const i = LG_ORDER.indexOf(k.split(":")[0]); return (i < 0 ? 99 : i) * 10 + (k.includes(":") ? 1 : 0); };
-
-function section(k, list) {
-  const live = list.filter((g) => phase(g) === "live").sort((a, b) => num(b.score) - num(a.score));
-  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time) - num(b.start_time));
-  const on = list.filter(isOn).length, all = on === list.length, lg = k.split(":")[0];
-  return `<div class="al-lg-sec" data-key="alsec:${attr(k)}">
-    <div class="al-lghead">
-      <span class="al-lg">${leagueImg(lg)}</span>
-      <h4>${esc(lgLabel(k))}</h4>
-      <small>${live.length ? `${live.length} live · ` : ""}${on} of ${list.length} on</small>
-      <label class="ac-sw" title="All ${attr(lgLabel(k))} games"><span class="switch switch--sm"><input type="checkbox" data-change="lg-auto" data-lg="${attr(k)}" ${all ? "checked" : ""} aria-label="Auto can switch to every ${attr(lgLabel(k))} game"><span></span></span></label>
-    </div>
-    <div class="al-list">${live.concat(later).slice(0, 40).map(row).join("")}</div></div>`;
-}
+const MODES = [
+  ["mine", "star", "My stuff", "Your teams, fantasy players and bets"],
+  ["all", "autopilot", "Every game", "The best moment anywhere, like RedZone"],
+  ["picked", "check", "Only games I pick", "Switch on the games below"],
+];
 
 function autoSheet() {
-  const S = app.S || {}, A = S.autopilot || {};
+  const S = app.S || {};
+  const mode = autoMode(S);
   const list = games().filter((g) => phase(g) !== "post");
-  const by = new Map();
-  for (const g of list) { const k = lgKey(g); if (!by.has(k)) by.set(k, []); by.get(k).push(g); }
-  const keys = [...by.keys()].sort((a, b) => lgRank(a) - lgRank(b) || a.localeCompare(b));
-  const groups = (A.groups || []).length;
-  return `<h3>Auto list</h3>
-    <p class="lead">Switch on the leagues and games Auto may switch between. ${icon("star", "ico--fill ico--xs")} = Must watch: it goes there whenever the game is close.</p>
-    <div class="al-quick">
-      <button class="btn btn--sm ${A.everything ? "btn--primary" : ""}" data-act="auto-all">${icon("check")}Every game</button>
-      <button class="btn btn--sm" data-act="auto-none">${icon("x")}None</button>
-      <button class="btn btn--sm btn--ghost" data-act="auto-groups">Groups &amp; channels${groups ? ` · ${groups}` : ""}</button>
-    </div>
-    ${keys.length > 1 ? `<div class="al-jump">${keys.map((k) => `<button class="chip" data-act="al-jump" data-lg="${attr(k)}">${esc(lgLabel(k))}</button>`).join("")}</div>` : ""}
-    ${keys.map((k) => section(k, by.get(k))).join("")}
-    ${!list.length ? `<p class="muted">No games left today.</p>` : ""}`;
+  const live = list.filter((g) => phase(g) === "live").sort((a, b) => (b.on_now - a.on_now) || num(b.score) - num(a.score));
+  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time, 9e12) - num(b.start_time, 9e12));
+  const showLater = !!app.ui.alLater;
+  const on = live.filter(isOn).length;
+  return `<h3>What should the TV follow?</h3>
+    <div class="am-list" role="radiogroup" aria-label="What Auto follows">${MODES.map(([k, ic, t, d]) => `<button class="am ${mode === k ? "on" : ""}" role="radio" aria-checked="${mode === k}" data-act="auto-mode" data-m="${k}">
+      <span class="am-ic">${icon(ic)}</span><span class="grow"><b>${t}</b><small>${d}</small></span><span class="am-dot"></span></button>`).join("")}</div>
+    <div class="al-head"><h4>Live now</h4><small>${live.length ? `${on} of ${live.length} on` : "Nothing live"}</small></div>
+    <div class="al-list">${live.map(row).join("") || `<p class="muted al-empty">No games live right now.</p>`}</div>
+    ${later.length ? `<button class="al-more" data-act="al-later" aria-expanded="${showLater}">${icon(showLater ? "chevron-down" : "chevron-right")}Later today <span class="n">${later.length}</span></button>
+      ${showLater ? `<div class="al-list">${later.slice(0, 40).map(row).join("")}</div>` : ""}` : ""}
+    <p class="al-foot">Tap a game's channel to change where it's watched. Star a game on the Games tab to make it Must watch.</p>`;
 }
-ACTIONS["al-jump"] = (el) => {
-  const sec = document.querySelector(`[data-key="alsec:${CSS.escape(el.dataset.lg)}"]`);
-  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
-};
-CHANGES["lg-auto"] = async (el) => {
-  const k = el.dataset.lg, on = el.checked;
-  const list = games().filter((g) => phase(g) !== "post" && lgKey(g) === k);
-  for (const g of list) { g.auto_on = on; if (on) g.muted = false; else g.boosted = false; }
-  vibrate(12); refresh();
-  try {
-    await Promise.all(list.map((g) => api("/api/action", { body: { action: "auto", game_id: g.id, value: on } })));
-    toast(`${on ? "Auto on" : "Auto off"} for ${list.length} ${lgLabel(k)} ${list.length === 1 ? "game" : "games"}`, "ok");
-  } catch (e) { toast(e.message, "error"); }
-};
+ACTIONS["al-later"] = () => { app.ui.alLater = !app.ui.alLater; refresh(); };
 ACTIONS["auto-all"] = async () => {
   for (const g of games()) { g.auto_on = true; g.muted = false; }
   if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: true, groups: [], only: [] });
@@ -152,9 +123,14 @@ ACTIONS["auto-none"] = async () => {
   vibrate(12); refresh();
   await send("auto_none");
 };
-ACTIONS["auto-groups"] = () => {
-  const s = sheetById("autolist");
-  if (s) s.close();
-  hooks.go("now");
-  setTimeout(() => { const el = document.querySelector('[data-key="auto-card"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
+ACTIONS["auto-mode"] = async (el) => {
+  const m = el.dataset.m;
+  vibrate(12);
+  if (m === "all") return ACTIONS["auto-all"]();
+  if (m === "picked") return ACTIONS["auto-none"]();
+  const A = app.S ? (app.S.autopilot = app.S.autopilot || {}) : {};
+  Object.assign(A, { everything: false, groups: MINE.slice(), only: [] });
+  for (const g of games()) g.auto_on = !!g.mine || !!g.in_auto;
+  refresh();
+  return send("auto_mine");
 };
