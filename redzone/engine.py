@@ -1070,7 +1070,8 @@ class Engine:
                 log.info("highlight: no clip yet for %s", m.label)
                 self.broadcast()
                 return
-            self.highlight_now = {"title": clip.title, "label": m.label, "game_id": m.game_id, "video": clip.video_id}
+            self.highlight_now = {"title": clip.title, "label": m.label, "game_id": m.game_id, "video": clip.video_id,
+                                  "reason": getattr(m, "why", "")}
             tune = self.control.tune_cost("youtube") or 12.0
             dec.replay_until = max(getattr(dec, "replay_until", 0.0) or 0.0,
                                    time.time() + tune + float(self.cfg.get("highlights.clip_s", 35)))
@@ -1631,7 +1632,8 @@ class Engine:
     def _queue_item(self, m) -> dict:
         """A catch-up replay card: who made the play (headshot) and for which team."""
         item = {"game_id": m.game_id, "matchup": self._name(m.game_id), "play_id": m.pid,
-                "label": m.label, "at": m.t, "kind": m.kind, "team": None, "headshot": None, "player": None}
+                "label": m.label, "at": m.t, "kind": m.kind, "team": None, "headshot": None, "player": None,
+                "reason": getattr(m, "why", "")}  # why it's a big play ("go-ahead TD, 0:40 left")
         g, summary = self.merger.games.get(m.game_id), self.summaries.get(m.game_id)
         if g is None or summary is None:
             return item

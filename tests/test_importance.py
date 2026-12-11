@@ -77,3 +77,53 @@ def test_empty_net_and_pat_are_small():
     pat = _g(League.NFL, 2, 300, 7, 0)
     v2, _ = judge(pat, Play("p4", "H. Butker extra point is GOOD", "extra_point_good", True), prev_diff=6, prev_wp=None)
     assert v2 < 50
+
+
+# ---------- the timeline and the replay queue use it ----------
+from redzone.decider.screen import DelayBook, Event, Timeline  # noqa: E402
+from redzone.decider.decider import Decider  # noqa: E402
+from tests.conftest import FakeClock  # noqa: E402
+from tests.test_decider import calibrate, cands, start_on  # noqa: E402
+
+
+def test_timeline_marks_only_important_plays_big():
+    clock = FakeClock()
+    tl = Timeline(League.NBA, clock=clock, big_at=50.0)
+    g = _g(League.NBA, 2, 300, 50, 48)
+    g.recent_plays = [Play("b0", "Jump ball", "jumpball", False, wallclock=clock.t)]
+    tl.observe(g)
+    clock.t += 20
+    g.home.score = 52
+    g.recent_plays = [Play("b1", "Curry makes layup", "made_shot", True, wallclock=clock.t)]
+    tl.observe(g)
+    assert not tl.events[-1].wanted
+    clock.t += 20
+    g.period, g.clock_s, g.home.score, g.away.score = 4, 15.0, 101, 100
+    tl.observe(g)   # score moves 52-48 -> 101-100 between polls (prev diff +4): not a go-ahead
+    g.home.score, g.away.score = 100, 102
+    tl.observe(g)
+    clock.t += 5
+    g.home.score = 103
+    g.recent_plays = [Play("b2", "Curry makes 26-foot three point jumper", "three", True, wallclock=clock.t)]
+    tl.observe(g)
+    e = tl.events[-1]
+    assert e.wanted and e.importance >= 50 and "go-ahead" in e.why
+
+
+def test_missed_value_ranks_clutch_first(cfg):
+    clock = FakeClock()
+    d = Decider(cfg, DelayBook({"youtubetv": 40.0}, sigma_default=15.0, clock=clock), clock=clock)
+    for x in "ab":
+        calibrate(d, f"youtubetv:{x}")
+    start_on(d, clock, "a", {"b": 30})
+    tl = d.timeline("b", League.NFL)
+    tl.events.append(Event(clock.t, "play", "garbage TD", True, "p1", "td", importance=52, why="TD"))
+    tl.events.append(Event(clock.t + 1, "play", "go-ahead TD", True, "p2", "td", importance=95, why="go-ahead TD, 0:40 left"))
+    first = None
+    for _ in range(8):
+        clock.t += 10
+        r = d.decide(cands(a=60, b=30))
+        first = first or r.replay
+    # The clutch TD is worth more, so it is replayed first; the garbage TD waits in the queue.
+    assert first and first.pid == "p2" and first.why == "go-ahead TD, 0:40 left"
+    assert [m.pid for m in d.queue] == ["p1"] and d.queue[0].value < first.value

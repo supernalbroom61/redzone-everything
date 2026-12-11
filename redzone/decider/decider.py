@@ -36,6 +36,7 @@ from redzone.decider.screen import (AFTER_PLAY_BUFFER_S, CONTINUOUS, MIN_BREAK_S
                                     resume_play)
 from redzone.models import League, Stoppage
 from redzone.scoring.engine import Scored
+from redzone.scoring.importance import REPLAY_BASE
 
 GONE_MAX_HOLD_S = 90.0  # [mid-play guard] a game that vanished without a final: don't wait on a dead feed forever
 REDZONE = "redzone"
@@ -101,13 +102,13 @@ class Missed:
     value: float              # how much you'd want to see it (0-100)
     seen_live: bool = False   # True = "instant replay" of something you did see
     replayed: bool = False
+    why: str = ""             # why it matters ("go-ahead TD, 0:40 left"), for the phone and the TV banner
 
     def back_s(self, now: float, delay_mu: float, play_len: float, lead_s: float = 3.0) -> float:
         """How far to rewind from the live edge (which shows real time now - delay)."""
         return max(0.0, (now - delay_mu) - (self.t - play_len - lead_s))
 
 
-REPLAY_BASE = {"td": 75, "goal": 75, "safety": 70, "turnover": 65, "hr": 60, "fg": 35}
 TUNE_SLACK_S = 3.0  # a tune can stay black this much longer than its estimated cost
 URGENT_BONUS = 40.0  # added (ramping up) to a missed play's value as it nears replay.max_age_s
 
@@ -181,7 +182,8 @@ class Decider:
 
     def timeline(self, game_id: str, league: League) -> Timeline:
         if game_id not in self.timelines:
-            self.timelines[game_id] = Timeline(league, clock=self._clock)
+            self.timelines[game_id] = Timeline(league, clock=self._clock,
+                                               big_at=float(self.cfg.get("highlights.big_at", 50)))
         return self.timelines[game_id]
 
     def note_error(self) -> None:
@@ -296,11 +298,12 @@ class Decider:
                     continue
                 kind = e.play_kind if e.play_kind in REPLAY_BASE else ("td" if "touchdown" in e.label.lower() else
                                                              "turnover" if "intercept" in e.label.lower() else "other")
-                value = REPLAY_BASE.get(kind, 40) + min(25.0, x.scored.personal)
+                # How much it matters (worked out from the game around it), plus how much it's yours.
+                value = (e.importance or REPLAY_BASE.get(kind, 40)) + min(25.0, x.scored.personal)
                 if e.follow:
                     kind = kind if kind in REPLAY_BASE else "fantasy"
                     value += self.cfg.get("replay.fantasy_bonus", 15) * (1.0 if e.follow.startswith("your") else 0.5)
-                m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen)
+                m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen, why=e.why or e.follow)
                 if seen:
                     self.done_replays.append(m)  # eligible only as an "instant replay" when all else is dead
                 elif self._replayable(x):

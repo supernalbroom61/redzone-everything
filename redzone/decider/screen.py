@@ -16,7 +16,8 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from redzone.models import REAL_BREAKS, GameState, League, Phase, Stoppage
+from redzone.models import REAL_BREAKS, GameState, League, Phase, Play, Stoppage
+from redzone.scoring.importance import judge
 
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
 CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF, League.SOCCER}
@@ -161,6 +162,8 @@ class Event:
     play_kind: str = ""
     spread: float = 0.0  # unsure by this much: it happened in [seen - spread, seen]
     follow: str = ""     # a fantasy player you follow made this play (label); worth chasing/replaying too
+    importance: float = 0.0   # how much the play matters, 0-100 (scoring/importance.py)
+    why: str = ""             # a few words on why ("go-ahead TD, 0:40 left")
 
     @property
     def wanted(self) -> bool:
@@ -175,8 +178,10 @@ class Event:
 class Timeline:
     """Per-game event history, fed every poll from the merged GameState."""
 
-    def __init__(self, league: League, clock=time.time):
+    def __init__(self, league: League, clock=time.time, big_at: float = 50.0):
         self.league = league
+        self.big_at = big_at                  # importance at which a play counts as big (highlights.big_at)
+        self._last_wp: float | None = None    # home win chance after the last play that had one
         self._clock = clock
         self.events: deque[Event] = deque(maxlen=200)
         self._seen_ids: deque[str] = deque(maxlen=400)
@@ -211,13 +216,18 @@ class Timeline:
             # (an opening-kickoff return TD is in the very first poll of a game).
             if first_poll and _t(p, now) < now - FIRST_POLL_RECENT_S:
                 continue
-            # In basketball every basket "scores"; only flag true highlights there.
-            big = p.kind in ("td", "turnover", "goal", "hr", "red_card") or (
-                p.scoring and self.league not in (League.NBA, League.NCAAM, League.NCAAW, League.GOLF))
+            # How much it matters, from the game around it: a basket or an early field goal isn't big;
+            # a go-ahead score late, a long touchdown or a pick-six is.
+            prev_diff = (self._last_score[0] - self._last_score[1]
+                         if self._last_score and None not in self._last_score else None)
+            importance, why = judge(g, p, prev_diff, self._last_wp)
+            if p.wp is not None:
+                self._last_wp = p.wp
+            big = importance >= self.big_at
             lo, hi = _bounds(p, now, prev_fresh)
             fl = (follow or {}).get(p.id) or p.follow
             label = f"{fl} — {p.text}" if fl else (p.text or p.kind)
-            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, fl))
+            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, fl, importance, why))
             if p.wallclock and prev_fresh is not None and not first_poll:
                 # It wasn't in the data at the last fresh poll, so the feed ran at least this far behind.
                 self._lags.append(min(45.0, max(0.0, prev_fresh - p.wallclock)))
@@ -226,7 +236,10 @@ class Timeline:
         if not new and self._last_score is not None and score != self._last_score and None not in score:
             # No play-by-play from this source: a score change is still a play (time unknown: bound it).
             lo, hi = (prev_fresh or now) - FEED_LAG_MAX_S, now - FEED_LAG_MIN_S
-            self.events.append(Event(hi, "play", "score change", True, spread=hi - lo))
+            prev_diff = None if None in self._last_score else self._last_score[0] - self._last_score[1]
+            importance, why = judge(g, Play("", "score change", "score", True), prev_diff, None)
+            self.events.append(Event(hi, "play", "score change", importance >= self.big_at, spread=hi - lo,
+                                     importance=importance, why=why))
         self._last_score = score
 
         lead = resume_lead(self.league)  # play restarts before the first logged event after a stoppage
