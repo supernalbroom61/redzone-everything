@@ -34,6 +34,7 @@ class FakeWS:
 class FakeSamsung(SamsungStick):
     """A SamsungStick whose TV is in memory: REST and websocket answered here."""
     def __init__(self, visible_works=True, **kw):
+        kw.setdefault("picker_ok_s", 0)   # tests that want the account page set it themselves
         super().__init__("192.168.1.50", name="Living room TV", **kw)
         self.screen = None
         self.sent = []
@@ -195,4 +196,19 @@ def test_dial_jump_uses_origin_and_body():
         tv.dial_body = "url=https://tv.youtube.com/watch/{code}"
         await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
         assert sent[-1][1] == "url=https://tv.youtube.com/watch/ZyXwVuTsRqP"
+    run(go())
+
+
+def test_presses_ok_on_the_account_page_only_after_a_cold_start():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "path", "prime": "none+rest"}, picker_ok_s=0.01)
+        await tv.connect()
+        await tv.identify()
+        await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)       # from closed: picker -> OK
+        assert tv.sent[-1] == ("key", "KEY_ENTER")
+        n = len(tv.sent)
+        await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)       # already open: no picker
+        assert tv.sent[n:] == [("run_app", YTTV, "DEEP_LINK", "watch/ZyXwVuTsRqP")]
+        await tv.view("https://app.primevideo.com", PRIME)                     # Prime has no picker
+        assert tv.sent[-1] == ("rest_open", PRIME)
     run(go())

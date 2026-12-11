@@ -45,6 +45,17 @@ def yes(q: str) -> bool:
             return a == "y"
 
 
+async def pick_account(tv: SamsungStick, keys_ok: bool) -> None:
+    """YouTube TV starting from closed shows "Who's watching?" with the last-used account highlighted."""
+    await asyncio.sleep(6)
+    if keys_ok:
+        say("    (pressing OK on the account page, if it's showing)")
+        await tv.key("KEY_ENTER")
+    else:
+        say("    If the account page shows, pick your account with the remote now.")
+    await asyncio.sleep(8)
+
+
 async def main() -> None:
     d = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
     dev = next((x for x in d.get("sticks", []) if x.get("kind") == "samsung"), None)
@@ -83,7 +94,7 @@ async def main() -> None:
             st = await tv.dial("YouTubeTV", f"v={code}", origin=origin)
             say(f"  As '{origin or 'nobody'}': TV said {st}")
             if st in (200, 201):
-                await asyncio.sleep(10)
+                await pick_account(tv, keys_ok)
                 if yes(f"Is YouTube TV playing {name.upper()}?"):
                     found = origin
                     break
@@ -95,7 +106,7 @@ async def main() -> None:
                         st2 = await tv.dial("YouTubeTV", body, origin=origin)
                         say(f"    body '{body[:40]}': TV said {st2}")
                         if st2 in (200, 201):
-                            await asyncio.sleep(10)
+                            await pick_account(tv, keys_ok)
                             if yes(f"Is it on {name.upper()} now?"):
                                 found = origin
                                 dev["dial_body"] = body.replace(code, "{code}")

@@ -48,6 +48,7 @@ OTHER_APPS: dict[str, str] = {   # apps that aren't games: opening one means you
     "3201601007625": "Hulu", "3202301029760": "Max", "3201601007230": "Max", "3201606009684": "Spotify",
     "3201512006963": "Plex", "org.tizen.browser": "the web browser",
 }
+PICKER_ROLES = {"youtubetv", "youtube"}   # apps that ask "Who's watching?" when several accounts are on the TV
 SAMSUNG_HOME = "samsung.home"    # what foreground() says when no known app is on screen
 
 # Fire TV key names (what the tuners and the phone send) -> Samsung remote keys.
@@ -89,6 +90,7 @@ class SamsungStick:
     last_ok: float = 0.0
     kind: str = "samsung"
     perms: dict = field(default_factory=dict)
+    picker_ok_s: float = 6.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never)
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
@@ -293,6 +295,22 @@ class SamsungStick:
         return not (st or {}).get("running")
 
     async def view(self, url: str, package: str, style: str | None = None) -> RunResult:
+        """Open the app (see _open), then get past YouTube's "Who's watching?" page: with several Google accounts
+        on the TV it shows whenever the app starts from closed, with the last-used account highlighted, so
+        pressing OK picks that one. If the app was already open there's no such page, and nothing is pressed."""
+        role = next((r for r, p in self.packages.items() if p == package), "")
+        picker = role in PICKER_ROLES and self.picker_ok_s > 0
+        was_open = False
+        if picker and "close" not in (style or self.deeplink.get(role, "")).split("+"):
+            was_open = bool((await self.app_status(package) or {}).get("running"))
+        r = await self._open(url, package, style)
+        if r.ok and picker and not was_open:
+            await asyncio.sleep(self.picker_ok_s)
+            await self.key("KEY_ENTER")
+            r = RunResult(True, r.out + "; picked the last-used account", r.took + self.picker_ok_s)
+        return r
+
+    async def _open(self, url: str, package: str, style: str | None = None) -> RunResult:
         """Open the app on this link. style is what the probe found works on this TV, tokens joined by "+":
         the link format (url | path | v | none), then optionally "close" (close the app first: some TVs ignore
         a link sent to an app that's already open) or "home" (press Home first), and for "none" the way to
