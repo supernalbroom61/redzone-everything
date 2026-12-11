@@ -49,7 +49,6 @@ To stop it, double-click `pulse-stop.bat` (it asks whether to stop it starting w
    - Not found? Type its address (TV: Settings → General → Network → Network Status) and tap **Pair**.
 3. **Link your channels.** Same sheet, step 2 (or Settings → YouTube TV channels). Channels with games
    today are at the top. For each: open tv.youtube.com → LIVE → tap the channel → copy the address → paste.
-   On a PC browser, the **grab all channels** bookmark does them all at once.
    **Thursday Night Football and other Prime games** need no link: pick Prime on the game's channel chip.
 4. **Test switching.** Step 3: Pulse switches the TV four times (a channel, another channel, Prime, back) and asks
    after each one whether it worked. When it's done, tap **Turn on TV control**.

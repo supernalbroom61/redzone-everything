@@ -1,10 +1,10 @@
 /* Pulse — YouTube TV channels: what tonight's games need, grab every link at once from a computer,
    add a channel that isn't listed; and the phone remote (to pick the game inside Prime Video). */
 
-import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=50";
-import { icon, sec } from "./rz-ui.js?v=50";
-import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=50";
-import { api } from "./rz-api.js?v=50";
+import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=51";
+import { icon, sec } from "./rz-ui.js?v=51";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=51";
+import { api } from "./rz-api.js?v=51";
 
 const ui = app.ui;
 const PRIME_KEYS = ["prime", "leaguepass", "monumental"];
@@ -73,7 +73,7 @@ export function channelsCard() {
       ${showAll ? `<div class="chan-list">${list.map((c) => row(c)).join("")}</div>` : ""}`;
 
   return `${sec("Channels", { key: "s-ch", aside: chs.length ? `${linked} linked` : "" })}<div class="card card-pad" data-key="channels">
-    ${need}${grab}
+    ${need}
     <div class="howto" style="margin-top:12px"><b>${icon("info", "ico--sm")}One channel by hand</b><ol><li>On the PC, open tv.youtube.com → Live.</li><li>Right-click the channel → Copy link.</li><li>Tap <b>Add link</b> next to it here and paste.</li></ol></div>
     ${all}${add}</div>`;
 }
