@@ -25,6 +25,9 @@ from zoneinfo import ZoneInfo
 from redzone.models import GameState, League, Phase
 
 DATA = Path(__file__).resolve().parent.parent / "data"
+# YouTube TV watch codes shipped with Pulse: the fallback when you haven't linked a channel yourself.
+BUILTIN = Path(__file__).with_name("yttv_channels.json")
+SHARED_NAME = "yttv_shared.json"   # the cached shared table (from the Pulse server), next to channels.json
 
 # ESPN broadcast name (lowercased) -> our channel key
 NETWORKS = {
@@ -73,10 +76,33 @@ class Where:
     tunable: bool           # can the TV actually be sent there right now?
 
 
+def load_builtin(path: Path = BUILTIN) -> dict[str, str]:
+    """The shipped table: channel key -> watch code. Missing or broken file -> no defaults."""
+    try:
+        d = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for k, v in (d.get("channels") or {}).items():
+        code = parse_yttv_link(str((v or {}).get("code") or "")) if isinstance(v, dict) else None
+        if code:
+            out[str(k)] = code
+    return out
+
+
+# How a saved code came to be: you pasted it, or Pulse noticed it working (tuned / seen playing).
+HOW_YOU = "you"
+
+
 class ChannelMap:
-    def __init__(self, path: Path = DATA / "channels.json"):
+    def __init__(self, path: Path = DATA / "channels.json", builtin: Path | None = BUILTIN):
         self.path = path
-        self.codes: dict[str, str] = {}        # channel key -> YouTube TV watch code
+        self.codes: dict[str, str] = {}        # channel key -> YouTube TV watch code (yours: pasted or learned)
+        self.code_how: dict[str, str] = {}     # channel key -> how that code was saved ("you", "tuned", ...)
+        self.confirmed: dict[str, dict] = {}   # channel key -> {code, at, how}: last code seen working
+        self.shared_sent: dict[str, str] = {}  # channel key -> code already reported to the shared table
+        self.builtin: dict[str, str] = load_builtin(builtin) if builtin else {}
+        self.shared: dict[str, str] = {}       # trusted codes from the shared table (cached in yttv_shared.json)
         self.overrides: dict[str, str] = {}    # game_id -> target
         self.team_rules: dict[str, str] = {}   # "nfl:WSH" -> target (sticky preferences)
         self.prime_gti: dict[str, str] = {}    # game_id -> Prime GTI
@@ -102,7 +128,20 @@ class ChannelMap:
             self.espn_ids = d.get("espn_ids", {})
             self.st_codes = d.get("st_codes", [])
             self.custom = d.get("custom", {})
+            self.code_how = d.get("code_how", {})
+            self.confirmed = d.get("confirmed", {})
+            self.shared_sent = d.get("shared_sent", {})
             PRETTY.update(self.custom)
+        self.load_shared()
+
+    def load_shared(self) -> None:
+        """The shared table as last fetched (see redzone/sharing.py). Only trusted codes are kept there."""
+        p = self.path.with_name(SHARED_NAME)
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            return
+        self.shared = {k: c for k, c in (d.get("codes") or {}).items() if parse_yttv_link(str(c)) == c}
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +150,8 @@ class ChannelMap:
                                    "team_rules": self.team_rules, "prime_gti": self.prime_gti,
                                    "st_slots": self.st_slots, "espn_ids": self.espn_ids,
                                    "st_codes": self.st_codes, "custom": self.custom,
-                                   "saved": time.time()}, indent=1))
+                                   "code_how": self.code_how, "confirmed": self.confirmed,
+                                   "shared_sent": self.shared_sent, "saved": time.time()}, indent=1))
         tmp.replace(self.path)
 
     # --- user input -----------------------------------------------------------
@@ -122,8 +162,67 @@ class ChannelMap:
         if not code:
             raise ValueError("That doesn't look like a YouTube TV watch link")
         self.codes[channel] = code
+        self.code_how[channel] = HOW_YOU
         self.save()
         return code
+
+    # --- automatic codes --------------------------------------------------------
+
+    def auto_code(self, key: str) -> str | None:
+        """The code Pulse would use without you: the shared table's, else the built-in one."""
+        return self.shared.get(key) or self.builtin.get(key)
+
+    def code_for(self, key: str) -> str | None:
+        """Your saved code always wins; otherwise the automatic one."""
+        return self.codes.get(key) or self.auto_code(key)
+
+    def code_source(self, key: str) -> str | None:
+        """Where code_for(key) comes from: "you" (pasted), "learned" (Pulse saw it work), "shared", "builtin"."""
+        if key in self.codes:
+            return HOW_YOU if self.code_how.get(key, HOW_YOU) == HOW_YOU else "learned"
+        if key in self.shared:
+            return "shared"
+        if key in self.builtin:
+            return "builtin"
+        return None
+
+    def learn(self, channel_key: str, code: str, how: str = "tuned") -> bool:
+        """A code seen working for a channel, found any way: a confirmed tune ("tuned"), what YouTube TV says it
+        is playing ("playing"), ... Remembers it as confirmed, and saves it as this channel's code unless that
+        changes nothing (it's already the code in use) or you pasted a different one yourself (yours wins).
+        Returns True when the saved code changed."""
+        code = parse_yttv_link(code or "")
+        key = (channel_key or "").strip()
+        if not code or not key or key in ("st", "sundayticket", "youtubetv") or key.startswith(("st:", "ev:")):
+            return False
+        mine = self.codes.get(key)
+        if mine and mine != code and self.code_how.get(key, HOW_YOU) == HOW_YOU and how != HOW_YOU:
+            return False   # you set this channel by hand: what Pulse notices doesn't overrule you
+        self.confirmed[key] = {"code": code, "at": time.time(), "how": how}
+        changed = False
+        if mine != code and not (mine is None and self.auto_code(key) == code):
+            self.codes[key] = code
+            self.code_how[key] = how
+            changed = True
+        self.save()
+        return changed
+
+    def shareable(self) -> dict[str, str]:
+        """Codes to report to the shared table: confirmed working, saved on this install (pasted or learned,
+        never ones that came from the shared or built-in table: those would only vote for themselves), on a
+        listed channel (not one you named yourself), and not reported already."""
+        out = {}
+        for key, c in self.confirmed.items():
+            code = (c or {}).get("code")
+            if key.startswith("c-") or key not in PRETTY or self.codes.get(key) != code:
+                continue
+            if self.shared_sent.get(key) != code:
+                out[key] = code
+        return out
+
+    def mark_shared(self, sent: dict[str, str]) -> None:
+        self.shared_sent.update(sent)
+        self.save()
 
     def add_custom(self, name: str, link: str) -> str:
         """A channel that isn't on the list (say your regional sports network): its name as the TV guide
@@ -139,11 +238,14 @@ class ChannelMap:
             self.custom[key] = name
             PRETTY[key] = name
         self.codes[key] = code
+        self.code_how[key] = HOW_YOU
         self.save()
         return key
 
     def remove(self, key: str) -> None:
         self.codes.pop(key, None)
+        self.code_how.pop(key, None)
+        self.confirmed.pop(key, None)
         if self.custom.pop(key, None) is not None:
             PRETTY.pop(key, None)
         self.save()
@@ -166,7 +268,9 @@ class ChannelMap:
         return found, missed[:40]
 
     def save_codes(self, found: dict[str, str]) -> None:
-        self.codes.update({k: v for k, v in found.items() if parse_yttv_link(v)})
+        ok = {k: v for k, v in found.items() if parse_yttv_link(v)}
+        self.codes.update(ok)
+        self.code_how.update({k: HOW_YOU for k in ok})
         self.save()
 
     def set_st_codes(self, text: str) -> list[str]:
@@ -300,7 +404,7 @@ class ChannelMap:
         if app == "youtubetv":
             if rest.startswith(("st:", "ev:")):
                 return True
-            return rest in self.codes
+            return self.code_for(rest) is not None
         if app == "prime":
             return rest.startswith("amzn1.") or (self.prime_bare and bool(rest))
         if app == "espn" or app in STREAM_APPS:
@@ -313,7 +417,7 @@ class ChannelMap:
             return None
         if rest.startswith(("st:", "ev:")):
             return rest[3:]
-        return self.codes.get(rest)
+        return self.code_for(rest)
 
 
 YTTV_LINK = re.compile(r"tv\.youtube\.com/watch/([A-Za-z0-9_-]{11})")
