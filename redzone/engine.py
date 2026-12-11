@@ -20,6 +20,7 @@ from redzone import views
 from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channel_key, channel_label, describe,
                               redzone_on)
 from redzone.config import Config
+from redzone.sharing import ChannelSharing
 from redzone.highlights import HighlightFinder
 from redzone.scoring.importance import close_late
 from redzone.control import Controller
@@ -61,6 +62,7 @@ class Engine:
         self.delays = DelayBook(self.cfg.get("delay.default"), self.cfg.get("delay.sigma_default"))
         self.decider = Decider(self.cfg, self.delays)
         self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
+        self.sharing = ChannelSharing(self.cfg, self.channels)   # channel codes that link themselves
         self.decider.learned_cost = self.control.tune_cost
         self.highlights = HighlightFinder(self.cfg)
         self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
@@ -111,7 +113,8 @@ class Engine:
         await self.control.start()
         if self.cfg.get("screen.mic_calibration", False):
             self.set_mic(True)
-        loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop(), self._tv_loop()]
+        loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop(), self._tv_loop(),
+                 self.sharing.loop(lambda: self.fetcher._client)]
         if self.feed is None:
             loops.append(self._poll_loop())
         await asyncio.gather(*loops)
@@ -1783,10 +1786,17 @@ class Engine:
             if k:
                 tonight.setdefault(k, []).append(g.matchup)
         keys = list(SETUP_CHANNELS) + [k for k in self.channels.custom if k not in SETUP_CHANNELS]
-        chs = [{"key": k, "label": PRETTY.get(k, k), "code": self.channels.codes.get(k),
-                "custom": k in self.channels.custom, "tonight": tonight.get(k, [])[:6]} for k in keys]
+        # "code" is the code in use (yours, or the automatic one); "auto" marks a channel linked automatically
+        # (shared or built-in table, or a code Pulse learned), so the phone can offer "Wrong channel? Fix".
+        chs = []
+        for k in keys:
+            src = self.channels.code_source(k)
+            chs.append({"key": k, "label": PRETTY.get(k, k), "code": self.channels.code_for(k),
+                        "source": src, "auto": src in ("shared", "builtin", "learned"),
+                        "custom": k in self.channels.custom, "tonight": tonight.get(k, [])[:6]})
         prime = sum((v for k, v in tonight.items() if k in ("prime", "leaguepass", "monumental")), [])
         return {"channels": chs, "overrides": self.channels.overrides,
+                "sharing": {"on": self.sharing.enabled, "connected": self.sharing.active},
                 "prime": {"tonight": prime[:6], "bare": self.channels.prime_bare},
                 "other_tonight": {k: v[:6] for k, v in tonight.items()
                                   if k not in keys and k not in ("prime", "leaguepass", "monumental")}}

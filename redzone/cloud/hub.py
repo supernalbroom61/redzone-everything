@@ -14,6 +14,7 @@ from pathlib import Path
 
 from redzone.cloud.accounts import Accounts
 from redzone.cloud.relay import DeviceConn, RelayStick
+from redzone.cloud.yttv_share import SharedChannels
 from redzone.config import Config
 from redzone.engine import Engine
 from redzone.models import League, Phase
@@ -43,6 +44,7 @@ class Hub:
                            Store(fd / "feed.db"), home=fd, mac=False)
         self.feed.extra_hot = self._watched_games
         self.feed.extra_college = self._followed_college
+        self.shared_channels = SharedChannels(data_dir / "yttv_shared.db")
         self.tenants: dict[int, Tenant] = {}
         self._entitled: dict[int, tuple[float, bool]] = {}
         self._tasks: list[asyncio.Task] = []
@@ -60,6 +62,7 @@ class Hub:
                 cfg.update({"teams": {lg.value: [] for lg in League}})
             eng = Engine(cfg, Store(home / "rz.db"), feed=self.feed, home=home, mac=False)
             eng.control.allowed = lambda uid=uid: self.entitled(uid)
+            eng.sharing.local = self.shared_channels    # subscribers share codes straight into the table
             t = Tenant(uid, eng)
             self.tenants[uid] = t
             try:

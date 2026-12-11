@@ -100,7 +100,7 @@ def _g(league, broadcasts, home="SEA", away="CHI", start=None):
 
 
 def test_channel_mapping(tmp_path):
-    cm = ChannelMap(tmp_path / "ch.json")
+    cm = ChannelMap(tmp_path / "ch.json", builtin=None)                 # no built-in codes
     assert cm.where(_g(League.NFL, ["ESPN"])).target == "youtubetv:espn"
     assert cm.where(_g(League.NFL, ["ESPN"])).tunable is False      # no link pasted yet
     cm.set_code_from_link("espn", "https://tv.youtube.com/watch/AAAAAAAAAAA")

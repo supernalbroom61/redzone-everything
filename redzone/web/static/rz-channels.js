@@ -1,10 +1,10 @@
 /* Pulse — YouTube TV channels: what tonight's games need, grab every link at once from a computer,
    add a channel that isn't listed; and the phone remote (to pick the game inside Prime Video). */
 
-import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=51";
-import { icon, sec } from "./rz-ui.js?v=51";
-import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=51";
-import { api } from "./rz-api.js?v=51";
+import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=52";
+import { icon, sec } from "./rz-ui.js?v=52";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=52";
+import { api } from "./rz-api.js?v=52";
 
 const ui = app.ui;
 const PRIME_KEYS = ["prime", "leaguepass", "monumental"];
@@ -24,16 +24,22 @@ function grabberCode(origin) {
 }
 
 /* ------------------------------------------------------------------ settings card */
+// A channel is linked by you (you pasted its link), or automatically: from the shared table other Pulse
+// installs built, Pulse's built-in table, or a code Pulse saw working. Automatic ones can be wrong for your
+// account, so they offer "Wrong channel? Fix", which is the same paste as linking by hand.
 function row(c, opts = {}) {
   const open = ui.chanOpen === c.key;
   const games = arr(c.tonight);
+  const auto = !!(c.code && c.auto);
+  const status = !c.code ? "Needs link" : auto ? "Linked automatically" : "Linked";
+  const btn = open ? "Cancel" : !c.code ? "Add link" : auto ? "Wrong channel? Fix" : "Change";
   return `<div class="chan" data-key="ch:${attr(c.key)}"><div class="chan-top"><span class="chan-ic ${c.code ? "on" : ""}">${icon("tv")}</span>
       <span class="grow" style="min-width:0"><b style="display:block">${esc(c.label || c.key)}</b>${games.length && opts.games ? `<span class="chan-games">${esc(games.join(" · "))}</span>` : ""}</span>
-      <span class="chan-st ${c.code ? "chan-st--ok" : "chan-st--no"}">${c.code ? `${icon("check", "ico--xs")}Linked` : "Needs link"}</span>
-      <button class="btn btn--sm ${c.code ? "btn--ghost" : "btn--primary"}" data-act="chan-open" data-key="${attr(c.key)}" aria-expanded="${open}">${open ? "Cancel" : c.code ? "Change" : "Add link"}</button></div>
-    ${open ? `<div class="chan-paste"><input class="input" data-chan="${attr(c.key)}" placeholder="Paste tv.youtube.com/watch/… link" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
+      <span class="chan-st ${c.code ? "chan-st--ok" : "chan-st--no"}">${c.code ? icon("check", "ico--xs") : ""}${status}</span>
+      <button class="btn btn--sm ${c.code ? "btn--ghost" : "btn--primary"}" data-act="chan-open" data-key="${attr(c.key)}" aria-expanded="${open}">${btn}</button></div>
+    ${open ? `${auto ? `<p class="chan-note">If the TV shows the wrong channel, paste the right link: yours always wins.</p>` : ""}<div class="chan-paste"><input class="input" data-chan="${attr(c.key)}" placeholder="Paste tv.youtube.com/watch/… link" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
       <button class="btn btn--sm btn--primary" data-act="chan-save" data-key="${attr(c.key)}">Save</button></div>
-      ${c.code ? `<button class="btn btn--sm btn--ghost" style="margin-top:8px" data-act="chan-remove" data-key="${attr(c.key)}">${icon("trash")}Remove ${c.custom ? "channel" : "link"}</button>` : ""}` : ""}</div>`;
+      ${c.code && !auto ? `<button class="btn btn--sm btn--ghost" style="margin-top:8px" data-act="chan-remove" data-key="${attr(c.key)}">${icon("trash")}Remove ${c.custom ? "channel" : "link"}</button>` : ""}` : ""}</div>`;
 }
 
 export function channelsCard() {
@@ -74,6 +80,7 @@ export function channelsCard() {
 
   return `${sec("Channels", { key: "s-ch", aside: chs.length ? `${linked} linked` : "" })}<div class="card card-pad" data-key="channels">
     ${need}
+    <p class="chan-note" style="margin-top:12px">Most channels link themselves. Only add a link if one says <b>Needs link</b> or shows the wrong channel.</p>
     <div class="howto" style="margin-top:12px"><b>${icon("info", "ico--sm")}One channel by hand</b><ol><li>On the PC, open tv.youtube.com → Live.</li><li>Right-click the channel → Copy link.</li><li>Tap <b>Add link</b> next to it here and paste.</li></ol></div>
     ${all}${add}</div>`;
 }

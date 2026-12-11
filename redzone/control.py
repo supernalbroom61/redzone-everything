@@ -218,6 +218,16 @@ class Controller:
         old = self.tune_s.get(key)
         self.tune_s[key] = took if old is None else old * 0.7 + took * 0.3
 
+    def _learn_code(self, target: str, code: str) -> None:
+        """A YouTube TV channel just started playing from this code: remember it as working (and shareable)."""
+        key = target.partition(":")[2]
+        if not key or key == "st" or key.startswith(("st:", "ev:")):
+            return
+        try:
+            self.channels.learn(key, code, "tuned")
+        except Exception:   # never let bookkeeping break a switch
+            log.exception("couldn't record the working channel code")
+
     def tune_cost(self, app: str) -> float | None:
         """Measured (or, for a Samsung, typical) switch time to this app on the TV in use; None = use the config."""
         st = self.main
@@ -240,6 +250,8 @@ class Controller:
         res = await tuner.tune(stick, ref, target)
         if res.ok:
             self._learn(stick, app, res.took)
+            if app == "youtubetv":
+                self._learn_code(target, ref)
         if res.ok and replay_back_s:
             await self._rewind(stick, replay_back_s)
         return res

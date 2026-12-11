@@ -122,10 +122,11 @@ night, with dry run first, a test of each TV feature, and what to write down. Th
    ```bash
    .venv/bin/python scripts/doctor.py --ip 192.168.1.42
    ```
-5. **Link your YouTube TV channels** (≈10 minutes, once): on your computer open tv.youtube.com → Live,
+5. **Check your YouTube TV channels**: many national channels link themselves (see "Channels that link
+   themselves" below). For any that say **Needs link** (local ABC, CBS, FOX, NBC; NFL RedZone, TNT, TBS,
+   NHL Network...), or that show the wrong channel: on your computer open tv.youtube.com → Live,
    hover a channel → right-click → Copy link → paste it in the phone page under Settings → Channels
-   (or `scripts/rz.py link espn "<link>"`). Do ESPN, ESPN2, ABC, CBS, FOX, NBC, NFL Network, NFL RedZone,
-   TNT, truTV, TBS, NBA TV, NHL Network, FS1. Sunday Ticket games and Prime/ESPN+ events are found
+   (or `scripts/rz.py link espn "<link>"`). Sunday Ticket games and Prime/ESPN+ events are found
    automatically each day.
 6. **Optional — fantasy (follow your players):** Settings → Fantasy.
    - **Sleeper:** just your username (and optionally one league ID; empty = all your NFL leagues). No login.
@@ -347,6 +348,46 @@ page. The TV app connects out to the server, so no port forwarding is needed at 
 [deploy/cloud.md](deploy/cloud.md) for Docker, HTTPS, Stripe, and what to sort out before you charge
 anyone (licensed data, the name).
 
+## 4f. Channels that link themselves
+
+Each YouTube TV channel opens at `tv.youtube.com/watch/<code>`. Pulse needs that code per channel, and
+pasting links one by one is too much to ask, so it fills them in three ways. Your own pasted link
+always wins over all of them.
+
+1. **Built-in table** (`redzone/yttv_channels.json`): codes for 15 national channels (ESPN, ESPN2, ESPNU,
+   ESPNews, FS1, FS2, NFL Network, NBA TV, Golf Channel, SEC Network, ACC Network, Big Ten Network, CBS
+   Sports Network, truTV, USA). **None is verified.** Each was copied from public GitHub projects that list
+   codes from their own accounts (source links are in the file), and kept only when two or more unrelated
+   projects list the same code. Codes are not the same for every subscriber: some channels show up with
+   several different codes across projects (ESPN with six), so a built-in code can be wrong for your
+   account. Local stations differ by market and aren't in the table. TNT and TBS aren't either: the sources
+   split evenly between two codes.
+2. **Learned from playback**: when a YouTube TV channel starts playing on the TV (the stick confirms the video
+   started), Pulse records that code as working (`ChannelMap.learn`). Other ways of noticing what's playing
+   can call the same hook later.
+3. **Shared table** (opt-out): Pulse installs share the codes that worked for them through the Pulse server.
+   The brain fetches the merged table at startup and daily (cached in `data/yttv_shared.json`). A code is
+   used only once **two or more different installs** report it; when installs disagree, most installs win,
+   then the most recent report. **What is sent:** a random install id made on your machine (not your
+   account, email, name or TV; it only lets the server count installs) and channel + code pairs that played
+   on your TV. Only codes you pasted or Pulse learned are sent, never ones that came from the tables
+   themselves (a wrong code can't vote for itself). Channels you added by name aren't sent. The server
+   keeps a salted hash of the install id and no IP address. Settings in `data/config.yaml`:
+   ```yaml
+   channel_sharing:
+     enabled: true     # false = nothing fetched or sent, and the cached table isn't used
+     url: ""           # the Pulse server (empty = none: built-in table only)
+     refresh_h: 24
+   ```
+   The cloud version's own subscribers share straight into the server's table.
+
+On the phone, channels linked this way say **Linked automatically** with a **Wrong channel? Fix** button,
+which is the same paste as linking by hand.
+
+Not yet checked against real TVs: whether the built-in codes play the right channels for other accounts, and
+the server's table with many installs. A "confirmed" tune means the video started, not that it was the right
+channel.
+
 ## 5. Tuning the weights
 
 Everything lives in `redzone/default_config.yaml`; your changes are saved to `data/config.yaml`
@@ -434,6 +475,8 @@ redzone/
   control.py       single-stick and two-stick hot standby
   tv.py            Samsung input + volume
   channels.py      which channel/app each game is on (your market, Sunday Ticket, overrides)
+  yttv_channels.json  built-in YouTube TV channel codes (unverified, with sources)
+  sharing.py       fetches/reports the shared channel-code table (opt-out)
   bets.py          bet sweat boosts
   betslip.py       reads a bet slip's text (Live Text paste, casino ticket, optional OCR)
   highlights.py    finds a missed play's clip on the league's YouTube channel (for TVs that can't rewind)
@@ -446,6 +489,7 @@ redzone/
   lab/             backtests, graders, optimizer
   web/             FastAPI server + phone page
   cloud/           hosted version: accounts, TV linking, WebSocket relay, Stripe, one brain per user
+  cloud/yttv_share.py  the anonymous shared channel-code table (/api/yttv/table, /api/yttv/report)
 android/           RedZone Agent: the Fire TV app (Kotlin)
 scripts/           doctor, rz (stick tools), screen_lab, eval, backtest, downloads, service install
 tests/             pytest (scorer, decider, sources, control, app, audio, fantasy)

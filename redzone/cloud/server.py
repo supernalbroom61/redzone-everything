@@ -7,6 +7,7 @@
   /api/device/start|poll    the TV's sign-in (device code)       /api/devices  link / list / remove
   /ws/device                the TV's live connection (it dials out; see relay.py)
   /api/billing/*            Stripe checkout, portal, webhook
+  /api/yttv/table|report    the shared table of YouTube TV channel codes (anonymous; see yttv_share.py)
 
 Safety: browser sessions are HttpOnly cookies; state-changing requests from another site are refused
 (Origin check); sign-in attempts are rate limited; the TV only accepts commands from this server.
@@ -14,6 +15,7 @@ Safety: browser sessions are HttpOnly cookies; state-changing requests from anot
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -34,7 +36,7 @@ from redzone.web.server import STATIC, build_app
 log = logging.getLogger(__name__)
 PAGES = Path(__file__).with_name("pages")
 COOKIE = "rz_session"
-OPEN_POSTS = {"/api/billing/webhook", "/api/device/start", "/api/device/poll"}
+OPEN_POSTS = {"/api/billing/webhook", "/api/device/start", "/api/device/poll", "/api/yttv/report"}
 
 
 class RateLimit:
@@ -60,6 +62,11 @@ def build_cloud_app(hub: Hub, base_url: str = "") -> FastAPI:
     app = FastAPI(title="Pulse", docs_url=None, redoc_url=None)
     secure = base_url.startswith("https://")
     login_limit, code_limit = RateLimit(10, 600), RateLimit(30, 3600)
+    share_limit, share_install_limit = RateLimit(30, 3600), RateLimit(12, 3600)
+    share_salt = os.urandom(16)   # per process: the share rate limit never keeps an address, even in memory
+
+    def anon(text: str) -> str:
+        return hashlib.sha256(share_salt + text.encode()).hexdigest()[:24]
 
     def ip(request: Request) -> str:
         return request.client.host if request.client else "?"
@@ -227,6 +234,23 @@ def build_cloud_app(hub: Hub, base_url: str = "") -> FastAPI:
             conn.close()
             hub.detach(dev.user_id, conn)
             accounts.touch_device(dev.id)
+
+    # --- shared YouTube TV channel codes (anonymous) ---------------------------------
+
+    @app.get("/api/yttv/table")
+    async def yttv_table():
+        return hub.shared_channels.table()
+
+    @app.post("/api/yttv/report")
+    async def yttv_report(body: dict, request: Request):
+        install = str(body.get("install", ""))
+        if not share_limit.ok(anon(ip(request))) or not share_install_limit.ok(anon(install)):
+            return JSONResponse({"ok": False, "message": "Too many reports — try later"}, status_code=429)
+        try:
+            n = hub.shared_channels.report(install, body.get("codes"))
+        except ValueError as e:
+            return JSONResponse({"ok": False, "message": str(e)}, status_code=400)
+        return {"ok": True, "taken": n}
 
     # --- billing -------------------------------------------------------------------
 

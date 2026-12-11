@@ -39,7 +39,7 @@ class FakeTuner:
 @pytest.fixture
 def two(cfg, tmp_path, monkeypatch):
     cfg.update({"mode": {"dry_run": False}})
-    ch = ChannelMap(tmp_path / "ch.json")
+    ch = ChannelMap(tmp_path / "ch.json", builtin=None)    # only the codes set here
     ch.codes.update({"espn": "AAAAAAAAAAA", "fox": "BBBBBBBBBBB"})
     c = ctl.Controller(cfg, ch)
     c.sticks = [FakeStick("a:5555"), FakeStick("b:5555")]

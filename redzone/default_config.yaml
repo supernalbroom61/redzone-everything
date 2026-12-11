@@ -197,6 +197,11 @@ fantasy:                   # follow your fantasy football players from game to g
 screen:
   mic_calibration: false   # let the Mac's mic hear crowd roars to measure your delay (nothing is recorded)
 
+channel_sharing:           # YouTube TV channels that link themselves (README: "Channels that link themselves")
+  enabled: true            # false = never fetch or send codes; only the built-in table and your own links are used
+  url: ""                  # the Pulse server to share with; empty = none (built-in table only)
+  refresh_h: 24            # fetch the shared table this often (and at startup)
+
 remote:                    # sharing the TV with Auto (needs the RedZone app on the stick for the remote and banners)
   back_off: true           # pause Auto when you use the TV yourself: another app, the home screen, changing the channel
   back_off_keys: 4         # this many remote presses within 20 s also counts as using the TV

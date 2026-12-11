@@ -1,0 +1,230 @@
+{
+ "about": "Built-in YouTube TV watch codes (tv.youtube.com/watch/<code>), used only when you haven't linked a channel yourself. None is verified: each was copied from public GitHub projects that list codes from their own YouTube TV accounts, and kept only when two or more unrelated projects list the same code for the channel. Other codes seen for the same channel are listed, because codes differ between accounts and markets. Local stations (ABC, CBS, FOX, NBC, CW) differ by market and are left out on purpose.",
+ "updated": "2026-12-11",
+ "channels": {
+  "accn": {
+   "code": "RrCkLLRDuXw",
+   "name": "ACC Network",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "6dc2Z5OVjkc",
+    "YaqNgmedD7U"
+   ],
+   "updated": "2026-12-11"
+  },
+  "btn": {
+   "code": "X6Y2XObNyAc",
+   "name": "Big Ten Network",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "4RDk-Lzangs"
+   ],
+   "updated": "2026-12-11"
+  },
+  "cbssn": {
+   "code": "u3pb287DnQg",
+   "name": "CBS Sports Net",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "rdy7C3fJHGs"
+   ],
+   "updated": "2026-12-11"
+  },
+  "espn": {
+   "code": "UBsv3sM_DH4",
+   "name": "ESPN",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json",
+    "https://github.com/tbarker23/mobile-remote/blob/ef5088e8d596a20eeb49b2fb44d2506b65a263a8/youtube_tv_channels.json"
+   ],
+   "others_seen": [
+    "bj3v-DQPnNs",
+    "ferg3lVdMOg",
+    "prvovIos3DE",
+    "pwrdbfRlE_E",
+    "xDLamOKnZDc"
+   ],
+   "updated": "2026-12-11"
+  },
+  "espn2": {
+   "code": "nCUTMe0icck",
+   "name": "ESPN2",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "rV3_bg6VJHs",
+    "bANYnloGyMw",
+    "mN4oc_JUNEg",
+    "qHoTWZ9M9gw"
+   ],
+   "updated": "2026-12-11"
+  },
+  "espnews": {
+   "code": "lCTPElEDFt4",
+   "name": "ESPNews",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "Tpl7yazSYsE",
+    "ReMgHDtmz_w"
+   ],
+   "updated": "2026-12-11"
+  },
+  "espnu": {
+   "code": "KS2p4dNUF5w",
+   "name": "ESPNU",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "amH6spsQucw",
+    "6x-T96Q-5eY"
+   ],
+   "updated": "2026-12-11"
+  },
+  "fs1": {
+   "code": "m0OC9hRAVrc",
+   "name": "FS1",
+   "verified": false,
+   "source": [
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_nyc.json",
+    "https://github.com/tbarker23/mobile-remote/blob/ef5088e8d596a20eeb49b2fb44d2506b65a263a8/youtube_tv_channels.json"
+   ],
+   "others_seen": [
+    "SWtlbHvp6qo",
+    "TYWJsmNl7WE",
+    "U3vCrn_ZHaI"
+   ],
+   "updated": "2026-12-11"
+  },
+  "fs2": {
+   "code": "abuJNmQVRiI",
+   "name": "FS2",
+   "verified": false,
+   "source": [
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_nyc.json",
+    "https://github.com/tbarker23/mobile-remote/blob/ef5088e8d596a20eeb49b2fb44d2506b65a263a8/youtube_tv_channels.json"
+   ],
+   "others_seen": [
+    "K0Ys3-X9mKc",
+    "Rj2JpmWWkFs",
+    "SIC4RtAH3ZU"
+   ],
+   "updated": "2026-12-11"
+  },
+  "golf": {
+   "code": "ye5JPFbQ7XE",
+   "name": "Golf Channel",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "C8ZEwiBy6fI",
+    "d3KNXrLkEtY",
+    "ll39j_Jw-yM"
+   ],
+   "updated": "2026-12-11"
+  },
+  "nbatv": {
+   "code": "lmchYrC6la0",
+   "name": "NBA TV",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "T32UNaims9U",
+    "x1oNLLElVWc"
+   ],
+   "updated": "2026-12-11"
+  },
+  "nflnetwork": {
+   "code": "NlWJjcysg3k",
+   "name": "NFL Network",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "EFrE_7E9BO4",
+    "_pYg9qMKKIA"
+   ],
+   "updated": "2026-12-11"
+  },
+  "secn": {
+   "code": "kyy84brOVws",
+   "name": "SEC Network",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "7WP3gsN-qmA"
+   ],
+   "updated": "2026-12-11"
+  },
+  "trutv": {
+   "code": "dyLsvAzAF6g",
+   "name": "truTV",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "FhKP3WYUe60"
+   ],
+   "updated": "2026-12-11"
+  },
+  "usa": {
+   "code": "S_riPMHiDJQ",
+   "name": "USA",
+   "verified": false,
+   "source": [
+    "https://github.com/dwoicke-web/VoiceTVService/blob/7e631716c87df27775798729b9c6ae4a48c4ae10/backend/config/ytv_channel_mappings.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_cst.json",
+    "https://github.com/nuken/Android-ADB-Bridge/blob/b997ae0832c2bed166bfd3c428c2b50ffcd6c1a2/channel_packs/youtubetv_east.json"
+   ],
+   "others_seen": [
+    "8xN3o2PSL5s",
+    "tRUDdPLb8Pk"
+   ],
+   "updated": "2026-12-11"
+  }
+ }
+}
