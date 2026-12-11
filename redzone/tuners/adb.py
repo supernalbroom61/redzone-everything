@@ -14,10 +14,43 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-ADB = shutil.which("adb") or "/opt/homebrew/bin/adb"
+def _find_adb() -> str:
+    """adb on the PATH, Pulse's own copy, or (Windows) Google's platform-tools fetched once on first use."""
+    import os
+    import sys
+    found = shutil.which("adb")
+    if found:
+        return found
+    if sys.platform != "win32":
+        return "/opt/homebrew/bin/adb"
+    home = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pulse" / "platform-tools"
+    exe = home / "adb.exe"
+    if exe.exists():
+        return str(exe)
+    try:
+        import io
+        import zipfile
+        import httpx
+        log.info("adb: downloading Google's platform-tools (one time, about 7 MB)")
+        r = httpx.get(PLATFORM_TOOLS, timeout=60, follow_redirects=True)
+        r.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            for name in z.namelist():     # platform-tools/adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll
+                if name.startswith("platform-tools/") and name.lower().endswith((".exe", ".dll")) \
+                        and "/" not in name[len("platform-tools/"):]:
+                    home.mkdir(parents=True, exist_ok=True)
+                    (home / name.rsplit("/", 1)[1]).write_bytes(z.read(name))
+    except Exception as e:
+        log.info("adb: couldn't download platform-tools: %s", e)
+    return str(exe) if exe.exists() else "adb"
+
+
+PLATFORM_TOOLS = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+ADB = _find_adb()
 
 YTTV_PACKAGES = ["com.amazon.firetv.youtube.tv", "com.google.android.youtube.tvunplugged"]
 PRIME_PACKAGES = ["com.amazon.firebat", "com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom",

@@ -466,7 +466,7 @@ def test_a_resume_the_tv_does_not_show_falls_back_to_a_fresh_start():
 def test_open_youtube_tv_changes_channel_over_the_cast_link_without_a_restart():
     async def go():
         tv = _multi(resume=False)
-        tv.cast_works = True
+        tv.cast = tv.cast_works = True
         await tv.connect()
         await tv.identify()
         await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)       # from closed: the one cold start
@@ -489,7 +489,7 @@ def test_once_the_cast_is_known_to_work_an_open_youtube_tv_is_never_restarted():
         await tv.connect()
         await tv.identify()
         await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
-        tv.cast_ok = True                       # the cast test passed on this TV, but YouTube is down right now
+        tv.cast = tv.cast_ok = True             # the cast test passed on this TV, but YouTube is down right now
         tv.sent.clear()
         r = await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
         assert not r.ok and "couldn't change channel" in r.out and ("rest_close", YTTV) not in tv.sent
@@ -522,3 +522,41 @@ def test_brought_up_from_behind_prime_counts_as_playing_though_the_tv_says_not_v
         tv.screen = PRIME                                    # but Prime really on screen: not playing
         assert (await tv.playback(YTTV))["state"] == "none"
     run(go())
+
+
+def test_the_wrongly_saved_cast_ok_from_the_first_test_does_not_turn_the_cast_on(tmp_path):
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"kind": "samsung", "host": "10.0.0.9", "cast": True, "cast_ok": True,
+                                           "can_rewind": True, "rewind_key": "KEY_REWIND", "rewind_step_s": 10}]}))
+    c = Controller(Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h"), ChannelMap(tmp_path / "ch.json"),
+                   devices_path=dev)
+    c.load_devices()
+    tv = c.sticks[0]
+    assert tv.cast is False and tv.cast_ok is False
+    assert tv.can_rewind and tv.rewind_key == "KEY_REWIND"
+
+
+def test_windows_fetches_adb_once_when_it_is_missing(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    import redzone.tuners.adb as adbmod
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "fastboot.exe", "lib64/x.so"):
+            z.writestr(f"platform-tools/{n}", b"bin")
+    calls = []
+
+    class R:
+        content = buf.getvalue()
+
+        def raise_for_status(self):
+            pass
+    monkeypatch.setattr(adbmod.shutil, "which", lambda name: None)
+    monkeypatch.setattr(adbmod.sys if hasattr(adbmod, "sys") else __import__("sys"), "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: calls.append(url) or R())
+    exe = adbmod._find_adb()
+    assert exe.endswith("adb.exe") and (tmp_path / "Pulse" / "platform-tools" / "AdbWinApi.dll").exists()
+    assert not (tmp_path / "Pulse" / "platform-tools" / "x.so").exists()
+    assert adbmod._find_adb() == exe and len(calls) == 1            # second time: no download

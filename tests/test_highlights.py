@@ -234,5 +234,5 @@ def test_a_samsung_that_can_rewind_replays_on_the_games_own_stream(tmp_path):
         e._prefetch_clips()
         assert not e.decider.clip_mode
         await tv.seek_back(25, "KEYCODE_MEDIA_REWIND", 10)
-        assert tv.sent == [("key", "KEY_LEFT")] * 3                # rounded up: starts just before the play
+        assert tv.sent == [("key", "KEY_LEFT")] * 3 + [("key", "KEY_PLAY")]   # rounded up, then Play (no pause)
     run(go())

@@ -108,6 +108,7 @@ class SamsungStick:
                                     # then a missed play is replayed on its own game's stream (switch there, rewind)
     rewind_key: str = "KEY_LEFT"    # the key that jumps back in YouTube TV (the test tries Left, then Rewind)
     rewind_step_s: float = 10.0     # how far back one press goes (the test asks you)
+    rewind_play: bool = True        # press Play after rewinding: YouTube TV can sit paused on the scrubber
     dial_origins_ok: dict = field(default_factory=dict)
     resume: bool = False            # keep other apps open behind, and going back to what an app was showing just
                                     # brings it to the front (about 3 s instead of a 15-20 s restart). Turned on by the
@@ -116,7 +117,9 @@ class SamsungStick:
                                     # quick resume, checked on screen, with a fresh start if the TV doesn't show it
     resume_check_s: float = 2.5     # how long a resume gets to show the app before we start it fresh instead
     _showing: dict[str, str] = field(default_factory=dict)  # app ID -> the link it was last opened on
-    cast: bool = True               # change channel inside an open YouTube TV over the cast link (see lounge.py)
+    cast: bool = False              # change channel inside an open YouTube TV over the cast link (see lounge.py);
+                                    # on the S90C YouTube takes the command but the TV ignores it, so it's off
+                                    # unless the switch test sees it work ("lounge_ok" in devices.json)
     cast_ok: bool = False           # the cast test saw it work here: then an open YouTube TV is never restarted
     cast_theme: str = "cl"
     _lounge: object = None
@@ -536,6 +539,9 @@ class SamsungStick:
         step = self.rewind_step_s or step_s
         presses = max(1, int(-(-seconds // max(step, 1))))     # round up: start just before the play
         await self.key(*[self.rewind_key or "KEY_LEFT"] * min(presses, 18))
+        if self.rewind_play:
+            await asyncio.sleep(0.8)
+            await self.key("KEY_PLAY")
         return True
 
     async def cec_wake(self) -> bool:

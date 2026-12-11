@@ -6,7 +6,7 @@
 Uses what the earlier tests saved (data/devices.json) and your saved YouTube TV channels:
   channel A -> channel B (YouTube TV already open) -> Prime Video -> back to channel A, then a rewind check.
 With YouTube TV open, Pulse changes channel inside it over the cast link (no close, no restart). When you
-confirm that worked, it's saved ("cast_ok" in data/devices.json) and Pulse never restarts an open YouTube TV.
+confirm that worked, it's saved ("lounge_ok" in data/devices.json) and Pulse never restarts an open YouTube TV.
 """
 from __future__ import annotations
 
@@ -84,10 +84,9 @@ async def main() -> None:
              ("prime:tnf", "Prime Video", "Prime Video"),
              (f"youtubetv:{a}", f"back to YouTube TV, now on {pa}, from Prime", f"YouTube TV on {pa}")]
     results = []
-    cast_seen, cast_good = False, True
+    cast_tries = []                         # (worked?) for every switch that went over the cast link
 
     async def step(target, label, shows):
-        nonlocal cast_seen, cast_good
         app, ref = c._ref(target)
         if app == "prime":
             ref = "test"
@@ -106,8 +105,9 @@ async def main() -> None:
         await asyncio.sleep(3)
         ok = yes(f"Is the TV showing {shows}?")
         if "changed channel" in how:
-            cast_seen = True
-            cast_good = cast_good and ok
+            cast_tries.append(ok)
+            if not ok:     # the TV didn't change: don't let Pulse think it's on the new channel
+                tv._showing.clear()
         return label, ok, took, how
 
     for target, label, shows in steps:
@@ -115,17 +115,18 @@ async def main() -> None:
         if "changed channel" in r[3] and not r[1] and tv.cast_theme == "cl":
             say("  Trying the cast link the other way YouTube TV may want it…")
             tv.cast_theme, tv._lounge = "up", None
-            cast_good = True
             r = await step(target, label + " (second way)", shows)
         results.append(r[:3])
 
     # Rewind: replays of missed plays happen on the game's own stream, like NFL RedZone's own whiparounds.
     say(f"\n→ Rewind test on {pa}. Watch the game clock or the time bar.")
     rewind = None
-    for key in ("KEY_LEFT", "KEY_REWIND"):
+    for key in ("KEY_REWIND", "KEY_LEFT"):
         await tv.key(*[key] * 3)
+        await asyncio.sleep(0.8)
+        await tv.key("KEY_PLAY")         # Pulse presses Play after a rewind, so it doesn't sit paused
         await asyncio.sleep(2)
-        if yes(f"Pressed {key.replace('KEY_', '').title()} 3 times. Did the video jump back?"):
+        if yes(f"Pressed {key.replace('KEY_', '').title()} 3 times, then Play. Did it jump back and keep playing?"):
             while True:
                 got = input("  About how many seconds back in total? (e.g. 30) ").strip()
                 if got.replace(".", "", 1).isdigit() and float(got) > 0:
@@ -138,15 +139,16 @@ async def main() -> None:
     for label, ok, took in results:
         say(f"  {'✅' if ok else '❌'} {label}" + (f" ({took:.0f}s)" if took else ""))
     path = c.devices_path
-    if cast_seen:
-        tvsetup.set_option(path, tv.host, "cast_ok", cast_good)
-        tvsetup.set_option(path, tv.host, "cast", cast_good)
+    cast_good = bool(cast_tries) and all(cast_tries)
+    if cast_tries:
+        tvsetup.set_option(path, tv.host, "lounge_ok", cast_good)
         if cast_good:
             tvsetup.set_option(path, tv.host, "cast_theme", tv.cast_theme)
             say("\nChanging channel inside the open YouTube TV works: saved. Pulse won't restart it anymore.")
         else:
             say("\nThe cast link didn't change the channel: saved, so a channel change restarts YouTube TV.")
     else:
+        tvsetup.set_option(path, tv.host, "lounge_ok", False)
         say("\nThe cast link was never used (see the 'cast link:' lines above for why).")
     if rewind:
         tvsetup.set_option(path, tv.host, "can_rewind", True)
