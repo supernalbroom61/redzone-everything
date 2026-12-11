@@ -21,6 +21,7 @@ from typing import Awaitable, Callable
 from redzone.channels import parse_yttv_link
 from redzone.config import LIMITS, ConfigError
 from redzone.engine import Engine
+from redzone.models import Phase
 
 STATIC = Path(__file__).with_name("static")
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -370,6 +371,61 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         engine.decide()
         engine.broadcast()
         return {"ok": True, "message": "Bet added — I'll prioritize the sweat"}
+
+    @app.post("/api/bets/scan")
+    async def scan_slip(body: dict, engine: Engine = Depends(current)):
+        """A bet slip's text (pasted from iPhone Live Text) or picture (base64, read on the PC if it can)."""
+        from redzone import betslip
+        text = str(body.get("text") or "")[:20000]
+        if not text.strip() and body.get("image"):
+            import base64
+            try:
+                raw = base64.b64decode(str(body["image"]).split(",", 1)[-1], validate=False)
+            except Exception:
+                return {"ok": False, "message": "That picture didn't come through"}
+            if len(raw) > 12_000_000:
+                return {"ok": False, "message": "That picture is too big"}
+            text, why = await asyncio.to_thread(betslip.ocr_image, raw)
+            if not text:
+                return {"ok": False, "message": why, "need_text": True}
+        if not text.strip():
+            return {"ok": False, "message": "Paste the slip's text first"}
+        games = [g for g in engine.merger.games.values() if g.phase != Phase.POST] or list(engine.merger.games.values())
+        slip = betslip.parse_slip(text, games)
+        if not slip["legs"]:
+            return {"ok": False, "message": "Couldn't find a bet in that. Is the game on today?", "text": text[:2000]}
+        missing = sum(1 for l in slip["legs"] if not l.get("game_id"))
+        msg = f"Found {len(slip['legs'])} bet{'s' if len(slip['legs']) != 1 else ''}"
+        if missing:
+            msg += f" ({missing} without a game today)"
+        return {"ok": True, "message": msg, "slip": slip, "text": text[:2000]}
+
+    @app.post("/api/bets/slip")
+    async def add_slip(body: dict, engine: Engine = Depends(current)):
+        from redzone import betslip
+        slip = body.get("slip") or {}
+        legs = list(slip.get("legs") or [])
+        pick = body.get("pick")
+        chosen = [legs[i] for i in pick if isinstance(i, int) and 0 <= i < len(legs)] if isinstance(pick, list) else legs
+        n = 0
+        for leg in chosen:
+            if not leg.get("game_id") or leg.get("kind") not in ("spread", "moneyline", "total", "prop"):
+                continue
+            line = leg.get("line")
+            try:
+                line = float(line) if line not in (None, "") else None
+            except (TypeError, ValueError):
+                line = None
+            if leg["kind"] in ("spread", "total") and line is None:
+                continue
+            engine.store.add_bet(str(leg["game_id"]), leg["kind"], str(leg.get("team") or "").upper(), line,
+                                 str(leg.get("side") or ""), betslip.leg_note(leg, slip))
+            n += 1
+        if not n:
+            return {"ok": False, "message": "Nothing to add: pick a game for each bet"}
+        engine.decide()
+        engine.broadcast()
+        return {"ok": True, "message": f"Added {n} bet{'s' if n != 1 else ''} — I'll follow the sweat"}
 
     @app.delete("/api/bets/{bet_id}")
     async def del_bet(bet_id: int, engine: Engine = Depends(current)):

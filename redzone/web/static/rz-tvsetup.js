@@ -1,10 +1,10 @@
 /* Pulse — set up the TV from the phone: find it, pair it, test switching, turn control on.
    Replaces the samsung-*.bat console tests for the usual case. */
 
-import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=41";
-import { icon } from "./rz-ui.js?v=41";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=41";
-import { api, act } from "./rz-api.js?v=41";
+import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=42";
+import { icon } from "./rz-ui.js?v=42";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=42";
+import { api, act } from "./rz-api.js?v=42";
 
 const st = { step: "start", found: null, busy: "", msg: "", results: [], plan: [], i: 0, asked: false };
 const upd = () => { const s = sheetById("tvsetup"); if (s) s.update(); };

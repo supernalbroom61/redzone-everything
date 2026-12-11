@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=41";
+import { Q, num, nowS } from "./rz-core.js?v=42";
 
-const J = (p) => fetch(`/static/${p}?v=41`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=42`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -298,6 +298,34 @@ export async function mockApi(path, { method, body } = {}) {
     if (g) g.where = b.target ? { label: String(b.target).replace(/^youtubetv:/, "").toUpperCase() + " · YouTube TV", confidence: "sure", tunable: true, target: b.target } : g.where;
     emit();
     return { ok: true, message: "Saved — I'll remember this" };
+  }
+  if (path === "/api/bets/scan") {
+    await new Promise((r) => setTimeout(r, 500));
+    if (b.image) return { ok: false, message: "This PC can't read pictures yet. On iPhone: open the screenshot, tap the Live Text button, Select All, Copy, then paste here.", need_text: true };
+    // Preview: pretend the slip names the first two live games.
+    const live = STATE.games.filter((g) => g.phase === "live");
+    if (!live.length || !String(b.text || "").trim()) return { ok: false, message: "Couldn't find a bet in that. Is the game on today?" };
+    const [g1, g2] = live;
+    const legs = [{ kind: "spread", game_id: g1.id, team: g1.home.abbr, line: -3.5, side: "", note: "", odds: -110, matchup: g1.matchup }];
+    if (g2) legs.push({ kind: "total", game_id: g2.id, team: "", line: 221.5, side: "under", note: "", odds: -110, matchup: g2.matchup });
+    legs.push({ kind: "prop", game_id: null, team: "", line: 49.5, side: "over", note: "Jalen Hurts 50+ Rushing Yards", odds: null, matchup: "" });
+    return { ok: true, message: `Found ${legs.length} bets (1 without a game today)`, slip: { legs, stake: 10, to_win: 45, parlay: true, odds: null } };
+  }
+  if (path === "/api/bets/slip") {
+    const legs = (b.slip && b.slip.legs) || [];
+    let n = 0;
+    for (const i of b.pick || []) {
+      const l = legs[i];
+      if (!l || !l.game_id) continue;
+      const g = byId(l.game_id);
+      const bet = { id: Date.now() % 100000 + i, game_id: l.game_id, matchup: g ? g.matchup : "", kind: l.kind, team: l.team || "", line: l.line,
+        side: l.side || "", note: l.kind === "prop" ? l.note : "", sweat: g && g.phase === "live" ? 0.45 : 0 };
+      bet.label = "your bet: " + betText(bet);
+      STATE.bets.unshift(bet);
+      n++;
+    }
+    emit();
+    return n ? { ok: true, message: `Added ${n} bet${n === 1 ? "" : "s"} — I'll follow the sweat` } : { ok: false, message: "Nothing to add: pick a game for each bet" };
   }
   if (path === "/api/bets" && m === "GET") return copy(STATE.bets);
   if (path === "/api/bets") {

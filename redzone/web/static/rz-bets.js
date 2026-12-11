@@ -1,11 +1,11 @@
 /* RedZone Everything — Bets: sweat meters, add-bet flow (sheet), delete with confirm. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=41";
-import { patch } from "./rz-dom.js?v=41";
-import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=41";
-import { fantasyCard } from "./rz-cards.js?v=41";
-import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=41";
-import { api } from "./rz-api.js?v=41";
+import { app, ACTIONS, INPUTS, CHANGES, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=42";
+import { patch } from "./rz-dom.js?v=42";
+import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=42";
+import { fantasyCard } from "./rz-cards.js?v=42";
+import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=42";
+import { api } from "./rz-api.js?v=42";
 
 const ui = app.ui;
 ui.bet = ui.bet || { game: null, kind: "spread", team: null, line: "", side: "over", note: "" };
@@ -32,7 +32,8 @@ export function renderBets(root) {
       : `<div class="card" data-key="bets-empty">${empty("ticket", "No bets yet", "Add one and autopilot gives that game a big boost while it's close.", "", "", "bets")}</div>`;
   const fan = S && S.fantasy ? `${sec("Fantasy", { key: "sec-fan" })}${fantasyCard(S.fantasy)}` : "";
   patch(root, `${screenHead("Bets", "Money on the line jumps the queue")}${tiles}${sec("Your bets", { n: bets.length || "", key: "sec-bets" })}${list}
-    <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-act="add-bet" data-key="add">${icon("plus")}Add a bet</button>${fan}`);
+    <div class="bet-add" data-key="add"><button class="btn btn--primary btn--lg" data-act="slip-open">${icon("camera")}Scan a bet slip</button>
+    <button class="btn btn--lg" data-act="add-bet">${icon("plus")}Type it in</button></div>${fan}`);
 }
 
 function betCard(b) {
@@ -158,3 +159,116 @@ ACTIONS["del-bet"] = async (el, e) => {
 };
 INPUTS["bet-line"] = (el) => { ui.bet.line = el.value.trim(); };
 INPUTS["bet-note"] = (el) => { ui.bet.note = el.value; };
+
+
+/* ---------- scan a bet slip (screenshot or casino ticket) ---------- */
+ui.slip = ui.slip || { text: "", busy: false, slip: null, pick: [], msg: "" };
+const KIND_LBL = { spread: "Spread", moneyline: "Moneyline", total: "Total", prop: "Prop" };
+function legLine(l) {
+  if (l.kind === "spread") return `${l.team} ${num(l.line) > 0 ? "+" : ""}${l.line}`;
+  if (l.kind === "moneyline") return `${l.team} to win`;
+  if (l.kind === "total") return `${l.side === "under" ? "Under" : "Over"} ${l.line}`;
+  return l.note || l.text || "Prop";
+}
+function slipSheet() {
+  const u = ui.slip;
+  const sl = u.slip;
+  const how = `<ol class="slip-how">
+      <li>Open the bet's screenshot in <b>Photos</b> (or point the <b>Camera</b> at a paper ticket).</li>
+      <li>Tap the <b>Live Text</b> button <span class="lt-ic" aria-hidden="true">${icon("livetext", "ico--xs")}</span> in the corner, then <b>Select All</b> → <b>Copy</b>.</li>
+      <li>Come back, tap the box below, and <b>Paste</b>.</li></ol>`;
+  const legs = sl ? arr(sl.legs) : [];
+  const list = legs.map((l, i) => {
+    const g = l.game_id ? gameById(l.game_id) : null;
+    const on = u.pick.includes(i);
+    const gs = games().filter((x) => x.phase !== "post");
+    const choose = !l.game_id ? `<select class="input slip-game" data-change="slip-game" data-i="${i}" aria-label="Which game?">
+        <option value="">Which game?</option>${gs.slice(0, 40).map((x) => `<option value="${attr(x.id)}">${esc(x.matchup)}</option>`).join("")}</select>` : "";
+    return `<div class="slip-leg ${on ? "on" : ""}">
+      <button class="slip-tick" data-act="slip-pick" data-i="${i}" aria-pressed="${on}" aria-label="Add this bet">${icon("check")}</button>
+      ${g ? `<span class="logo-pair">${logo(g.away, { size: 26 })}${logo(g.home, { size: 26 })}</span>` : `<span class="pick-ic">${icon("ticket")}</span>`}
+      <div class="grow"><div class="t1">${esc(legLine(l))}${l.odds != null ? ` <span class="dim">${l.odds > 0 ? "+" : ""}${esc(l.odds)}</span>` : ""}</div>
+        <div class="t2 ell">${esc(KIND_LBL[l.kind] || l.kind)} · ${esc(g ? g.matchup : l.matchup || "game not found")}</div>${choose}</div>
+    </div>`;
+  }).join("");
+  const money = sl && sl.stake ? `<div class="slip-money">${sl.parlay && legs.length > 1 ? `${legs.length}-leg parlay · ` : ""}$${esc(sl.stake)}${sl.to_win ? ` to win <b>$${esc(sl.to_win)}</b>` : ""}</div>` : "";
+  const body = `<h3>Scan a bet slip</h3><p class="lead">Works with any sportsbook app or a casino ticket. Close games on your slip get a big boost.</p>
+    ${sl ? "" : how}
+    <div class="step"><textarea id="slip-text" class="input slip-text" rows="${sl ? 3 : 6}" placeholder="Paste the slip here…&#10;e.g. Philadelphia Eagles -3.5 -110&#10;Wager $10.00 To Win $9.09" data-input="slip-text" autocapitalize="off" spellcheck="false">${esc(u.text)}</textarea>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn grow" data-act="slip-read" ${u.busy ? 'aria-busy="true"' : ""}>${icon("search")}Read it</button>
+        <label class="btn grow slip-file">${icon("camera")}Use the picture<input type="file" accept="image/*" data-change="slip-file" hidden></label></div>
+      ${u.msg ? `<div class="slip-msg">${esc(u.msg)}</div>` : ""}</div>
+    ${legs.length ? `<div class="step"><div class="step-lbl">Found on the slip</div>${money}<div class="slip-legs">${list}</div></div>` : ""}`;
+  const n = u.pick.filter((i) => legs[i] && (legs[i].game_id)).length;
+  const foot = legs.length ? `<button class="btn btn--primary btn--lg btn--block" data-act="slip-add" ${n ? "" : "disabled"}>${icon("check")}Add ${n || ""} bet${n === 1 ? "" : "s"}</button>` : "";
+  return { body, foot };
+}
+const slipRefresh = () => { const s = sheetById("slip"); if (s) s.update(); };
+ACTIONS["slip-open"] = () => {
+  ui.slip = { text: "", busy: false, slip: null, pick: [], msg: "" };
+  openSheet({ id: "slip", full: true, label: "Scan a bet slip", render: slipSheet });
+};
+INPUTS["slip-text"] = (el) => { ui.slip.text = el.value; };
+async function slipRead(body) {
+  const u = ui.slip;
+  u.busy = true; u.msg = ""; slipRefresh();
+  try {
+    const r = await api("/api/bets/scan", { body });
+    if (r && r.text && !u.text) u.text = r.text;
+    if (!r || r.ok === false) { u.slip = null; u.msg = (r && r.message) || "Couldn't read that"; return; }
+    u.slip = r.slip;
+    u.pick = arr(r.slip.legs).map((l, i) => i);
+    u.msg = r.message || "";
+    vibrate(12);
+  } catch (e) { u.msg = e.message; }
+  finally { u.busy = false; slipRefresh(); }
+}
+ACTIONS["slip-read"] = () => {
+  const t = (document.getElementById("slip-text") || {}).value || ui.slip.text;
+  ui.slip.text = t;
+  if (!String(t).trim()) { ui.slip.msg = "Paste the slip's text first"; slipRefresh(); return; }
+  slipRead({ text: t });
+};
+CHANGES["slip-file"] = async (el) => {
+  const f = el.files && el.files[0];
+  if (!f) return;
+  try {
+    const img = await createImageBitmap(f);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    ui.slip.text = "";
+    await slipRead({ image: c.toDataURL("image/jpeg", 0.85) });
+  } catch (e) { ui.slip.msg = "Couldn't open that picture"; slipRefresh(); }
+  el.value = "";
+};
+ACTIONS["slip-pick"] = (el) => {
+  const i = Number(el.dataset.i);
+  const p = ui.slip.pick;
+  ui.slip.pick = p.includes(i) ? p.filter((x) => x !== i) : [...p, i];
+  slipRefresh();
+};
+CHANGES["slip-game"] = (el) => {
+  const l = arr(get(ui.slip, "slip.legs"))[Number(el.dataset.i)];
+  if (!l) return;
+  l.game_id = el.value || null;
+  const g = gameById(l.game_id);
+  if (g && (l.kind === "spread" || l.kind === "moneyline") && ![get(g, "home.abbr"), get(g, "away.abbr")].includes(l.team)) l.team = get(g, "home.abbr");
+  slipRefresh();
+};
+ACTIONS["slip-add"] = async (el) => {
+  const u = ui.slip;
+  el.setAttribute("aria-busy", "true");
+  try {
+    const r = await api("/api/bets/slip", { body: { slip: u.slip, pick: u.pick } });
+    if (!r || r.ok === false) { toast((r && r.message) || "Not added", "warn"); return; }
+    toast(r.message || "Added", "ok");
+    vibrate(20);
+    closeSheet(sheetById("slip"));
+    if (app.S) { try { const list = await api("/api/bets"); if (Array.isArray(list)) app.S.bets = list; } catch { /* next snapshot */ } }
+    hooks.render();
+  } catch (e) { toast(e.message, "error"); }
+  finally { el.removeAttribute("aria-busy"); }
+};

@@ -3,10 +3,10 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=41";
-import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=41";
-import { situation, wpBar } from "./rz-viz.js?v=41";
-import { autoCtl } from "./rz-auto.js?v=41";
+} from "./rz-core.js?v=42";
+import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=42";
+import { situation, wpBar } from "./rz-viz.js?v=42";
+import { autoCtl } from "./rz-auto.js?v=42";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {

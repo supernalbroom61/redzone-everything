@@ -6,23 +6,23 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=41";
-import { patch, flash } from "./rz-dom.js?v=41";
-import { icon } from "./rz-ui.js?v=41";
-import { startStream, act } from "./rz-api.js?v=41";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=41";
-import { renderNow, countdown } from "./rz-now.js?v=41";
-import { renderLive } from "./rz-live.js?v=41";
-import { renderGames } from "./rz-games.js?v=41";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=41";
-import { renderBets } from "./rz-bets.js?v=41";
-import { renderLab, loadLab } from "./rz-lab.js?v=41";
-import { renderSettings, announce } from "./rz-settings.js?v=41";
-import { loadTeams } from "./rz-detail.js?v=41";
-import { openTV, renderTV } from "./rz-tv.js?v=41";
-import { notifyNew } from "./rz-alerts.js?v=41";
-import { checkImport, refreshChannels } from "./rz-channels.js?v=41";
-import "./rz-tvsetup.js?v=41";
+} from "./rz-core.js?v=42";
+import { patch, flash } from "./rz-dom.js?v=42";
+import { icon } from "./rz-ui.js?v=42";
+import { startStream, act } from "./rz-api.js?v=42";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=42";
+import { renderNow, countdown } from "./rz-now.js?v=42";
+import { renderLive } from "./rz-live.js?v=42";
+import { renderGames } from "./rz-games.js?v=42";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=42";
+import { renderBets } from "./rz-bets.js?v=42";
+import { renderLab, loadLab } from "./rz-lab.js?v=42";
+import { renderSettings, announce } from "./rz-settings.js?v=42";
+import { loadTeams } from "./rz-detail.js?v=42";
+import { openTV, renderTV } from "./rz-tv.js?v=42";
+import { notifyNew } from "./rz-alerts.js?v=42";
+import { checkImport, refreshChannels } from "./rz-channels.js?v=42";
+import "./rz-tvsetup.js?v=42";
 
 const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];   // lab: opened from Settings, not in the tab bar
 const SCREENS = { now: renderNow, live: renderLive, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };

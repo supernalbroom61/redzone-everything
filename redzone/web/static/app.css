@@ -1482,3 +1482,23 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .tvs-done span { font-size: 13px; color: var(--text-2); }
 .tvs-done--warn { background: color-mix(in srgb, var(--gold) 12%, var(--surface-1)); }
 .tvs-step small b { display: inline; font: inherit; font-weight: 700; color: var(--text-2); }
+
+/* bet slip scan */
+.bet-add { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 16px; }
+.slip-how { margin: 4px 0 14px; padding-left: 20px; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.slip-how li { margin: 4px 0; }
+.slip-how b { color: var(--text-1); }
+.lt-ic { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--surface-2); vertical-align: -4px; }
+.slip-text { height: auto; min-height: 84px; padding: 12px 14px; font: 500 14px/1.4 var(--font-mono, ui-monospace, monospace); resize: vertical; }
+.slip-file { cursor: pointer; }
+.slip-msg { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.slip-money { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
+.slip-money b { color: var(--success-ink, var(--text-1)); }
+.slip-legs { display: grid; gap: 8px; }
+.slip-leg { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-1); border: 1px solid var(--line-2); opacity: .6; transition: opacity var(--t-2), border-color var(--t-2); }
+.slip-leg.on { opacity: 1; border-color: var(--bet, var(--accent)); }
+.slip-leg .t1 { font-weight: 800; font-size: 15px; }
+.slip-leg .t2 { font-size: 12px; color: var(--text-3); }
+.slip-tick { flex: none; width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--line-2); display: grid; place-items: center; color: transparent; }
+.slip-leg.on .slip-tick { background: var(--bet, var(--accent)); border-color: transparent; color: #111; }
+.slip-game { height: 38px; margin-top: 6px; font-size: 14px; }
