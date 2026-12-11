@@ -99,6 +99,7 @@ export async function startMock(handlers) {
   } catch (e) { /* private mode: start fresh */ }
   lastSwitch = nowS();
   STATE.popins = [];
+  STATE.bet_follow = STATE.bet_follow || "helps";
   // Two TVs for the cast button (?notv=1: none yet). The user's real TV is a Samsung.
   STATE.health = STATE.health || {};
   STATE.health.sticks = Q.has("notv") ? [] : [
@@ -301,6 +302,7 @@ export async function mockApi(path, { method, body } = {}) {
   if (path === "/api/settings" && m === "GET") return { config: copy(CONFIG), limits: copy(LIMITS) };
   if (path === "/api/settings") {
     deepMerge(CONFIG, b.changes || {}); applyConfig();
+    if (b.changes && b.changes.bets && b.changes.bets.follow) STATE.bet_follow = b.changes.bets.follow;
     STATE.autopilot = { ...(STATE.autopilot || {}), channels: [...(cget("autopilot.channels") || [])], groups: [...(cget("autopilot.groups") || [])] };
     try { localStorage.setItem("rz-mock-autopilot", JSON.stringify({ channels: STATE.autopilot.channels, groups: STATE.autopilot.groups })); } catch (e) { /* ignore */ }
     for (const b of (STATE.fantasy && STATE.fantasy.boards) || []) b.on = !((cget("fantasy.follow.teams") || []).length) || cget("fantasy.follow.teams").includes(b.key);

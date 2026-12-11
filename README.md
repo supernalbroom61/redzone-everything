@@ -31,7 +31,9 @@ as a small clip **on the phone** instead of moving the TV (Setup → *Big plays 
   `devices.json`). Pause, Remote, TV view, Pick which games, Show it more, Never show this game, Fix the channel and
   the votes are under **More controls**.
 - **Scores**: fantasy, a short list of your bets, big plays, live games and your sports. *All games* opens the full list.
-- **Bets**: every bet and parlay with its chance to cash, Scan a bet slip, and Type it in.
+- **Bets**: every bet and parlay with its chance to cash, Scan a bet slip, and Type it in. **In games you bet on, switch the
+  TV for** (`bets.follow`): *Plays that help my bet* (your side scores or takes the ball away; any score for an over, a
+  takeaway for an under; your prop player's plays), *Every big play*, or *Neither* (`redzone/bets.py` `bet_play_labels`).
 - **Setup**: a checklist (your TV, practice mode or for real, teams and players, fantasy, channels), the everyday
   switches and Sharing the TV. Everything else (leagues, how it picks, Sunday Ticket, health, Lab) is under **Advanced**.
 Older docs below still say "Settings": that is now Setup (often under Advanced).

@@ -63,6 +63,7 @@ class Engine:
         self.decider.learned_cost = self.control.tune_cost
         self.highlights = HighlightFinder(self.cfg)
         self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
+        self._bet_score: dict[str, tuple] = {}   # game -> (away, home) at the last poll, to tell who scored
         self.popins: list[dict] = []             # big plays elsewhere, shown on the phone while your game finishes
         self._popped: set[str] = set()
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
@@ -474,7 +475,20 @@ class Engine:
             # [mid-play guard] Also the polls after a game we were following goes Final, so the decider
             # knows it ENDED (and stays for the last play to air) instead of seeing it vanish.
             if g.phase == Phase.LIVE or (g.phase == Phase.POST and g.game_id in self.decider.timelines):
-                self.decider.timeline(g.game_id, g.league).observe(g, self._follow_labels(g))
+                self.decider.timeline(g.game_id, g.league).observe(g, {**self._bet_labels(g), **self._follow_labels(g)})
+
+    def _bet_labels(self, g) -> dict[str, str]:
+        """Plays in a game you bet on that are worth the TV (Bets tab: plays that help your bet / every big play)."""
+        last = self._bet_score.get(g.game_id)
+        self._bet_score[g.game_id] = (g.away.score, g.home.score)
+        mode = str(self.cfg.get("bets.follow", "helps"))
+        if mode == "off":
+            return {}
+        mine = [b for b in self.store.bets() if b.get("game") == g.game_id and not b.get("result")]
+        if not mine:
+            return {}
+        hot = max((self._bet_sweat(g, b) for b in mine), default=0.0) >= 0.5
+        return betlib.bet_play_labels(g, mine, mode, last, hot=hot)
 
     async def _house_loop(self) -> None:
         while True:
@@ -1481,7 +1495,7 @@ class Engine:
             "health": {"sources": list(self.source_status.values()), "sticks": self.control.status(),
                        "tv": {"state": "unknown"}, "race": self.merger.race_summary(),
                        "adb": self.control.adb_ok},
-            "bets": (bv := self.bets_view()), "slips": self.slips_view(bv), "feedback": self.store.feedback_counts(),
+            "bets": (bv := self.bets_view()), "slips": self.slips_view(bv), "bet_follow": str(self.cfg.get("bets.follow", "helps")), "feedback": self.store.feedback_counts(),
             "fantasy": self._fantasy_view(),
             "follow": self._follow_view(),
             "fpl": self._fpl_view(),

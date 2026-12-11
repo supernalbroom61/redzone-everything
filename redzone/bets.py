@@ -201,3 +201,73 @@ def slip_view(legs: list[dict]) -> dict:
             "push": push, "left": len(going), "state": state, "chance": None if p is None else round(p, 3),
             "fair": american(p) if p not in (None, 0.0, 1.0) else "", "stake": first.get("stake"),
             "to_win": first.get("to_win"), "odds": first.get("slip_odds")}
+
+
+# ---------- which plays in a game you bet on are worth the TV (bets.follow) ----------
+HOOPS = (League.NBA, League.NCAAM, League.NCAAW)
+BIG_KINDS = ("td", "turnover", "goal", "hr", "red_card")
+
+
+def _big(p, league) -> bool:
+    return (p.kind in BIG_KINDS or (p.scoring and league not in HOOPS)
+            or (p.yards is not None and p.yards >= 20))
+
+
+def _prop_name(note: str) -> str:
+    """'A.J. Brown Anytime Touchdown Scorer' -> 'brown' (the player's last name, to find in play text)."""
+    import re
+    words = re.split(r"\s+(?:over|under|anytime|to|\d)", note or "", maxsplit=1, flags=re.I)[0].split()
+    return words[-1].lower().strip(".,") if words else ""
+
+
+def bet_play_labels(g: GameState, bets: list[dict], mode: str, last_score: tuple | None,
+                    hot: bool = True) -> dict[str, str]:
+    """play id -> "your bet: ..." for the plays in this game worth switching for.
+
+    mode "helps": only plays that move your bet the right way (your side scores or takes the ball away;
+                  any score for an over, a takeaway for an under; your prop player's plays).
+    mode "big":   every big play in the game (scores, turnovers, 20+ yard gains).
+    mode "off":   none (the bet still ranks the game higher; it just doesn't chase single plays).
+    last_score:   (away, home) at the previous poll, to tell who scored. hot: the bet is close and late,
+                  which basketball needs (every basket scores there). Pure: plays are never changed."""
+    if mode not in ("helps", "big") or not bets:
+        return {}
+    if g.league in HOOPS and not hot:
+        return {}
+    plays = list(g.recent_plays)
+    if g.last_play and all(p.id != g.last_play.id for p in plays):
+        plays.append(g.last_play)
+    scorer = None
+    if last_score and None not in last_score and g.away.score is not None and g.home.score is not None:
+        up_a, up_h = g.away.score > last_score[0], g.home.score > last_score[1]
+        scorer = g.away.abbr if up_a and not up_h else g.home.abbr if up_h and not up_a else None
+    poss = g.situation.possession if g.situation else None
+    out: dict[str, str] = {}
+    for p in plays:
+        if not p.id or p.id in out:
+            continue
+        what = "TD" if p.kind == "td" else "takeaway" if p.kind == "turnover" else "score" if p.scoring else \
+            f"{p.yards}-yd play" if p.yards else "big play"
+        if mode == "big":
+            if _big(p, g.league) or (g.league in HOOPS and p.scoring):
+                out[p.id] = f"your bet: {what} in {g.matchup}"
+            continue
+        for b in bets:
+            kind, team = b.get("kind"), (b.get("team") or "").upper()
+            take = p.kind == "turnover" or "intercepted" in (p.text or "").lower()
+            if kind in ("spread", "moneyline") and team:
+                who = p.team.upper() if p.team else (scorer if p.scoring else poss if take else None)
+                if who == team and (p.scoring or take):
+                    out[p.id] = f"your bet: {team} {what}"
+                    break
+            elif kind == "total":
+                over = (b.get("side") or "over").lower() == "over"
+                if (over and p.scoring) or (not over and take):
+                    out[p.id] = f"your bet: {'Over' if over else 'Under'} · {what}"
+                    break
+            elif kind == "prop":
+                name = _prop_name(b.get("note") or b.get("team") or "")
+                if name and name in (p.text or "").lower() and (p.scoring or (p.yards or 0) >= 10):
+                    out[p.id] = f"your prop: {what}"
+                    break
+    return out

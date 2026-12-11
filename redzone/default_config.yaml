@@ -221,6 +221,9 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
 
+bets:                      # games you bet on
+  follow: helps            # chase single plays: helps (plays that help your bet) | big (every big play) | off
+
 popin:                     # a big play elsewhere while your game is in its finish: shown on the phone, TV stays put
   mode: finish             # finish (only then) | always (every missed play) | off
 
