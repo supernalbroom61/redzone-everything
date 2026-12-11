@@ -9,39 +9,14 @@ import logging
 import os
 import signal
 import socket
-import subprocess
 import sys
 
 import uvicorn
 
 from redzone.config import Config
 from redzone.engine import Engine
+from redzone.netaddr import phone_url
 from redzone.web.server import build_app
-
-
-def lan_ip() -> str | None:
-    """This computer's address on the home network (no packet is sent)."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.168.1.1", 9))
-            ip = s.getsockname()[0]
-        return None if ip.startswith("127.") else ip
-    except OSError:
-        return None
-
-
-def phone_url(port: int) -> str:
-    if sys.platform == "win32":
-        # iPhones often can't find a Windows PC by name: use its address.
-        ip = lan_ip()
-        if ip:
-            return f"http://{ip}:{port}"
-    try:
-        name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True,
-                              timeout=3).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        name = socket.gethostname().split(".")[0]
-    return f"http://{name}.local:{port}"
 
 
 def print_qr(url: str) -> None:

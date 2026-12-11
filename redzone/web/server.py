@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import re
@@ -70,6 +70,38 @@ def _target_from_link(link: str) -> str | None:
     return None
 
 
+def _connect_page(cfg) -> str:
+    import html
+    import os
+
+    import qrcode
+    import qrcode.image.svg
+
+    from redzone import netaddr
+    port = int(os.environ.get("PORT") or (cfg.get("server.port", 8777) if cfg else 8777))
+    url = netaddr.phone_url(port, prefer_ip=True)
+    qr = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=2).to_string().decode()
+    qr = qr[qr.index("<svg"):]
+    u = html.escape(url)
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Pulse: connect your phone</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/static/pulse-icon.png">
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0708;color:#f6efe6;
+font:17px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}}main{{max-width:720px;padding:32px;display:grid;
+grid-template-columns:260px 1fr;gap:36px;align-items:center}}.qr{{background:#fff;border-radius:16px;padding:14px}}
+.qr svg{{width:100%;height:auto;display:block}}h1{{margin:0 0 6px;font-size:30px}}h1 b{{color:#f4b625}}
+.url{{font:700 22px/1.3 ui-monospace,Consolas,monospace;color:#ffcf5a;word-break:break-all}}ol{{padding-left:20px}}
+small{{color:#b9ab9c}}img{{height:44px;margin-bottom:10px}}@media(max-width:640px){{main{{grid-template-columns:1fr}}}}</style>
+</head><body><main><div class="qr">{qr}</div><div><img src="/static/pulse-logo.svg" alt="Pulse">
+<h1>Pulse is running. <b>Connect your phone.</b></h1>
+<ol><li>Put your phone on the same Wi-Fi as this PC and your TV.</li>
+<li>Point the phone's camera at the code, or type this into Safari:<div class="url">{u}</div></li>
+<li>On iPhone: tap Share, then <b>Add to Home Screen</b>. Pulse is now an app icon.</li>
+<li>In Pulse, open <b>Setup</b> and follow the checklist to find your TV.</li></ol>
+<small>Pulse runs in the background and starts with Windows; you can close this page. If the phone can't open it,
+Windows may have blocked it: search Windows for "Allow an app through Windows Firewall" and tick Private
+for Python.</small></div></main></body></html>"""
+
+
 def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitable[Engine]] | None = None,
               app: FastAPI | None = None) -> FastAPI:
     """The phone page + API.
@@ -98,6 +130,11 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         @app.get("/")
         async def index():
             return FileResponse(STATIC / "index.html")
+
+        @app.get("/connect")
+        async def connect():
+            """Opened on the PC after installing: Pulse runs hidden, so this is where the phone address lives."""
+            return HTMLResponse(_connect_page(engine.cfg if engine else None))
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

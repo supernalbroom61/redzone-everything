@@ -127,3 +127,12 @@ def test_who_to_follow(client, engine):
 
     found = client.get("/api/fantasy/players", params={"q": "chase"}).json()
     assert found["ok"] and found["players"][0]["name"] == "Ja'Marr Chase"
+
+
+def test_connect_page_shows_the_phone_address_and_a_qr(client, monkeypatch):
+    """The installer opens this on the PC: Pulse runs hidden, so this is where you find the phone address."""
+    import redzone.netaddr as na
+    monkeypatch.setattr(na, "lan_ip", lambda: "192.168.1.50")
+    r = client.get("/connect")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "http://192.168.1.50:8777" in r.text and "<svg" in r.text

@@ -1,0 +1,27 @@
+name: Windows installer
+# Builds "Pulse-Setup.exe" (Pulse with its own Python, nothing else to install) and keeps it as a
+# download on the run's page for 30 days.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["redzone/**", "installer/**", ".github/workflows/windows-installer.yml"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Pulse-Setup.exe
+        shell: pwsh
+        env:
+          PULSE_VERSION: "0.1.${{ github.run_number }}"
+        run: ./installer/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-Setup
+          path: installer/dist/Pulse-Setup.exe
+          retention-days: 30

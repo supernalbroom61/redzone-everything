@@ -1,0 +1,12 @@
+# What the installed Pulse needs (requirements.txt minus the test tools)
+fastapi==0.162.0
+httpx==0.28.1
+numpy==2.5.4
+PyYAML==6.0.3
+qrcode==8.2
+samsungtvws==3.0.7
+sounddevice==0.5.6
+starlette==1.10.0
+tzdata==2026.6
+uvicorn==0.54.0
+websockets==17.4
