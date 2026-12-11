@@ -160,9 +160,20 @@ class SamsungStick:
             return {"_status": r.status_code}
         self.last_ok = time.time()
         try:
-            return r.json()
+            d = r.json()
         except ValueError:
             return {}
+        return d if isinstance(d, dict) else {"_value": d}   # some TVs answer a launch with plain true
+
+    async def dial(self, name: str, body: str = "") -> int | None:
+        """Start an app the way a phone does (DIAL, port 8080). Returns the HTTP status (201 = started)."""
+        try:
+            async with httpx.AsyncClient(timeout=6, trust_env=False) as c:
+                r = await c.post(f"http://{self.host}:8080/ws/apps/{name}", content=body.encode(),
+                                 headers={"Content-Type": "text/plain; charset=utf-8"})
+            return r.status_code
+        except (httpx.HTTPError, OSError):
+            return None
 
     async def app_status(self, app_id: str) -> dict | None:
         """{"running": bool, "visible": bool} or None if the app isn't installed / the TV didn't answer."""
@@ -277,7 +288,7 @@ class SamsungStick:
         style = style or self.deeplink.get(role, "url")
         tokens = style.split("+")
         meta = deep_link_meta(tokens[0], url)
-        if meta is None and role == "youtubetv":
+        if meta is None and role == "youtubetv" and not any(t.startswith("dial:") for t in tokens):
             # the probe found this TV can't jump to a channel: don't pretend we switched
             return RunResult(False, "this TV can't jump YouTube TV channels (see scripts/samsung_probe.py)",
                              time.monotonic() - t0)
@@ -286,9 +297,20 @@ class SamsungStick:
         elif "home" in tokens:
             await self.key("KEY_HOME")
             await asyncio.sleep(1.5)
-        opener = next((t for t in tokens[1:] if t in ("rest", "deep", "native")), "rest")
+        opener = next((t for t in tokens[1:] if t in ("rest", "deep", "native", "start") or t.startswith("dial:")), "rest")
+        if opener.startswith("dial:"):
+            # DIAL: the app's own launch link; for YouTube-style apps the body "v=<code>" picks the video
+            body = (deep_link_meta("v", url) or "") if tokens[0] != "none" else ""
+            status = await self.dial(opener[5:], body)
+            if status not in (200, 201):
+                return RunResult(False, f"DIAL {opener[5:]} answered {status}", time.monotonic() - t0)
+            self._launched[package] = time.time()
+            return RunResult(True, f"launched {style}", time.monotonic() - t0)
         try:
-            if meta:
+            if opener == "start":
+                await self._ws_call(lambda tv: tv.send_command({"method": "ms.application.start",
+                                                                "params": {"id": package}}))
+            elif meta:
                 await self._ws_call(lambda tv: tv.run_app(package, "DEEP_LINK", meta))
             elif opener == "deep":
                 await self._ws_call(lambda tv: tv.run_app(package, "DEEP_LINK", ""))
