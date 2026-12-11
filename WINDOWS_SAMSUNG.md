@@ -87,6 +87,13 @@ To stop it, double-click `pulse-stop.bat` (it asks whether to stop it starting w
 - Rewind live TV: missed plays come back as **highlight clips** instead (they appear a few minutes after the play).
 - **iPhone alerts** (banner notifications) need a secure (https) address, so at home they show on the page only.
 
+## Updating Pulse
+
+Extract the new Pulse.zip anywhere, even into a new folder. Your channels, TV pairing and settings are
+kept in one place on this PC (`%LOCALAPPDATA%\Pulse\data`), and every Pulse folder uses it, so you never
+enter them again. The first time, Pulse finds the channels an older Pulse folder saved (in Downloads,
+Desktop or Documents) and brings them over.
+
 ## If something's off
 
 | Problem | Fix |
