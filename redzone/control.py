@@ -87,7 +87,7 @@ class Controller:
         for s in d.get("sticks", []):
             if s.get("kind") == "samsung":
                 st = SamsungStick(s["host"], name=s.get("name", ""), model=s.get("model", ""),
-                                  deeplink=s.get("deeplink") or {})
+                                  deeplink=s.get("deeplink") or {}, dial_origin=s.get("dial_origin", ""), dial_body=s.get("dial_body", ""))
             elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
                                 model=s.get("model", ""), os=s.get("os", ""))

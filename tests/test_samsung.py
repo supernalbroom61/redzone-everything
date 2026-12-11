@@ -177,3 +177,22 @@ def test_auto_backs_off_when_you_open_netflix_and_heads_up_is_on_the_phone(tmp_p
         assert e.decider.user.paused
         assert e.snapshot()["mode"]["backed_off"]["why"] == "you opened Netflix"
     run(go())
+
+
+def test_dial_jump_uses_origin_and_body():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "v+dial:YouTubeTV"}, dial_origin="https://tv.youtube.com")
+        await tv.connect()
+        await tv.identify()
+        sent = []
+
+        async def dial(name, body="", origin=None):
+            sent.append((name, body, tv.dial_origin if origin is None else origin))
+            return 201
+        tv.dial = dial
+        r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert r.ok and sent == [("YouTubeTV", "v=AbCdEfGhIjK", "https://tv.youtube.com")]
+        tv.dial_body = "url=https://tv.youtube.com/watch/{code}"
+        await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert sent[-1][1] == "url=https://tv.youtube.com/watch/ZyXwVuTsRqP"
+    run(go())

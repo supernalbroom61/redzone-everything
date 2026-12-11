@@ -89,6 +89,8 @@ class SamsungStick:
     last_ok: float = 0.0
     kind: str = "samsung"
     perms: dict = field(default_factory=dict)
+    dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
+    dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
     _ws: object = None
     _next_retry: float = 0.0
@@ -165,15 +167,27 @@ class SamsungStick:
             return {}
         return d if isinstance(d, dict) else {"_value": d}   # some TVs answer a launch with plain true
 
-    async def dial(self, name: str, body: str = "") -> int | None:
+    async def dial(self, name: str, body: str = "", origin: str | None = None) -> int | None:
         """Start an app the way a phone does (DIAL, port 8080). Returns the HTTP status (201 = started)."""
+        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        o = self.dial_origin if origin is None else origin
+        if o:
+            headers["Origin"] = o
         try:
             async with httpx.AsyncClient(timeout=6, trust_env=False) as c:
-                r = await c.post(f"http://{self.host}:8080/ws/apps/{name}", content=body.encode(),
-                                 headers={"Content-Type": "text/plain; charset=utf-8"})
+                r = await c.post(f"http://{self.host}:8080/ws/apps/{name}", content=body.encode(), headers=headers)
             return r.status_code
         except (httpx.HTTPError, OSError):
             return None
+
+    async def dial_info(self, name: str) -> str:
+        """What the TV's DIAL server says about an app (state, options), as text."""
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as c:
+                r = await c.get(f"http://{self.host}:8080/ws/apps/{name}")
+            return f"HTTP {r.status_code} {r.text[:400]}"
+        except (httpx.HTTPError, OSError) as e:
+            return f"no answer: {e}"
 
     async def app_status(self, app_id: str) -> dict | None:
         """{"running": bool, "visible": bool} or None if the app isn't installed / the TV didn't answer."""
@@ -300,7 +314,8 @@ class SamsungStick:
         opener = next((t for t in tokens[1:] if t in ("rest", "deep", "native", "start") or t.startswith("dial:")), "rest")
         if opener.startswith("dial:"):
             # DIAL: the app's own launch link; for YouTube-style apps the body "v=<code>" picks the video
-            body = (deep_link_meta("v", url) or "") if tokens[0] != "none" else ""
+            code = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
+            body = (self.dial_body or "v={code}").format(code=code) if tokens[0] != "none" else ""
             status = await self.dial(opener[5:], body)
             if status not in (200, 201):
                 return RunResult(False, f"DIAL {opener[5:]} answered {status}", time.monotonic() - t0)
