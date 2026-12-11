@@ -12,6 +12,18 @@ replays of the big plays you missed. Your phone is the remote and the dashboard.
 
 ---
 
+## Share it with friends: the Windows installer
+
+`Pulse-Setup.exe` installs Pulse with its own Python for one Windows user: no Python to install, no ZIP,
+no admin. It starts with Windows and opens a "connect your phone" page (`/connect`, with a QR code). GitHub
+builds it on every push (`.github/workflows/windows-installer.yml` runs `installer/build.ps1`, which also
+starts Pulse once as a smoke test): Actions → **Windows installer** → the latest run → **Artifacts** →
+Pulse-Setup. Friends follow **[FRIENDS.md](FRIENDS.md)**. The installer isn't code-signed yet, so Windows
+shows "Windows protected your PC" (More info → Run anyway).
+
+**SmartThings test:** `smartthings-test.bat` checks whether Samsung SmartThings (over the internet, no PC at
+home) can open YouTube TV, press remote buttons and land on a channel. It writes `data\smartthings-report.txt`.
+
 ## 0a. No stick: Windows PC + Samsung TV
 
 No Mac and no Fire TV stick? A Windows PC can run RedZone and drive a Samsung smart TV's own YouTube TV and
