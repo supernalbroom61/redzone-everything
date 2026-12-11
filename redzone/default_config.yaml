@@ -229,6 +229,8 @@ highlights:                # Pulse judges each play itself: score swing, late & 
   big_at: 50               # a play this important (0-100) counts as a big play worth catching or replaying
   clip_s: 35               # how long a highlight clip plays when its length isn't known (Samsung TV: no rewind)
   clip_max_s: 60           # a longer clip (a whole recap) is cut here; shorter ones end when the clip does
+  youtube_app: false       # Samsung without rewind: play the league's clip in the YouTube app (off: clips come
+                           # late, and the app over YouTube TV starts the TV's split screen)
 
 bets:                      # games you bet on
   follow: helps            # chase single plays: helps (plays that help your bet) | big (every big play) | off

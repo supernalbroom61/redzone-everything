@@ -1,5 +1,6 @@
 """A Samsung smart TV's own apps, driven over the home network (no stick)."""
 import asyncio
+import time
 import json
 
 from redzone.config import Config
@@ -497,4 +498,27 @@ def test_once_the_cast_is_known_to_work_an_open_youtube_tv_is_never_restarted():
         tv.sent.clear()
         r = await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
         assert r.ok and ("rest_close", YTTV) in tv.sent and ("dial", "v=ZyXwVuTsRqP") in tv.sent
+    run(go())
+
+
+def test_brought_up_from_behind_prime_counts_as_playing_though_the_tv_says_not_visible():
+    async def go():
+        tv = _multi(resume=False)
+        await tv.connect()
+        await tv.identify()
+        await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
+        real = tv._rest
+
+        async def lying(method, path, timeout=4.0):       # S90C: on screen again, but says visible: false
+            out = await real(method, path, timeout)
+            if method == "GET" and path.endswith(YTTV) and isinstance(out, dict) and "visible" in out:
+                out["visible"] = False
+            return out
+        tv._rest = lying
+        tv.screen = YTTV
+        tv._launched[YTTV] = time.time()
+        assert (await tv.playback(YTTV))["state"] == "playing"
+        tv.screen = PRIME                                    # but Prime really on screen: not playing
+        assert (await tv.playback(YTTV))["state"] == "none"
     run(go())

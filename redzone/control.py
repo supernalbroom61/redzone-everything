@@ -97,7 +97,10 @@ class Controller:
                                   picker_youtube=bool(s.get("picker_youtube", False)),
                                   resume=bool(s.get("resume", False)),
                                   cast=bool(s.get("cast", True)), cast_ok=bool(s.get("cast_ok", False)),
-                                  cast_theme=str(s.get("cast_theme", "cl")))
+                                  cast_theme=str(s.get("cast_theme", "cl")),
+                                  can_rewind=bool(s.get("can_rewind", False)),
+                                  rewind_key=str(s.get("rewind_key", "KEY_LEFT")),
+                                  rewind_step_s=float(s.get("rewind_step_s", 10.0)))
             elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
                                 model=s.get("model", ""), os=s.get("os", ""))

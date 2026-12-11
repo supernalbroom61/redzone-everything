@@ -92,8 +92,9 @@ def test_youtube_dial_tries_origins_and_remembers_the_one_that_works():
     run(go())
 
 
-def _engine(tmp_path, clip):
+def _engine(tmp_path, clip, youtube_app=True):
     cfg = Config(user_path=tmp_path / "config.yaml", history_dir=tmp_path / "hist")
+    cfg.data["highlights"]["youtube_app"] = youtube_app
     e = Engine(cfg, Store(tmp_path / "rz.db"))
     g = GameState(league=League.NFL, game_id="g1", home=Team("PHI", "Philadelphia Eagles"),
                   away=Team("WSH", "Washington Commanders"), phase=Phase.LIVE)
@@ -203,4 +204,35 @@ def test_the_tv_leaves_a_short_clip_when_it_ends(tmp_path):
         await asyncio.sleep(0.01)
         tune = e.control.tune_cost("youtube") or 12.0
         assert e.decider.replay_until < time.time() + tune + 25
+    run(go())
+
+
+def test_by_default_the_samsung_never_opens_the_youtube_app(tmp_path):
+    """YouTube's clips come late and the YouTube app over YouTube TV starts the Samsung's split screen."""
+    async def go():
+        e, seen = _engine(tmp_path, Clip("AbCdEfGhIjK", "Daniels TD", time.time(), "rss"), youtube_app=False)
+        sent = []
+        e.control.submit = lambda *a, **kw: sent.append(a)
+        m = Missed("g1", "p1", "Jayden Daniels TD", "td", time.time() - 60, 90)
+        e.decider.queue = [m]
+        e._prefetch_clips()
+        await asyncio.sleep(0.01)
+        assert seen == {} and not e.decider.clips_ready          # no clip hunting at all
+        e.decider.replaying = m
+        e._act_manual("g1", replay=m)
+        await asyncio.sleep(0.01)
+        assert sent == [] and e.decider.replaying is None and m.replayed
+    run(go())
+
+
+def test_a_samsung_that_can_rewind_replays_on_the_games_own_stream(tmp_path):
+    async def go():
+        e, seen = _engine(tmp_path, None, youtube_app=False)
+        tv = FakeSamsung(can_rewind=True, rewind_key="KEY_LEFT", rewind_step_s=10)
+        e.control.sticks = [tv]
+        assert e._rewinds()
+        e._prefetch_clips()
+        assert not e.decider.clip_mode
+        await tv.seek_back(25, "KEYCODE_MEDIA_REWIND", 10)
+        assert tv.sent == [("key", "KEY_LEFT")] * 3                # rounded up: starts just before the play
     run(go())

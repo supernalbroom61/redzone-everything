@@ -4,8 +4,7 @@
     Mac:      .venv/bin/python scripts/samsung_switch_test.py
 
 Uses what the earlier tests saved (data/devices.json) and your saved YouTube TV channels:
-  channel A -> channel B (YouTube TV already open) -> Prime Video -> back to channel A
-  -> a highlight clip in YouTube -> back to channel A.
+  channel A -> channel B (YouTube TV already open) -> Prime Video -> back to channel A, then a rewind check.
 With YouTube TV open, Pulse changes channel inside it over the cast link (no close, no restart). When you
 confirm that worked, it's saved ("cast_ok" in data/devices.json) and Pulse never restarts an open YouTube TV.
 """
@@ -25,7 +24,6 @@ from redzone.control import Controller  # noqa: E402
 from redzone.tuners.tuners import TUNERS  # noqa: E402
 from redzone import tvsetup  # noqa: E402
 
-CLIP = "jNQXAC9IVRw"   # any public YouTube video works as a stand-in for a highlight clip
 
 for _f in (sys.stdout, sys.stderr):
     try:
@@ -56,21 +54,35 @@ async def main() -> None:
     await tv.connect()
     if not tv.packages:
         await tv.identify()
-    names = [k for k, v in ch.codes.items() if v][:2]
-    if len(names) < 2:
-        say("Save two YouTube TV channels first (samsung-test.bat asks for them).")
+    saved = [(k, v) for k, v in ch.codes.items() if v]
+    picked: list[tuple[str, str]] = []
+    for k, v in saved:                      # two channels with different links (the same link = the same channel)
+        if all(v != pv for _, pv in picked):
+            picked.append((k, v))
+        if len(picked) == 2:
+            break
+    if len(picked) < 2:
+        say("Save two different YouTube TV channels first (Setup → Channels on the phone).")
+        if len(saved) >= 2:
+            say("  These channels all have the same link, so they're really one channel:")
+            for k, v in saved[:6]:
+                say(f"    {PRETTY.get(k, k.upper())}: {v}")
         return
-    a, b = names
+    (a, code_a), (b, code_b) = picked
     pa, pb = PRETTY.get(a, a.upper()), PRETTY.get(b, b.upper())
+    dupes = [PRETTY.get(k, k.upper()) for k, v in saved if v in (code_a, code_b) and k not in (a, b)]
+    tv.cast = True                          # always try the cast link here, whatever an earlier run saved
     say(f"\nPulse · switching like Auto on {tv.name or tv.host}")
-    say(f"  YouTube TV: {tv.deeplink.get('youtubetv', '-')} · Prime: {tv.deeplink.get('prime', '-')}\n")
+    say(f"  YouTube TV: {tv.deeplink.get('youtubetv', '-')} · Prime: {tv.deeplink.get('prime', '-')}")
+    say(f"  {pa} = {code_a} · {pb} = {code_b}")
+    if dupes:
+        say(f"  Note: {', '.join(dupes)} share a link with one of these; fix them in Setup → Channels.")
+    say("")
 
     steps = [(f"youtubetv:{a}", f"YouTube TV on {pa}", f"YouTube TV on {pa}"),
-             (f"youtubetv:{b}", f"YouTube TV on {pb} (switching while it's open)", f"YouTube TV on {pb}"),
+             (f"youtubetv:{b}", f"YouTube TV on {pb} (changing channel while it's open)", f"YouTube TV on {pb}"),
              ("prime:tnf", "Prime Video", "Prime Video"),
-             (f"youtubetv:{a}", f"back to YouTube TV on {pa}, from Prime", f"YouTube TV on {pa}"),
-             (f"youtube:{CLIP}", "a highlight clip in the YouTube app", "a YouTube video"),
-             (f"youtubetv:{a}", f"back to YouTube TV on {pa}, from the clip", f"YouTube TV on {pa}")]
+             (f"youtubetv:{a}", f"back to YouTube TV, now on {pa}, from Prime", f"YouTube TV on {pa}")]
     results = []
     cast_seen, cast_good = False, True
 
@@ -90,6 +102,7 @@ async def main() -> None:
         lounge = getattr(tv, "_lounge", None)
         if lounge is not None and lounge.last_error:
             say(f"  cast link: {lounge.last_error}")
+            lounge.last_error = ""
         await asyncio.sleep(3)
         ok = yes(f"Is the TV showing {shows}?")
         if "changed channel" in how:
@@ -105,21 +118,45 @@ async def main() -> None:
             cast_good = True
             r = await step(target, label + " (second way)", shows)
         results.append(r[:3])
+
+    # Rewind: replays of missed plays happen on the game's own stream, like NFL RedZone's own whiparounds.
+    say(f"\n→ Rewind test on {pa}. Watch the game clock or the time bar.")
+    rewind = None
+    for key in ("KEY_LEFT", "KEY_REWIND"):
+        await tv.key(*[key] * 3)
+        await asyncio.sleep(2)
+        if yes(f"Pressed {key.replace('KEY_', '').title()} 3 times. Did the video jump back?"):
+            while True:
+                got = input("  About how many seconds back in total? (e.g. 30) ").strip()
+                if got.replace(".", "", 1).isdigit() and float(got) > 0:
+                    rewind = (key, float(got) / 3)
+                    break
+            break
+    results.append(("rewinding YouTube TV", rewind is not None, 0.0))
+
     say("\nResults:")
     for label, ok, took in results:
-        say(f"  {'✅' if ok else '❌'} {label} ({took:.0f}s)")
+        say(f"  {'✅' if ok else '❌'} {label}" + (f" ({took:.0f}s)" if took else ""))
+    path = c.devices_path
     if cast_seen:
-        path = c.devices_path
         tvsetup.set_option(path, tv.host, "cast_ok", cast_good)
         tvsetup.set_option(path, tv.host, "cast", cast_good)
         if cast_good:
             tvsetup.set_option(path, tv.host, "cast_theme", tv.cast_theme)
             say("\nChanging channel inside the open YouTube TV works: saved. Pulse won't restart it anymore.")
         else:
-            say("\nThe cast link didn't change the channel: saved, so Pulse restarts YouTube TV as before.")
+            say("\nThe cast link didn't change the channel: saved, so a channel change restarts YouTube TV.")
     else:
         say("\nThe cast link was never used (see the 'cast link:' lines above for why).")
-    say("\nSend Claude everything above this line.\n")
+    if rewind:
+        tvsetup.set_option(path, tv.host, "can_rewind", True)
+        tvsetup.set_option(path, tv.host, "rewind_key", rewind[0])
+        tvsetup.set_option(path, tv.host, "rewind_step_s", round(rewind[1], 1))
+        say(f"Rewind works ({rewind[1]:.0f} s a press): saved. Missed plays replay on their own YouTube TV stream.")
+    else:
+        tvsetup.set_option(path, tv.host, "can_rewind", False)
+        say("Rewind didn't work: saved. Pulse switches to big plays live instead of replaying them.")
+    say("\nRestart Pulse (start-windows.bat) so it uses these. Send Claude everything above this line.\n")
 
 
 if __name__ == "__main__":

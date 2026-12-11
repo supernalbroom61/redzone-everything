@@ -1060,8 +1060,8 @@ class Engine:
         ready and doesn't spend its time looking."""
         dec = self.decider
         dec.clip_mode = not self._rewinds()
-        if not dec.clip_mode:
-            return
+        if not dec.clip_mode or not self.cfg.get("highlights.youtube_app", False):
+            return     # replays happen on the game's own stream (rewind), or not at all: no YouTube app
         for m in list(dec.queue):
             g = self.merger.games.get(m.game_id)
             if m.pid in dec.clips_ready or m.pid in self._clip_hunts or g is None:
@@ -1114,6 +1114,16 @@ class Engine:
         if g is None:
             return
         teams = self._team_names(g)
+        if not self.cfg.get("highlights.youtube_app", False):
+            # YouTube's clips aren't live or recent enough, and opening the YouTube app over YouTube TV starts
+            # the Samsung's split screen. Replays need rewind on the game's own stream (samsung-switch-test).
+            m.replayed = True
+            if self.decider.replaying is m:
+                self.decider.replaying = None
+                self.decider.replay_until = 0.0
+            self.toast("Replays on this TV need rewind: run samsung-switch-test.bat once")
+            self.broadcast()
+            return
 
         async def run():
             # Found ahead of the break (see _prefetch_clips), or look now.

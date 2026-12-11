@@ -99,7 +99,7 @@ class Lounge:
         if r.status_code == 401:
             self.token = ""
         if r.status_code != 200:
-            self.last_error = f"lounge bind answered {r.status_code}"
+            self.last_error = f"lounge bind answered {r.status_code}: {r.text[:120]}"
             return False
         self.sid, self.gsession = session_ids(r.text)
         self.ofs, self.rid = 0, 1
@@ -118,6 +118,8 @@ class Lounge:
         except (httpx.HTTPError, OSError) as e:
             self.last_error = f"lounge command: {e}"
             return 0
+        if r.status_code != 200:
+            self.last_error = f"lounge command answered {r.status_code}: {r.text[:120]}"
         if r.status_code in (400, 401, 410):    # session gone or token expired: connect again
             self.sid = ""
             if r.status_code == 401:

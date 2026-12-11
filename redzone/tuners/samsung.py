@@ -104,7 +104,10 @@ class SamsungStick:
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
     picker_youtube: bool = False    # the plain YouTube app shows "Who's watching?" too: press OK after it starts
-    can_rewind: bool = False        # no reliable rewind on live TV: catch-up replays become highlight clips
+    can_rewind: bool = False        # rewinding live YouTube TV with the remote keys, once the switch test saw it work:
+                                    # then a missed play is replayed on its own game's stream (switch there, rewind)
+    rewind_key: str = "KEY_LEFT"    # the key that jumps back in YouTube TV (the test tries Left, then Rewind)
+    rewind_step_s: float = 10.0     # how far back one press goes (the test asks you)
     dial_origins_ok: dict = field(default_factory=dict)
     resume: bool = False            # keep other apps open behind, and going back to what an app was showing just
                                     # brings it to the front (about 3 s instead of a 15-20 s restart). Turned on by the
@@ -305,10 +308,20 @@ class SamsungStick:
         if not s:
             return {"state": "none", "pkg": None, "position": None}
         visible = s.get("visible")
+        if visible is False and s.get("running") and time.time() - self._launched.get(package, 0) < 60 \
+                and self._visible_ok and not await self._other_visible(package):
+            # Brought to the front from behind another app, this TV can go on saying "not visible"
+            # though it's on screen. Running, just brought up by us, and nothing else on screen: it's playing.
+            visible = True
         if visible is None or (visible is False and not self._visible_ok):
             # firmware that doesn't report visibility: running and opened by us in the last minute will do
             visible = s.get("running") and time.time() - self._launched.get(package, 0) < 60
         return {"state": "playing" if visible else "none", "pkg": package if visible else None, "position": None}
+
+    async def _other_visible(self, package: str) -> bool:
+        others = [p for p in dict.fromkeys(list(self.packages.values()) + list(OTHER_APPS)) if p and p != package]
+        statuses = await asyncio.gather(*(self.app_status(p) for p in others))
+        return any((st or {}).get("visible") for st in statuses)
 
     async def screen_text(self) -> str:
         return ""
@@ -395,8 +408,8 @@ class SamsungStick:
 
     def _keeps(self, package: str) -> bool:
         """Is this app left open behind others (and brought back instead of restarted)? YouTube TV always is
-        once the cast link can change its channel; every app is with quick resume on."""
-        return self.resume or (package == self.packages.get("youtubetv") and self.cast)
+        (coming back is a quick bring-to-front); every app is with quick resume on."""
+        return self.resume or package == self.packages.get("youtubetv")
 
     @staticmethod
     def _code(url: str) -> str:
@@ -519,8 +532,10 @@ class SamsungStick:
         return RunResult(True, f"launched {style}", time.monotonic() - t0)
 
     async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
-        presses = max(1, int(round(seconds / max(step_s, 1))))
-        await self.key(*["KEY_REWIND"] * min(presses, 12))
+        """Jump back in the live stream with this TV's own rewind key and step (found by the switch test)."""
+        step = self.rewind_step_s or step_s
+        presses = max(1, int(-(-seconds // max(step, 1))))     # round up: start just before the play
+        await self.key(*[self.rewind_key or "KEY_LEFT"] * min(presses, 18))
         return True
 
     async def cec_wake(self) -> bool:
