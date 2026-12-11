@@ -3,16 +3,16 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=43";
-import { patch } from "./rz-dom.js?v=43";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=43";
-import { confirmSheet, toast } from "./rz-sheet.js?v=43";
-import { api, act } from "./rz-api.js?v=43";
-import { loadTeams, teamList } from "./rz-detail.js?v=43";
-import { showTeams } from "./rz-games.js?v=43";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=43";
-import { channelsCard, openRemote } from "./rz-channels.js?v=43";
-import { tvLine } from "./rz-tvsetup.js?v=43";
+} from "./rz-core.js?v=44";
+import { patch } from "./rz-dom.js?v=44";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=44";
+import { confirmSheet, toast } from "./rz-sheet.js?v=44";
+import { api, act } from "./rz-api.js?v=44";
+import { loadTeams, teamList } from "./rz-detail.js?v=44";
+import { showTeams } from "./rz-games.js?v=44";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=44";
+import { channelsCard, openRemote } from "./rz-channels.js?v=44";
+import { tvLine } from "./rz-tvsetup.js?v=44";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -59,6 +59,9 @@ export function renderSettings(root) {
       <button class="btn btn--sm ${tvLine(S).ok ? "btn--ghost" : "btn--primary"}" data-act="tvs-open">${tvLine(S).ok ? "Test" : "Set up"}</button></div>
     <div class="set-r"><span class="ic">${icon("grid")}</span><div class="grow"><div class="t1">Remote</div><div class="t2">Arrows, OK, Back and volume for the TV, on this phone.</div></div>
       <button class="btn btn--sm btn--ghost" data-act="remote-open">Open</button></div>
+    <div class="set-r"><span class="ic">${icon("zap")}</span><div class="grow"><div class="t1">Big plays on this phone</div>
+      <div class="t2">When your game is in its finish, a big play elsewhere pops up here and the TV stays put.</div>
+      <div style="margin-top:8px">${seg([["finish", "During finishes"], ["always", "Every missed play"], ["off", "Off"]].map(([v, l]) => ({ v, html: esc(l) })), cfg("popin.mode") || "finish", { act: "popin-mode", label: "Big plays on this phone" })}</div></div></div>
     <div class="set-r"><span class="ic ic--purple">${icon("mic")}</span><div class="grow"><div class="t1">Microphone calibration</div>
       <div class="t2">Listens for crowd roars to measure your delay; nothing is recorded.</div></div>
       <label class="switch"><input type="checkbox" data-change="mic" ${m.mic ? "checked" : ""} aria-label="Microphone calibration"><span></span></label></div>
@@ -492,6 +495,16 @@ ACTIONS["remote-resume"] = (el) => {
 ACTIONS["remote-heads"] = (el) => {
   const v = +el.dataset.v;
   saveRemote({ heads_up_s: v }, v ? `${v}-second heads-up before each switch` : "No heads-up: Auto switches straight away");
+};
+
+ACTIONS["popin-mode"] = async (el) => {
+  const v = el.dataset.v;
+  try {
+    const r = await api("/api/settings", { body: { changes: { popin: { mode: v } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(v === "off" ? "No pop-ups: missed plays replay on the TV" : v === "always" ? "Every big play you miss pops up here" : "Big plays pop up here while your game is in its finish", "ok");
+    await loadSettings(true); rerender();
+  } catch (e) { toast(e.message, "error"); }
 };
 
 /* ---------- pending changes ---------- */

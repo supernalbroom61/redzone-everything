@@ -2,11 +2,11 @@
    top players, Fantasy Premier League, and your sports (what you follow). Kept off the home screen,
    which is only for running the TV. */
 
-import { app, get, arr } from "./rz-core.js?v=43";
-import { patch } from "./rz-dom.js?v=43";
-import { sec, screenHead, skel } from "./rz-ui.js?v=43";
-import { fantasyCard, fplCard } from "./rz-cards.js?v=43";
-import { homeSports, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=43";
+import { app, get, arr } from "./rz-core.js?v=44";
+import { patch } from "./rz-dom.js?v=44";
+import { sec, screenHead, skel } from "./rz-ui.js?v=44";
+import { fantasyCard, fplCard } from "./rz-cards.js?v=44";
+import { homeSports, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=44";
 
 export function renderLive(root) {
   const S = app.S;

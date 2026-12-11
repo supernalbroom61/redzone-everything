@@ -63,6 +63,8 @@ class Engine:
         self.decider.learned_cost = self.control.tune_cost
         self.highlights = HighlightFinder(self.cfg)
         self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
+        self.popins: list[dict] = []             # big plays elsewhere, shown on the phone while your game finishes
+        self._popped: set[str] = set()
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
@@ -831,6 +833,7 @@ class Engine:
         if changed:
             self.store.decision(d)
             self._last_logged_reason = d.reason
+        self._check_popins()
         if d.action in ("switch", "replay") and d.target:
             self._act(d, before, cands)
         else:
@@ -959,6 +962,70 @@ class Engine:
         if not sunday_ticket or not redzone_on(self.merger.games.values()):
             return None
         return REDZONE_TARGET if dry or self.channels.yttv_code(REDZONE_TARGET) else None
+
+    # --- pop-ins: a big play elsewhere while your game is in its finish ------------------------
+    POPIN_KEEP_S = 15 * 60
+
+    def _protected(self) -> str:
+        """Why Auto won't leave the game on now ("final two minutes", "crunch time"), or "" if it would."""
+        cur = self.decider.current
+        sc = self.scored.get(cur or "")
+        if sc is None:
+            return ""
+        return sc.lock or ("crunch time" if getattr(sc, "crunch", False) else "")
+
+    def _check_popins(self) -> None:
+        mode = str(self.cfg.get("popin.mode", "finish") or "finish")
+        now = time.time()
+        self.popins = [p for p in self.popins if now - p["at"] < self.POPIN_KEEP_S]
+        if mode == "off":
+            return
+        why = self._protected()
+        if mode == "finish" and not why:
+            return
+        cur = self.decider.current
+        for m in list(self.decider.queue):
+            key = f"{m.game_id}:{m.pid}"
+            if key in self._popped or m.game_id == cur or m.seen_live or now - m.t > 600:
+                continue
+            self._popped.add(key)
+            item = {**self._queue_item(m), "id": m.pid, "at": now, "why": why, "video": None, "title": "",
+                    "state": "finding"}
+            self.popins.insert(0, item)
+            del self.popins[4:]
+            self._find_popin_clip(item, m)
+            self.broadcast()
+
+    def _find_popin_clip(self, item: dict, m: Missed) -> None:
+        """Look for the play's clip now and then every minute: the leagues post them a few minutes after."""
+        g = self.merger.games.get(m.game_id)
+        if g is None:
+            item["state"] = "none"
+            return
+        teams = []
+        for t in (g.home, g.away):
+            name = getattr(t, "name", "") or ""
+            teams += [x for x in (name, name.split()[-1] if name else "", getattr(t, "abbr", "")) if x]
+
+        async def run():
+            for _ in range(12):
+                if item not in self.popins:
+                    return
+                try:
+                    clip = await self.highlights.find(m.pid, g.league.value, m.label, teams, m.t)
+                except Exception:
+                    clip = None
+                if clip is not None:
+                    item.update(video=clip.video_id, title=clip.title, state="ready")
+                    self.broadcast()
+                    return
+                await asyncio.sleep(60)
+            item["state"] = "none"
+            self.broadcast()
+        try:
+            asyncio.get_running_loop().create_task(run())
+        except RuntimeError:     # no event loop (tests calling decide() directly)
+            pass
 
     def _rewinds(self) -> bool:
         c = self.control
@@ -1226,7 +1293,20 @@ class Engine:
         if action == "dry_run":
             self.cfg.update({"mode": {"dry_run": bool(value)}})
             return True, "Dry run on: the TV won't be touched" if value else "TV control ON"
+        if action == "popin_seen":
+            # You watched it on the phone: don't replay it on the TV too.
+            pid = str(value)
+            self.popins = [p for p in self.popins if p["id"] != pid]
+            for m in dec.queue:
+                if m.pid == pid:
+                    m.replayed = True
+            dec.queue = [m for m in dec.queue if not m.replayed]
+            return True, "Got it — it won't replay on the TV"
+        if action == "popin_close":
+            self.popins = [p for p in self.popins if p["id"] != str(value)]
+            return True, "Closed — it can still replay on the TV at the next break"
         if action == "replay":
+            self.popins = [p for p in self.popins if p["id"] != str(value)]
             m = next((m for m in dec.queue if m.pid == str(value)), None)
             if not m:
                 return False, "That replay isn't available anymore"
@@ -1393,6 +1473,7 @@ class Engine:
             "big_plays": self._big_plays_view(),
             "suggest": self._suggest_view(),
             "queue": [self._queue_item(m) for m in sorted(dec.queue, key=lambda m: -m.value)[:10]],
+            "popins": self.popins,
             "log": self._log(),
             "server_time": time.time(),
             "delays": [{"target": t, "label": describe(t), "mu": round(x.mu, 1), "sigma": round(x.sigma, 1),

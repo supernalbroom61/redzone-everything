@@ -85,6 +85,7 @@ score:
     fantasy_live_player: 3   # NBA/NHL: each of your fantasy starters playing in a live game
     fantasy_live_opponent: 1.5  # ...each of your opponent's
     fantasy_live_cap: 12     # most an NBA/NHL game gets from fantasy players
+    fantasy_swing: 6         # a close fantasy matchup: boost for the live games with the players who decide it
     manual_boost: 15
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
@@ -219,6 +220,9 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   seek_key: KEYCODE_MEDIA_REWIND
   fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
+
+popin:                     # a big play elsewhere while your game is in its finish: shown on the phone, TV stays put
+  mode: finish             # finish (only then) | always (every missed play) | off
 
 delay:                     # seconds your screen runs behind real life, per app; "I just saw it" measures it
   default: {youtubetv: 45, prime: 40}

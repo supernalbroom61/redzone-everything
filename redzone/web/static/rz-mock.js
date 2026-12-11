@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=43";
+import { Q, num, nowS } from "./rz-core.js?v=44";
 
-const J = (p) => fetch(`/static/${p}?v=43`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=44`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -98,8 +98,19 @@ export async function startMock(handlers) {
     if (saved) { CONFIG.autopilot = saved; STATE.autopilot = { ...(STATE.autopilot || {}), ...saved }; }
   } catch (e) { /* private mode: start fresh */ }
   lastSwitch = nowS();
+  STATE.popins = [];
   emit();
   if (!Q.has("still")) setInterval(simulate, 9000);
+  // Preview of a pop-in: a big play in another game while yours is in its finish (?popin=1 to see it at once).
+  const q = (STATE.queue || [])[0];
+  if (q && !Q.has("nopopin")) {
+    const wait = Q.has("popin") ? 400 : 20000;
+    setTimeout(() => {
+      STATE.popins = [{ ...q, id: q.play_id, at: nowS(), why: "final two minutes", video: null, title: "", state: "finding" }];
+      emit();
+      setTimeout(() => { if (STATE.popins[0]) { STATE.popins[0] = { ...STATE.popins[0], video: "M7lc1UVf-VE", title: q.label, state: "ready" }; emit(); } }, 2500);
+    }, wait);
+  }
 }
 
 /* ---------- live-looking simulation ---------- */
@@ -476,7 +487,15 @@ function action(b) {
       switchTo(prev.to, "user", "back to where you were");
       msg = `Back to ${prev.matchup}`; break;
     }
+    case "popin_seen":
+      STATE.popins = (STATE.popins || []).filter((x) => x.id !== String(b.value));
+      STATE.queue = STATE.queue.filter((x) => x.play_id !== String(b.value));
+      msg = "Got it — it won't replay on the TV"; break;
+    case "popin_close":
+      STATE.popins = (STATE.popins || []).filter((x) => x.id !== String(b.value));
+      msg = "Closed — it can still replay on the TV at the next break"; break;
     case "replay": {
+      STATE.popins = (STATE.popins || []).filter((x) => x.id !== String(b.value));
       const q = STATE.queue.find((x) => x.play_id === String(b.value));
       if (!q) return { ok: false, message: "That replay isn't available anymore" };
       switchTo(q.game_id, "replay", `catch-up: ${q.label}`);
