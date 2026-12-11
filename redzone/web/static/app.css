@@ -1509,6 +1509,11 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .tvs-done span { font-size: 13px; color: var(--text-2); }
 .tvs-done--warn { background: color-mix(in srgb, var(--gold) 12%, var(--surface-1)); }
 .tvs-step small b { display: inline; font: inherit; font-weight: 700; color: var(--text-2); }
+.tvs-step small a { color: var(--gold); font-weight: 700; }
+.tvs-best { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--gold); color: #000; font: 800 10.5px/1.4 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; vertical-align: 1px; }
+.tvs-manual .input.tvs-code { height: 54px; font: 800 24px/1 var(--font-mono, ui-monospace, monospace); letter-spacing: .14em; text-align: center; text-transform: uppercase; }
+.tvs-url { font-family: var(--font-mono, ui-monospace, monospace); color: var(--gold); word-break: break-all; }
+.tvs-msg--warn { color: var(--gold); }
 
 /* bet slip scan */
 .bet-add { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 16px; }

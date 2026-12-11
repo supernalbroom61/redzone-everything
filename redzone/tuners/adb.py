@@ -14,10 +14,18 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-ADB = shutil.which("adb") or "/opt/homebrew/bin/adb"
+
+def _find_adb() -> str:
+    """adb on the PATH, else the copy the Windows installer puts next to Pulse (adb/adb.exe)."""
+    bundled = Path(__file__).resolve().parents[2] / "adb" / "adb.exe"
+    return shutil.which("adb") or (str(bundled) if bundled.exists() else "/opt/homebrew/bin/adb")
+
+
+ADB = _find_adb()
 
 YTTV_PACKAGES = ["com.amazon.firetv.youtube.tv", "com.google.android.youtube.tvunplugged"]
 PRIME_PACKAGES = ["com.amazon.firebat", "com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom",
