@@ -21,6 +21,9 @@ class AgentService : Service() {
             private set
         @Volatile var lastError = ""
             private set
+        /** When Pulse on the computer last talked to us with the right code (ms since the epoch; 0 = never). */
+        @Volatile var lastBrainAt = 0L
+            private set
 
         fun start(ctx: Context) {
             val i = Intent(ctx, AgentService::class.java)
@@ -35,7 +38,9 @@ class AgentService : Service() {
         if (server?.running != true) {
             val device = AndroidDevice(applicationContext)
             val router = Router({ Pairing.token(applicationContext) }, device)
-            val s = HttpServer(Pairing.PORT, router::handle)
+            val s = HttpServer(Pairing.PORT) { req ->
+                router.handle(req).also { if (req.path != "/ping" && it.status != 401) lastBrainAt = System.currentTimeMillis() }
+            }
             if (relay == null) relay = RelayClient(applicationContext, router, device::info)
             try {
                 s.start()
@@ -63,10 +68,10 @@ class AgentService : Service() {
     private fun notification(): Notification {
         val b = if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("rz", "RedZone Agent", NotificationManager.IMPORTANCE_MIN))
+            nm.createNotificationChannel(NotificationChannel("rz", "Pulse", NotificationManager.IMPORTANCE_MIN))
             Notification.Builder(this, "rz")
         } else Notification.Builder(this)
-        return b.setContentTitle("RedZone Agent").setContentText("Ready for your RedZone brain")
+        return b.setContentTitle("Pulse").setContentText("Ready for Pulse on your computer")
             .setSmallIcon(android.R.drawable.ic_media_play).build()
     }
 }

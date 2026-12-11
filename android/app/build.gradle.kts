@@ -11,11 +11,21 @@ android {
         applicationId = "com.redzone.agent"
         minSdk = 25          // Fire OS 6 (Android 7.1) and up; Vega OS sticks can't run Android apps
         targetSdk = 30       // Fire OS 8 is Android 11
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Your RedZone cloud server, e.g. ./gradlew assembleRelease -PrzCloudUrl=https://redzone.example.com
         // Empty = home mode only (the brain on your Mac talks to the TV over Wi-Fi).
         buildConfigField("String", "CLOUD_URL", "\"" + (project.findProperty("rzCloudUrl") ?: "") + "\"")
+    }
+    signingConfigs {
+        // One shared test key, so a build from GitHub installs over a build from any other machine
+        // (Android refuses an update signed with a different key). Not secret, not for an app store.
+        getByName("debug") {
+            storeFile = file("pulse-test.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
     buildFeatures {
         buildConfig = true
@@ -47,6 +57,7 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")   // WebSocket to the cloud server
+    implementation("com.google.zxing:core:3.5.3")          // the QR code on the TV's first screen
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // the real org.json for JVM unit tests (Android's is a stub)
 }

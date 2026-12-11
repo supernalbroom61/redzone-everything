@@ -24,7 +24,18 @@ Build with `-PrzCloudUrl=https://your-server` and the app shows **Sign in** with
 does over Wi-Fi. Commands still go through the same allow-list: only the streaming apps, only
 `https://` links, no shell. Without `rzCloudUrl` the app works only on the home network, as below.
 
-## Install (one time, about 5 minutes)
+## Install from the phone (no computer commands)
+
+The app is called **Pulse** on the TV. Testers sideload it with the Downloader app (see
+[../docs/STICK_SIDELOAD.md](../docs/STICK_SIDELOAD.md)); CI builds it (`.github/workflows/android-apk.yml`).
+Its first screen shows the pairing code big, plus a QR code that opens Pulse on the phone with the code and the
+stick's address filled in (`http://<pc>:8777/?stick=CODE&at=IP`). The app finds Pulse on the Wi-Fi by asking
+port 8777 for `/api/hello`. The phone sends the code to `/api/tv/stick/pair`, which tries it on the stick
+(or on every stick it finds on the /24 network) and saves it to devices.json. Permissions: Google TV has
+screens for all three; on Fire TV the phone's "Let this computer turn them on" grants them over adb from the
+PC (`/api/tv/stick/grant`, needs ADB debugging on).
+
+## Install with adb (developers, about 5 minutes)
 
 You need adb once, for the install and to grant the permissions Fire TV has no settings screen for.
 
