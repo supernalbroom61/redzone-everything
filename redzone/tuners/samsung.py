@@ -49,7 +49,7 @@ OTHER_APPS: dict[str, str] = {   # apps that aren't games: opening one means you
     "3201512006963": "Plex", "org.tizen.browser": "the web browser",
 }
 PICKER_ROLES = {"youtubetv", "youtube", "prime"}   # apps that ask "Who's watching?" when started from closed
-OK_AGAIN_ROLES = {"youtubetv", "youtube"}  # a second OK is safe here (on a playing video it only shows the controls)
+OK_AGAIN_ROLES = {"youtubetv", "youtube"}  # roles that may get a second OK (picker_ok_again_s, off by default)
 SAMSUNG_HOME = "samsung.home"    # what foreground() says when no known app is on screen
 
 # Fire TV key names (what the tuners and the phone send) -> Samsung remote keys.
@@ -91,9 +91,11 @@ class SamsungStick:
     last_ok: float = 0.0
     kind: str = "samsung"
     perms: dict = field(default_factory=dict)
-    picker_ok_s: float = 6.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never)
+    picker_ok_s: float = 9.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never).
+                                    # The page waits for us, so late is safe; early misses it and the app sits there.
     picker_extra_s: float = 3.0     # ...and this much longer when another app (Prime) had to be closed first
-    picker_ok_again_s: float = 5.0  # YouTube: press OK once more this long after (in case the first was too early)
+    prime_ok_s: float = 11.0        # the same for Prime's profile page (Prime starts slower)
+    picker_ok_again_s: float = 0.0  # YouTube: press OK once more this long after (off: on a playing video it pauses)
     dial_restart: bool = True       # DIAL channel jumps: close the app first if it's open (an open app ignores them)
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
@@ -325,7 +327,8 @@ class SamsungStick:
                     others_closed += 1
         r = await self._open(url, package, style)
         if r.ok and picker and not was_open:
-            wait = self.picker_ok_s + (self.picker_extra_s if others_closed else 0.0)
+            base = self.prime_ok_s if role == "prime" else self.picker_ok_s
+            wait = base + (self.picker_extra_s if others_closed else 0.0)
             await asyncio.sleep(wait)
             await self.key("KEY_ENTER")
             if role in OK_AGAIN_ROLES and self.picker_ok_again_s > 0:

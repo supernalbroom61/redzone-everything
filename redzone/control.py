@@ -88,9 +88,10 @@ class Controller:
             if s.get("kind") == "samsung":
                 st = SamsungStick(s["host"], name=s.get("name", ""), model=s.get("model", ""),
                                   deeplink=s.get("deeplink") or {}, dial_origin=s.get("dial_origin", ""), dial_body=s.get("dial_body", ""),
-                                  picker_ok_s=float(s.get("picker_ok_s", 6.0)),
+                                  picker_ok_s=float(s.get("picker_ok_s", 9.0)),
+                                  prime_ok_s=float(s.get("prime_ok_s", 11.0)),
                                   picker_extra_s=float(s.get("picker_extra_s", 3.0)),
-                                  picker_ok_again_s=float(s.get("picker_ok_again_s", 5.0)),
+                                  picker_ok_again_s=float(s.get("picker_ok_again_s", 0.0)),
                                   dial_restart=bool(s.get("dial_restart", True)))
             elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),

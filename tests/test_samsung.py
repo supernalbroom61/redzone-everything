@@ -35,7 +35,8 @@ class FakeSamsung(SamsungStick):
     """A SamsungStick whose TV is in memory: REST and websocket answered here."""
     def __init__(self, visible_works=True, **kw):
         kw.setdefault("picker_ok_s", 0)
-        kw.setdefault("picker_ok_again_s", 0)   # tests that want the account page set it themselves
+        kw.setdefault("picker_ok_again_s", 0)
+        kw.setdefault("prime_ok_s", 0.01)   # tests that want the account page set it themselves
         super().__init__("192.168.1.50", name="Living room TV", **kw)
         self.screen = None
         self.sent = []
