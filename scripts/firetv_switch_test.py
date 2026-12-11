@@ -65,6 +65,24 @@ async def main() -> None:
             "Fire OS stick (most Fire TV Sticks before 2025).")
         return
     say(f"\nStick: {st.name or st.model} ({st.os}) at {st.host}")
+    apk = ROOT / "apk" / "pulse-tv.apk"
+    if apk.exists():
+        # The Pulse TV app draws the game cards and REPLAY tag over YouTube TV, and switches faster than adb.
+        say("\nInstalling the Pulse TV app on the stick and pairing it (about a minute)…")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pulse_doctor", ROOT / "scripts" / "doctor.py")
+        doctor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(doctor)
+        await doctor.agent_install(st.host, apk)
+        c = Controller(Config(), ch)
+        c.load_devices()
+        agent = next((s for s in c.sticks if s.kind == "agent" and s.host.split(":")[0] == st.host.split(":")[0]),
+                     None)
+        if agent is not None and await agent.connect():
+            st = agent
+            say("Pulse TV app paired: switching through it.")
+        else:
+            say("The Pulse TV app didn't pair; testing over adb instead (no on-screen graphics).")
     tvsetup.set_use(c.devices_path, st.host)      # Pulse drives the stick now, not the TV's own apps
     picked = []
     for k, v in ch.codes.items():
@@ -95,6 +113,15 @@ async def main() -> None:
     await st.seek_back(30, key, step_s)
     rewound = yes("Pulse asked for 30 seconds back. Did it jump back and keep playing?")
     results.append(("rewinding YouTube TV", rewound, 0.0))
+    if st.kind == "agent":
+        say("\n→ The TV graphics: game card, REPLAY tag, score strip (about 40 s, the channel doesn't change).")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pulse_demo", ROOT / "scripts" / "stick_graphics_demo.py")
+        demo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(demo)
+        await demo.main([])
+        results.append(("graphics over YouTube TV",
+                        yes("Did you see the game card, the REPLAY tag and the score strip over the video?"), 0.0))
     say("\nResults:")
     for label, ok, took in results:
         say(f"  {'✅' if ok else '❌'} {label}" + (f" ({took:.0f}s)" if took else ""))
