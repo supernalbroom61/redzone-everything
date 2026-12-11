@@ -344,6 +344,9 @@ class Decider:
         start, end = tl.last("stop_start"), tl.last("stop_end")
         if start is None or (end is not None and end.seen >= start.seen):
             return None
+        # [mid-play guard] the feed can miss the resume: a play logged after the break began proves it's over
+        if any(e.kind == "play" and e.seen > start.seen for e in list(tl.events)[-20:]):
+            return None
         return (gid, start.seen)
 
     def _long_break(self, gid: str | None) -> bool:

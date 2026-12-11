@@ -63,3 +63,11 @@ def test_clip_mode_needs_a_found_clip(dec, clock, cfg):
     d = dec.decide(_cands())
     assert d.action == "replay" and d.replay.pid == "p0"
     assert abs((dec.replay_until - clock.t) - (dec._cost("youtubetv:b") + 35)) < 0.01
+
+
+def test_a_new_play_ends_the_break_even_without_a_resume(dec, clock):
+    """The feed can miss the resume: a play logged after the break began proves play is back."""
+    _setup(dec, clock, "halftime", 3)
+    assert _run(dec, clock, 10) == ["p0"]
+    dec.timeline("a", League.NFL).events.append(Event(clock.t, "play", "kickoff", pid="k1"))
+    assert _run(dec, clock, 300, home_break=False) == []
