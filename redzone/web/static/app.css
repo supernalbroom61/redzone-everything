@@ -1502,3 +1502,34 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .slip-tick { flex: none; width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--line-2); display: grid; place-items: center; color: transparent; }
 .slip-leg.on .slip-tick { background: var(--bet, var(--accent)); border-color: transparent; color: #111; }
 .slip-game { height: 38px; margin-top: 6px; font-size: 14px; }
+
+/* bet standing + parlays */
+.bchance { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
+.bpct b { color: var(--text-1); font: 800 16px/1 var(--font-display); letter-spacing: .02em; }
+.bbar { flex: 1 1 60px; min-width: 60px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.bbar i { display: block; height: 100%; background: var(--bet, var(--accent)); border-radius: 3px; transition: width var(--t-3, .4s); }
+.bst { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.bst--good { background: color-mix(in srgb, var(--success, #2ecc71) 20%, transparent); color: var(--success-ink, #4ade80); }
+.bst--bad { background: color-mix(in srgb, var(--danger, #e5484d) 20%, transparent); color: var(--danger-ink, #ff7b7b); }
+.bst--hot { background: color-mix(in srgb, var(--gold, #f5c542) 25%, transparent); color: var(--gold, #f5c542); }
+.pdots { display: flex; gap: 5px; margin: 10px 0 2px; }
+.pd { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-2); }
+.pd--won { background: var(--success, #2ecc71); }
+.pd--lost { background: var(--danger, #e5484d); }
+.pd--push { background: var(--text-3); }
+.pd--live { background: var(--gold, #f5c542); animation: pd-pulse 1.6s ease-in-out infinite; }
+@keyframes pd-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .pd--live { animation: none; } }
+.plegs { display: grid; gap: 6px; margin-top: 10px; }
+.pleg { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surface-1); }
+.pleg .t1 { font-weight: 800; font-size: 14px; }
+.pleg .t2 { font-size: 12px; color: var(--text-3); }
+.pleg--lost { opacity: .55; }
+.pdot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line-2); }
+.pdot .ico { width: 14px; height: 14px; }
+.pleg--won .pdot { background: var(--success, #2ecc71); border-color: transparent; color: #111; }
+.pleg--lost .pdot { background: var(--danger, #e5484d); border-color: transparent; color: #fff; }
+.pleg--live .pdot { border-color: var(--gold, #f5c542); }
+.ppct { font: 800 15px/1 var(--font-display); }
+.parlay--last-leg { border-color: var(--gold, #f5c542); box-shadow: 0 0 0 1px var(--gold, #f5c542) inset; }
+.parlay--lost { opacity: .7; }

@@ -82,3 +82,122 @@ def label(g: GameState, bet: dict) -> str:
     if kind == "total":
         return f"your bet: {(bet.get('side') or 'over').title()} {line:g}{status}"
     return f"your bet: {bet.get('note') or 'prop'}"
+
+
+# --- where each bet stands, and its chance to cash --------------------------------------
+#
+# A plain-numbers model, no odds feed needed: the final margin (or total) is the current one plus what's
+# expected in the time left, give or take a normal spread that shrinks as the clock runs out.
+#   expected rest = pre-game line x time left   (the spread for margins, the O/U for totals)
+#   spread        = full-game spread of outcomes x sqrt(time left)
+# ESPN's own live win probability is used for moneylines when the feed has it.
+
+MARGIN_SD = {League.NFL: 13.5, League.NCAAF: 16.0, League.NBA: 12.0, League.NCAAM: 11.0, League.NCAAW: 12.0,
+             League.NHL: 2.2, League.MLB: 4.3, League.SOCCER: 1.7}
+TOTAL_SD = {League.NFL: 13.5, League.NCAAF: 16.0, League.NBA: 18.0, League.NCAAM: 15.0, League.NCAAW: 14.0,
+            League.NHL: 2.3, League.MLB: 4.4, League.SOCCER: 1.6}
+AVG_TOTAL = {League.NFL: 45.0, League.NCAAF: 55.0, League.NBA: 228.0, League.NCAAM: 142.0, League.NCAAW: 135.0,
+             League.NHL: 6.2, League.MLB: 8.8, League.SOCCER: 2.7}
+
+
+def _phi(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def pregame_total(g: GameState) -> float | None:
+    import re
+    m = re.search(r"O/U\s+(\d+(?:\.\d+)?)", g.odds_text or "")
+    return float(m.group(1)) if m else None
+
+
+def _left(g: GameState) -> float:
+    """Share of the game still to play: 1 before it starts, 0 at the end."""
+    if g.phase == Phase.PRE or g.phase == Phase.UNKNOWN:
+        return 1.0
+    if g.phase == Phase.POST:
+        return 0.0
+    try:
+        return max(0.02, 1.0 - progress(g))   # overtime: still a little left
+    except (KeyError, TypeError):
+        return 0.5
+
+
+def chance(g: GameState, bet: dict) -> float | None:
+    """0..1: how likely this bet cashes from here. None = can't say (props, unknown sport)."""
+    kind = bet.get("kind")
+    if kind not in ("spread", "moneyline", "total") or g.league not in MARGIN_SD:
+        return None
+    if g.phase == Phase.POST:
+        r = result(g, bet)
+        return 1.0 if r == "won" else 0.0 if r == "lost" else None
+    hs, as_ = g.home.score or 0, g.away.score or 0
+    left = _left(g)
+    line = float(bet.get("line") or 0.0)
+    if kind == "total":
+        now = hs + as_
+        pre = pregame_total(g)
+        p = progress(g) if g.phase == Phase.LIVE else 0.0
+        if pre is None:
+            pre = now / p if p >= 0.25 else AVG_TOTAL[g.league]
+        mu = now + pre * left - line
+        sd = TOTAL_SD[g.league] * math.sqrt(left)
+        over = _phi(mu / sd) if sd > 0 else (1.0 if mu > 0 else 0.0)
+        return over if (bet.get("side") or "over").lower() == "over" else 1.0 - over
+    team = (bet.get("team") or "").upper()
+    if team not in (g.home.abbr, g.away.abbr):
+        return None
+    home = team == g.home.abbr
+    if kind == "moneyline" and g.phase == Phase.LIVE and g.home_win_prob is not None:
+        return g.home_win_prob if home else 1.0 - g.home_win_prob
+    exp_home = -(g.spread or 0.0)            # spread is the home line: -3.5 = home by 3.5
+    mu_home = (hs - as_) + exp_home * left
+    mu = (mu_home if home else -mu_home) + (line if kind == "spread" else 0.0)
+    sd = MARGIN_SD[g.league] * math.sqrt(left)
+    return _phi(mu / sd) if sd > 0 else (1.0 if mu > 0 else 0.0)
+
+
+def result(g: GameState | None, bet: dict) -> str:
+    """won / lost / push once the game is over; winning / losing / even while live; pending before.
+    A result you set yourself (props) wins."""
+    if bet.get("result") in ("won", "lost", "push"):
+        return bet["result"]
+    if g is None:
+        return "pending"
+    m = margin(g, bet)
+    if g.phase == Phase.POST:
+        if m is None:
+            return "final"            # a prop: tap Hit or Miss
+        return "won" if m > 0 else "lost" if m < 0 else "push"
+    if g.phase != Phase.LIVE or m is None:
+        return "pending"
+    return "winning" if m > 0 else "losing" if m < 0 else "even"
+
+
+def american(p: float | None) -> str:
+    """Fair price for a chance: 0.6 -> -150, 0.25 -> +300."""
+    if p is None:
+        return ""
+    p = min(0.99, max(0.01, p))
+    return f"-{round(100 * p / (1 - p))}" if p >= 0.5 else f"+{round(100 * (1 - p) / p)}"
+
+
+def slip_view(legs: list[dict]) -> dict:
+    """One parlay: how many legs hit, which are still going, the chance it all cashes."""
+    st = [l["status"] for l in legs]
+    lost = st.count("lost")
+    hit = st.count("won")
+    push = st.count("push")
+    going = [l for l in legs if l["status"] not in ("won", "lost", "push")]
+    if lost:
+        p, state = 0.0, "lost"
+    elif not going:
+        p, state = 1.0, "won"
+    else:
+        ps = [l["chance"] for l in going]
+        p = math.prod(ps) if all(x is not None for x in ps) else None
+        state = "last leg" if len(going) == 1 and hit else "live" if any(l["live"] for l in going) else "pending"
+    first = legs[0]
+    return {"slip": first.get("slip"), "legs": [l["id"] for l in legs], "n": len(legs), "hit": hit, "lost": lost,
+            "push": push, "left": len(going), "state": state, "chance": None if p is None else round(p, 3),
+            "fair": american(p) if p not in (None, 0.0, 1.0) else "", "stake": first.get("stake"),
+            "to_win": first.get("to_win"), "odds": first.get("slip_odds")}

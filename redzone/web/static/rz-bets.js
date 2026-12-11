@@ -27,8 +27,11 @@ export function renderBets(root) {
     <div class="stile"><b>${odo(bets.length)}</b><span>Active</span></div>
     <div class="stile ${live ? "stile--good" : ""}"><b>${odo(live)}</b><span>Live now</span></div>
     <div class="stile ${sweating ? "stile--hot" : ""}"><b>${odo(sweating)}</b><span>Sweating</span></div></div>`;
+  const slips = arr(S && S.slips);
+  const inSlip = new Set(slips.flatMap((x) => arr(x.legs).map(String)));
+  const singles = bets.filter((b) => !inSlip.has(String(b.id)));
   const list = !S ? `<div class="skel skel--card"></div>`
-    : bets.length ? `<div class="list" data-key="bets" data-flip>${bets.map(betCard).join("")}</div>`
+    : bets.length ? `<div class="list" data-key="bets" data-flip>${slips.map((x) => slipCard(x, bets)).join("")}${singles.map(betCard).join("")}</div>`
       : `<div class="card" data-key="bets-empty">${empty("ticket", "No bets yet", "Add one and autopilot gives that game a big boost while it's close.", "", "", "bets")}</div>`;
   const fan = S && S.fantasy ? `${sec("Fantasy", { key: "sec-fan" })}${fantasyCard(S.fantasy)}` : "";
   patch(root, `${screenHead("Bets", "Money on the line jumps the queue")}${tiles}${sec("Your bets", { n: bets.length || "", key: "sec-bets" })}${list}
@@ -54,9 +57,73 @@ function betCard(b) {
       <button class="del-btn" data-act="del-bet" data-id="${attr(b.id)}" aria-label="Delete bet">${icon("trash")}</button>
     </div>
     ${rest.length ? `<div class="bet-status">${esc(rest.join(" · "))}</div>` : ""}
+    ${chanceRow(b)}
     <div class="sweat"><div class="sweat-head"><span>Sweat</span><b class="${sw >= 0.66 ? "hot" : ""}">${esc(word)}</b></div>${meter(sw * 100, { cls: "meter--sweat meter--lg", label: "Sweat" })}</div>
   </div>`;
 }
+
+/* ---------- where a bet stands: status, chance to cash, parlays ---------- */
+const ST = { won: ["Hit", "good"], lost: ["Missed", "bad"], push: ["Push", ""], winning: ["Covering", "good"], losing: ["Behind", "bad"],
+  even: ["Even", ""], pending: ["Not started", ""], final: ["Final: did it hit?", ""], "last leg": ["Last leg", "hot"], live: ["Live", "good"] };
+function stChip(st) {
+  const [t, c] = ST[st] || [st, ""];
+  return `<span class="bst bst--${c || "n"}">${esc(t)}</span>`;
+}
+const pct = (p) => `${Math.round(num(p) * 100)}%`;
+function chanceRow(b) {
+  const decided = ["won", "lost", "push"].includes(b.status);
+  const odds = b.odds != null && b.odds !== "" ? `${num(b.odds) > 0 ? "+" : ""}${esc(b.odds)}` : "";
+  if (b.status === "final") return `<div class="bchance">${stChip("final")}<span class="grow"></span>
+      <button class="chip chip--btn" data-act="bet-result" data-id="${attr(b.id)}" data-r="won">${icon("check")}Hit</button>
+      <button class="chip chip--btn" data-act="bet-result" data-id="${attr(b.id)}" data-r="lost">${icon("x")}Miss</button></div>`;
+  if (b.chance == null && !decided) return odds ? `<div class="bchance">${stChip(b.status)}<span class="dim">${odds}</span></div>` : `<div class="bchance">${stChip(b.status)}</div>`;
+  return `<div class="bchance">${stChip(b.status)}${decided ? "" : `<span class="bpct"><b>${pct(b.chance)}</b> to cash</span>
+    <span class="bbar"><i style="width:${pct(b.chance)}"></i></span>`}${odds ? `<span class="dim" title="Price you took">${odds}</span>` : ""}</div>`;
+}
+function legRow(b) {
+  const g = gameById(b.game_id);
+  const st = b.status;
+  return `<div class="pleg pleg--${attr(["won", "lost", "push"].includes(st) ? st : b.live ? "live" : "pending")}">
+    <span class="pdot" aria-hidden="true">${st === "won" ? icon("check") : st === "lost" ? icon("x") : ""}</span>
+    <span class="grow"><span class="t1 ell" style="display:block">${esc(describeBet(b))}</span>
+      <span class="t2 ell" style="display:block">${esc(b.matchup || (g && g.matchup) || "")}${g && g.phase === "live" ? ` · ${esc(status(g).text)}` : ""}</span></span>
+    ${st === "final" ? `<button class="chip chip--btn" data-act="bet-result" data-id="${attr(b.id)}" data-r="won">Hit</button><button class="chip chip--btn" data-act="bet-result" data-id="${attr(b.id)}" data-r="lost">Miss</button>`
+      : ["won", "lost", "push"].includes(st) ? stChip(st) : b.chance != null ? `<b class="ppct">${pct(b.chance)}</b>` : stChip(st)}
+  </div>`;
+}
+function slipCard(x, bets) {
+  const legs = arr(x.legs).map((id) => bets.find((b) => String(b.id) === String(id))).filter(Boolean);
+  const money = x.stake ? `$${esc(x.stake)}${x.to_win ? ` to win $${esc(x.to_win)}` : ""}` : "";
+  const head = x.state === "lost" ? "Parlay lost" : x.state === "won" ? "Parlay hit!" : x.state === "last leg" ? "One leg to go" : `${x.hit} of ${x.n} hit`;
+  return `<div class="card bet parlay parlay--${attr(String(x.state).replace(" ", "-"))}" data-key="slip:${attr(x.slip)}">
+    <div class="bet-top"><span class="pick-ic">${icon("ticket")}</span>
+      <div class="grow"><div class="bet-line">${x.n}-leg parlay${x.odds ? ` <span class="dim">${num(x.odds) > 0 ? "+" : ""}${esc(x.odds)}</span>` : ""}</div>
+        <div class="bet-sub ell">${esc(head)}${money ? ` · ${money}` : ""}</div></div>
+      <button class="del-btn" data-act="del-slip" data-slip="${attr(x.slip)}" aria-label="Delete parlay">${icon("trash")}</button></div>
+    <div class="pdots" aria-label="${attr(head)}">${legs.map((b) => `<i class="pd pd--${attr(["won", "lost", "push"].includes(b.status) ? b.status : b.live ? "live" : "pending")}"></i>`).join("")}</div>
+    ${x.state !== "lost" && x.state !== "won" && x.chance != null ? `<div class="bchance"><span class="bpct"><b>${pct(x.chance)}</b> it all cashes</span><span class="bbar"><i style="width:${pct(x.chance)}"></i></span>${x.fair ? `<span class="dim" title="Fair price right now">now ${esc(x.fair)}</span>` : ""}</div>` : ""}
+    <div class="plegs">${legs.map(legRow).join("")}</div>
+  </div>`;
+}
+ACTIONS["bet-result"] = async (el, e) => {
+  e && e.stopPropagation();
+  try {
+    const r = await api(`/api/bets/${encodeURIComponent(el.dataset.id)}/result`, { body: { result: el.dataset.r } });
+    toast((r && r.message) || "Saved", "ok");
+  } catch (err) { toast(err.message, "error"); }
+};
+ACTIONS["del-slip"] = async (el, e) => {
+  e && e.stopPropagation();
+  const ok = await confirmSheet({ title: "Delete this parlay?", body: "All its legs stop boosting their games.", ok: "Delete", danger: true, ic: "trash" });
+  if (!ok) return;
+  try {
+    await api(`/api/slips/${encodeURIComponent(el.dataset.slip)}`, { method: "DELETE" });
+    if (app.S) { const ids = new Set(arr((arr(app.S.slips).find((x) => x.slip === el.dataset.slip) || {}).legs).map(String));
+      app.S.bets = arr(app.S.bets).filter((b) => !ids.has(String(b.id))); app.S.slips = arr(app.S.slips).filter((x) => x.slip !== el.dataset.slip); }
+    toast("Parlay deleted", "ok");
+    hooks.render();
+  } catch (err) { toast(err.message, "error"); }
+};
 
 /* ---------- add-bet flow ---------- */
 function oddsFor(g) {

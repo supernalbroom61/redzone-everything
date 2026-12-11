@@ -41,7 +41,29 @@ function shiftTimes(data) {
   })(data);
 }
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const emit = () => { autoFlags(); if (H) H.state(copy(STATE)); };
+const emit = () => { autoFlags(); mockBets(); if (H) H.state(copy(STATE)); };
+/* the brain's bets_view()/slips_view(): status and chance to cash (preview: made up from the game) */
+function mockBets() {
+  const fair = (p) => (p >= 0.5 ? `-${Math.round(100 * p / (1 - p))}` : `+${Math.round(100 * (1 - p) / p)}`);
+  for (const b of STATE.bets || []) {
+    const g = byId(b.game_id);
+    b.live = !!g && g.phase === "live";
+    if (b.status == null) b.status = !g ? "pending" : g.phase === "post" ? "won" : g.phase === "live" ? (b.sweat > 0.5 ? "losing" : "winning") : "pending";
+    if (b.chance === undefined) b.chance = b.kind === "prop" ? null : b.status === "won" ? 1 : Math.max(0.08, Math.min(0.92, 0.75 - (b.sweat || 0) * 0.5));
+    b.fair = b.chance != null && b.chance > 0 && b.chance < 1 ? fair(b.chance) : "";
+  }
+  const groups = {};
+  for (const b of STATE.bets || []) if (b.slip) (groups[b.slip] = groups[b.slip] || []).push(b);
+  STATE.slips = Object.entries(groups).filter(([, v]) => v.length > 1).map(([slip, v]) => {
+    v.sort((a, c) => a.id - c.id);
+    const hit = v.filter((b) => b.status === "won").length, lost = v.filter((b) => b.status === "lost").length;
+    const going = v.filter((b) => !["won", "lost", "push"].includes(b.status));
+    const p = lost ? 0 : going.reduce((acc, b) => acc * (b.chance == null ? 0.5 : b.chance), 1);
+    return { slip, legs: v.map((b) => b.id), n: v.length, hit, lost, left: going.length, chance: Math.round(p * 1000) / 1000,
+      fair: p > 0 && p < 1 ? fair(p) : "", state: lost ? "lost" : !going.length ? "won" : going.length === 1 && hit ? "last leg" : "live",
+      stake: v[0].stake, to_win: v[0].to_win, odds: v[0].slip_odds };
+  });
+}
 /* the brain's engine.auto_on(): would Auto switch to this game by itself? */
 function mockChOf(g) { const [a, ...r] = String((g.where && g.where.target) || "").split(":"); const x = r.join(":"); return g.channel || (a === "youtubetv" ? (x.startsWith("st") ? "sundayticket" : x) : a === "prime" ? x || "prime" : a); }
 function mockInGroup(g, groups) {
@@ -309,17 +331,20 @@ export async function mockApi(path, { method, body } = {}) {
     const legs = [{ kind: "spread", game_id: g1.id, team: g1.home.abbr, line: -3.5, side: "", note: "", odds: -110, matchup: g1.matchup }];
     if (g2) legs.push({ kind: "total", game_id: g2.id, team: "", line: 221.5, side: "under", note: "", odds: -110, matchup: g2.matchup });
     legs.push({ kind: "prop", game_id: null, team: "", line: 49.5, side: "over", note: "Jalen Hurts 50+ Rushing Yards", odds: null, matchup: "" });
-    return { ok: true, message: `Found ${legs.length} bets (1 without a game today)`, slip: { legs, stake: 10, to_win: 45, parlay: true, odds: null } };
+    return { ok: true, message: `Found ${legs.length} bets (1 without a game today)`, slip: { legs, stake: 10, to_win: 45, parlay: true, odds: 450 } };
   }
   if (path === "/api/bets/slip") {
     const legs = (b.slip && b.slip.legs) || [];
+    const pickedOk = (b.pick || []).filter((i) => legs[i] && legs[i].game_id).length;
+    const slipId = b.slip && b.slip.parlay && pickedOk > 1 ? "s" + Date.now() : null;
     let n = 0;
     for (const i of b.pick || []) {
       const l = legs[i];
       if (!l || !l.game_id) continue;
       const g = byId(l.game_id);
       const bet = { id: Date.now() % 100000 + i, game_id: l.game_id, matchup: g ? g.matchup : "", kind: l.kind, team: l.team || "", line: l.line,
-        side: l.side || "", note: l.kind === "prop" ? l.note : "", sweat: g && g.phase === "live" ? 0.45 : 0 };
+        side: l.side || "", note: l.kind === "prop" ? l.note : "", sweat: g && g.phase === "live" ? 0.45 : 0,
+        slip: slipId, odds: l.odds, stake: b.slip.stake, to_win: b.slip.to_win, slip_odds: slipId ? b.slip.odds : null };
       bet.label = "your bet: " + betText(bet);
       STATE.bets.unshift(bet);
       n++;
@@ -336,6 +361,17 @@ export async function mockApi(path, { method, body } = {}) {
     STATE.bets.unshift(bet);
     emit();
     return { ok: true, message: "Bet added — I'll prioritize the sweat" };
+  }
+  if ((x = path.match(/^\/api\/bets\/(\d+)\/result/))) {
+    const t = STATE.bets.find((q) => String(q.id) === x[1]);
+    if (t) t.status = b.result || "final";
+    emit();
+    return { ok: true, message: b.result === "won" ? "Marked as a hit" : "Marked as a miss" };
+  }
+  if ((x = path.match(/^\/api\/slips\/(\w+)/))) {
+    STATE.bets = STATE.bets.filter((t) => t.slip !== x[1]);
+    emit();
+    return { ok: true, message: "Parlay removed" };
   }
   if ((x = path.match(/^\/api\/bets\/(\d+)/))) {
     STATE.bets = STATE.bets.filter((t) => String(t.id) !== x[1]);

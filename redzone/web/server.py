@@ -408,6 +408,15 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         pick = body.get("pick")
         chosen = [legs[i] for i in pick if isinstance(i, int) and 0 <= i < len(legs)] if isinstance(pick, list) else legs
         n = 0
+        import uuid
+        ok_legs = [l for l in chosen if l.get("game_id")]
+        slip_id = uuid.uuid4().hex[:10] if (slip.get("parlay") and len(ok_legs) > 1) else None
+
+        def num(v):
+            try:
+                return float(v) if v not in (None, "") else None
+            except (TypeError, ValueError):
+                return None
         for leg in chosen:
             if not leg.get("game_id") or leg.get("kind") not in ("spread", "moneyline", "total", "prop"):
                 continue
@@ -418,14 +427,35 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
                 line = None
             if leg["kind"] in ("spread", "total") and line is None:
                 continue
+            odds = num(leg.get("odds"))
             engine.store.add_bet(str(leg["game_id"]), leg["kind"], str(leg.get("team") or "").upper(), line,
-                                 str(leg.get("side") or ""), betslip.leg_note(leg, slip))
+                                 str(leg.get("side") or ""), betslip.leg_note(leg, slip), slip=slip_id,
+                                 odds=int(odds) if odds is not None else None, stake=num(slip.get("stake")),
+                                 to_win=num(slip.get("to_win")),
+                                 slip_odds=int(num(slip.get("odds"))) if slip_id and num(slip.get("odds")) else None)
             n += 1
         if not n:
             return {"ok": False, "message": "Nothing to add: pick a game for each bet"}
         engine.decide()
         engine.broadcast()
         return {"ok": True, "message": f"Added {n} bet{'s' if n != 1 else ''} — I'll follow the sweat"}
+
+    @app.post("/api/bets/{bet_id}/result")
+    async def bet_result(bet_id: int, body: dict, engine: Engine = Depends(current)):
+        """For props (and anything Pulse can't settle): you say Hit, Miss or Push."""
+        r = str(body.get("result") or "")
+        if r not in ("won", "lost", "push", ""):
+            return {"ok": False, "message": "Hit, Miss or Push"}
+        engine.store.set_bet_result(bet_id, r or None)
+        engine.decide()
+        engine.broadcast()
+        return {"ok": True, "message": {"won": "Marked as a hit", "lost": "Marked as a miss", "push": "Marked as a push"}.get(r, "Cleared")}
+
+    @app.delete("/api/slips/{slip_id}")
+    async def del_slip(slip_id: str, engine: Engine = Depends(current)):
+        engine.store.remove_slip(slip_id)
+        engine.broadcast()
+        return {"ok": True, "message": "Parlay removed"}
 
     @app.delete("/api/bets/{bet_id}")
     async def del_bet(bet_id: int, engine: Engine = Depends(current)):

@@ -717,10 +717,15 @@ class Engine:
             g = self.merger.games.get(b["game"])
             if not g:
                 continue
-            s = betlib.sweat(g, b)
+            s = self._bet_sweat(g, b)
             if s >= sweat.get(g.game_id, 0):
                 sweat[g.game_id] = s
-                labels[g.game_id] = betlib.label(g, b)
+                lab = betlib.label(g, b)
+                if b.get("slip") and s > 0 and len(self._slip_mates(b)) > 1:
+                    others = [o for o in self._slip_mates(b) if o["id"] != b["id"]]
+                    if all(betlib.result(self.merger.games.get(o["game"]), o) in ("won", "push") for o in others):
+                        lab = lab.replace("your bet:", "last leg of your parlay:")
+                labels[g.game_id] = lab
         fan = {}
         fm = self.fantasy
         if fm is not None and fm.starters:
@@ -1387,7 +1392,7 @@ class Engine:
             "health": {"sources": list(self.source_status.values()), "sticks": self.control.status(),
                        "tv": {"state": "unknown"}, "race": self.merger.race_summary(),
                        "adb": self.control.adb_ok},
-            "bets": self.bets_view(), "feedback": self.store.feedback_counts(),
+            "bets": (bv := self.bets_view()), "slips": self.slips_view(bv), "feedback": self.store.feedback_counts(),
             "fantasy": self._fantasy_view(),
             "follow": self._follow_view(),
             "fpl": self._fpl_view(),
@@ -1527,11 +1532,40 @@ class Engine:
         out = []
         for b in self.store.bets():
             g = self.merger.games.get(b["game"])
+            p = betlib.chance(g, b) if g else None
             out.append({"id": b["id"], "game_id": b["game"], "matchup": g.matchup if g else "game not found",
                         "kind": b["kind"], "team": b["team"], "line": b["line"], "side": b["side"],
                         "note": b["note"], "label": betlib.label(g, b) if g else "",
-                        "sweat": round(betlib.sweat(g, b), 2) if g else 0.0})
+                        "sweat": round(self._bet_sweat(g, b), 2) if g else 0.0,
+                        "status": betlib.result(g, b), "live": bool(g and g.phase == Phase.LIVE),
+                        "chance": None if p is None else round(p, 3), "fair": betlib.american(p),
+                        "odds": b.get("odds"), "slip": b.get("slip"), "stake": b.get("stake"),
+                        "to_win": b.get("to_win"), "slip_odds": b.get("slip_odds"), "result": b.get("result")})
         return out
+
+    def slips_view(self, bets: list[dict] | None = None) -> list[dict]:
+        """Parlays: the bets that share a slip, with how many legs are left and the chance it cashes."""
+        groups: dict[str, list[dict]] = {}
+        for b in bets if bets is not None else self.bets_view():
+            if b.get("slip"):
+                groups.setdefault(b["slip"], []).append(b)
+        return [betlib.slip_view(sorted(v, key=lambda x: x["id"])) for v in groups.values() if len(v) > 1]
+
+    def _bet_sweat(self, g, b: dict) -> float:
+        """A bet's sweat, knowing its parlay: a dead parlay doesn't sweat; the last leg sweats extra."""
+        s = betlib.sweat(g, b) if g.league in betlib.UNIT else 0.0
+        if not b.get("slip"):
+            return s
+        others = [o for o in self._slip_mates(b) if o["id"] != b["id"]]
+        st = [betlib.result(self.merger.games.get(o["game"]), o) for o in others]
+        if "lost" in st:
+            return 0.0
+        if others and all(x in ("won", "push") for x in st):
+            return min(1.0, s * 1.3 + 0.15) if g.phase == Phase.LIVE else s
+        return s
+
+    def _slip_mates(self, b: dict) -> list[dict]:
+        return [o for o in self.store.bets() if o.get("slip") == b.get("slip")]
 
     def channels_view(self) -> dict:
         from redzone.channels import PRETTY

@@ -235,6 +235,12 @@ def parse_slip(text: str, games: list) -> dict:
     odds = None
     if len(legs) == 1:
         odds = legs[0].get("odds")
+    else:
+        for ln in lines:      # the parlay's price is on its header: "3 Leg Parlay +596", "SGP +450"
+            if re.search(r"parlay|same game|\bsgp\b|\d+[- ]?(?:leg|pick)", ln, re.I):
+                odds = _odds_in(ln)
+                if odds is not None:
+                    break
     m = re.search(r"\b(\d{1,2})[- ]?(?:leg|pick|team)\b", t, re.I)
     parlay = len(legs) > 1 or bool(re.search(r"\bparlay|same game|sgp\b", t, re.I))
     if stake and to_win is None and payout:

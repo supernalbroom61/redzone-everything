@@ -35,6 +35,11 @@ class Store:
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(bets)")}
+        for col, typ in (("slip", "TEXT"), ("odds", "INTEGER"), ("stake", "REAL"), ("to_win", "REAL"),
+                         ("result", "TEXT"), ("slip_odds", "INTEGER")):
+            if col not in have:   # older databases: add the parlay / price columns
+                self._db.execute(f"ALTER TABLE bets ADD COLUMN {col} {typ}")
         self._lock = threading.Lock()
 
     def _x(self, sql: str, args: tuple = ()):
@@ -76,13 +81,23 @@ class Store:
         return {("up" if v > 0 else "down"): n for v, n in cur.fetchall()}
 
     # bets
-    def add_bet(self, game: str, kind: str, team: str, line: float | None, side: str, note: str) -> int:
-        cur = self._x("INSERT INTO bets (created, game, kind, team, line, side, note) VALUES (?,?,?,?,?,?,?)",
-                      (time.time(), game, kind, team, line, side, note))
+    def add_bet(self, game: str, kind: str, team: str, line: float | None, side: str, note: str,
+                slip: str | None = None, odds: int | None = None, stake: float | None = None,
+                to_win: float | None = None, slip_odds: int | None = None) -> int:
+        cur = self._x("INSERT INTO bets (created, game, kind, team, line, side, note, slip, odds, stake, to_win, slip_odds) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (time.time(), game, kind, team, line, side, note, slip, odds, stake, to_win, slip_odds))
         return cur.lastrowid
 
+    def set_bet_result(self, bet_id: int, result: str | None) -> None:
+        self._x("UPDATE bets SET result=? WHERE id=?", (result or None, bet_id))
+
+    def remove_slip(self, slip: str) -> None:
+        self._x("UPDATE bets SET active=0 WHERE slip=?", (slip,))
+
     def bets(self, active_only: bool = True) -> list[dict]:
-        cur = self._x("SELECT id, created, game, kind, team, line, side, note, active FROM bets"
+        cur = self._x("SELECT id, created, game, kind, team, line, side, note, active, slip, odds, stake, to_win, "
+                      "result, slip_odds FROM bets"
                       + (" WHERE active=1" if active_only else "") + " ORDER BY created DESC")
         cols = [c[0] for c in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
