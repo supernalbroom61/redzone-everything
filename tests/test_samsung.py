@@ -51,6 +51,12 @@ class FakeSamsung(SamsungStick):
             return {"_status": 404}
         if method == "POST":
             self.screen = app
+            self.sent.append(("rest_open", app))
+            return {}
+        if method == "DELETE":
+            if self.screen == app:
+                self.screen = None
+            self.sent.append(("rest_close", app))
             return {}
         return {"id": app, "running": app == self.screen,
                 "visible": (app == self.screen) if self.visible_works else False}
@@ -88,10 +94,26 @@ def test_prime_opens_the_app_and_yttv_without_deep_links_fails_honestly():
         await tv.connect()
         await tv.identify()
         r = await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
-        assert r.ok and tv.sent[-1] == ("run_app", PRIME, "NATIVE_LAUNCH", "")
+        assert r.ok and tv.sent[-1] == ("rest_open", PRIME)          # "none" opens over REST by default
+        await tv.view("https://app.primevideo.com", PRIME, style="none+deep")
+        assert tv.sent[-1] == ("run_app", PRIME, "DEEP_LINK", "")
+        await tv.view("https://app.primevideo.com", PRIME, style="none+native")
+        assert tv.sent[-1] == ("run_app", PRIME, "NATIVE_LAUNCH", "")
         r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
         assert not r.ok and "can't jump" in r.out
     run(go())
+
+
+def test_close_first_then_jump():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "path+close"})
+        await tv.connect()
+        await tv.identify()
+        tv.screen = YTTV
+        r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert r.ok
+        assert tv.sent[-2:] == [("rest_close", YTTV), ("run_app", YTTV, "DEEP_LINK", "watch/AbCdEfGhIjK")]
+    run(go())   # closing waits 1.5s for the TV
 
 
 def test_foreground_home_and_tvs_that_dont_say():

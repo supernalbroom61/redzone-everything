@@ -14,7 +14,7 @@ remote presses, report what a video is playing or whether it's paused. So:
   - heads-up and Stay are on the phone only; back-off works on "you opened another app / went home"
 
 Which deep-link format each app accepts on YOUR TV is found by scripts/samsung_probe.py and saved in
-data/devices.json ("deeplink": {"youtubetv": "url" | "path" | "v" | "none"}).
+data/devices.json ("deeplink": {"youtubetv": "path+close", "prime": "none+rest"}; see view()).
 """
 from __future__ import annotations
 
@@ -260,28 +260,49 @@ class SamsungStick:
         except Exception:
             pass
 
+    async def close_app(self, app_id: str) -> bool:
+        """Ask the TV to close an app (so the next deep link starts it fresh). False if it's still running."""
+        await self._rest("DELETE", f"/api/v2/applications/{app_id}", timeout=6)
+        await asyncio.sleep(1.5)
+        st = await self.app_status(app_id)
+        return not (st or {}).get("running")
+
     async def view(self, url: str, package: str, style: str | None = None) -> RunResult:
-        """Open the app on this link. The deep-link style per app comes from the probe."""
+        """Open the app on this link. style is what the probe found works on this TV, tokens joined by "+":
+        the link format (url | path | v | none), then optionally "close" (close the app first: some TVs ignore
+        a link sent to an app that's already open) or "home" (press Home first), and for "none" the way to
+        open the app: rest | deep | native."""
         t0 = time.monotonic()
         role = next((r for r, p in self.packages.items() if p == package), "")
         style = style or self.deeplink.get(role, "url")
-        meta = deep_link_meta(style, url)
+        tokens = style.split("+")
+        meta = deep_link_meta(tokens[0], url)
         if meta is None and role == "youtubetv":
             # the probe found this TV can't jump to a channel: don't pretend we switched
             return RunResult(False, "this TV can't jump YouTube TV channels (see scripts/samsung_probe.py)",
                              time.monotonic() - t0)
+        if "close" in tokens:
+            await self.close_app(package)
+        elif "home" in tokens:
+            await self.key("KEY_HOME")
+            await asyncio.sleep(1.5)
+        opener = next((t for t in tokens[1:] if t in ("rest", "deep", "native")), "rest")
         try:
             if meta:
                 await self._ws_call(lambda tv: tv.run_app(package, "DEEP_LINK", meta))
-            else:
+            elif opener == "deep":
+                await self._ws_call(lambda tv: tv.run_app(package, "DEEP_LINK", ""))
+            elif opener == "native":
                 await self._ws_call(lambda tv: tv.run_app(package, "NATIVE_LAUNCH", ""))
+            else:
+                raise RuntimeError("open over REST")
         except Exception as e:
-            # websocket refused (not allowed yet?): REST can still open the app, without the link
+            # REST opens the app too (no link); it's also the fallback when the websocket refuses
             d = await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)
             if d is None or "_status" in d:
                 return RunResult(False, f"couldn't open the app: {e}", time.monotonic() - t0)
             self._launched[package] = time.time()
-            return RunResult(True, "opened the app (no deep link: allow Pulse on the TV)", time.monotonic() - t0)
+            return RunResult(True, "opened the app" + (" (no deep link)" if meta else ""), time.monotonic() - t0)
         self._launched[package] = time.time()
         return RunResult(True, f"launched {style}", time.monotonic() - t0)
 

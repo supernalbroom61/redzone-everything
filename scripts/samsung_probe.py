@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import ipaddress
 import json
+import re
 import socket
 import sys
 import time
@@ -34,7 +35,11 @@ from redzone.channels import PRETTY, ChannelMap, parse_yttv_link  # noqa: E402
 from redzone.tuners.samsung import TIZEN_APPS, SamsungStick, deep_link_meta  # noqa: E402
 
 DEVICES = ROOT / "data" / "devices.json"
-STYLES = ["url", "path", "v"]     # deep-link formats to try, most likely first
+# Ways to jump YouTube TV to a channel, most likely first. "+close": close the app before each jump
+# (some TVs ignore a link sent to an app that's already open); "+home": press Home first.
+STYLES = ["path+close", "url+close", "v+close", "path+home"]
+# Ways to open Prime Video with no link: over the TV's REST API, or the websocket's two launch types.
+OPENERS = ["none+rest", "none+deep", "none+native"]
 for _f in (sys.stdout, sys.stderr):
     try:
         _f.reconfigure(encoding="utf-8", errors="replace")
@@ -95,8 +100,16 @@ async def find_tv() -> tuple[str, dict] | None:
     return found[0] if found else None
 
 
+NAME_OK = re.compile(r"^[a-z0-9]{2,20}$")
+
+
 def get_links(ch: ChannelMap) -> list[tuple[str, str]]:
     """Two YouTube TV channels to test with: from saved links, or pasted now."""
+    junk = [k for k in ch.codes if not NAME_OK.match(k)]
+    for k in junk:                       # e.g. a link typed where the name goes
+        ch.codes.pop(k)
+    if junk:
+        ch.save()
     have = [(k, v) for k, v in ch.codes.items() if v]
     if len(have) >= 2 and ask(f"Use your saved channels {PRETTY.get(have[0][0], have[0][0])} and "
                               f"{PRETTY.get(have[1][0], have[1][0])} for the test?") == "y":
@@ -106,14 +119,19 @@ def get_links(ch: ChannelMap) -> list[tuple[str, str]]:
     1. Open tv.youtube.com in a browser and sign in.
     2. Click LIVE at the top. Click a channel's logo (say ESPN): it starts playing.
     3. Copy the address from the address bar (it looks like tv.youtube.com/watch/AbCdEfGhIjK?…).
-  Do that for two different channels.""")
+  Do that for two different channels. For each, type its short name first, then paste the link.""")
     out = []
     while len(out) < 2:
-        name = input(f"\n  Channel {len(out) + 1} name (e.g. espn, cbs, fox, nbc, tnt): ").strip().lower().replace(" ", "")
-        link = input("  Paste its link: ").strip()
-        code = parse_yttv_link(link)
-        if not name or not code:
-            say("  That doesn't look like a YouTube TV watch link. Try again.")
+        name = input(f"\n  Channel {len(out) + 1}: its short name, like espn or fs1 (not the link): ").strip().lower().replace(" ", "")
+        if "youtube" in name or "/" in name:
+            say("  That's the link. First type the channel's short name, like espn.")
+            continue
+        if not NAME_OK.match(name):
+            say("  Use letters and numbers only, like espn, fs1, cbs.")
+            continue
+        code = parse_yttv_link(input(f"  Now paste the {name.upper()} link: ").strip())
+        if not code:
+            say("  That doesn't look like a YouTube TV watch link (tv.youtube.com/watch/…). Try again.")
             continue
         ch.codes[name] = code
         ch.save()
@@ -124,6 +142,7 @@ def get_links(ch: ChannelMap) -> list[tuple[str, str]]:
 async def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ip", help="the TV's IP address (Settings → General → Network → Network Status)")
+    ap.add_argument("--only", choices=["yttv", "prime"], help="test just YouTube TV or just Prime Video")
     a = ap.parse_args()
 
     say("\nPulse · Samsung TV test\n")
@@ -184,28 +203,40 @@ async def main() -> None:
     if not tv.packages.get("youtubetv"):
         say("  Install YouTube TV from the TV's Apps store, then run this again.")
 
-    results: dict[str, str] = {}
-    if tv.packages.get("youtubetv"):
+    d = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
+    prev = next((x for x in d.get("sticks", []) if x.get("host") == ip), {})
+    results: dict[str, str] = dict(prev.get("deeplink") or {})   # keep what an earlier run found
+
+    if tv.packages.get("youtubetv") and a.only != "prime":
         say("\n4. YouTube TV channels")
         ch = ChannelMap()
         (n1, c1), (n2, c2) = get_links(ch)
         p1, p2 = PRETTY.get(n1, n1.upper()), PRETTY.get(n2, n2.upper())
         app = tv.packages["youtubetv"]
+        closes = await tv.close_app(app)
+        say(f"  (Closing YouTube TV from here {'works' if closes else 'does NOT work'} on this TV.)")
+        say("  Each try: YouTube TV closes, reopens on one channel, then the other. About 30 seconds a try.")
         style_ok = None
-        for i, style in enumerate(STYLES, 1):
-            say(f"\n  Try {i} of {len(STYLES)}: opening YouTube TV on {p1}…")
+        styles = STYLES if closes else ["path+home", "url+home", "v+home"]
+        for i, style in enumerate(styles, 1):
+            say(f"\n  Try {i} of {len(styles)}: opening YouTube TV on {p1}…")
             r = await tv.view(f"https://tv.youtube.com/watch/{c1}", app, style=style)
             if not r.ok:
                 say(f"    couldn't open it: {r.out}")
                 continue
-            await asyncio.sleep(9)
-            a1 = ask(f"Is YouTube TV playing {p1} now? (n = some other channel or a menu)", "yn")
+            await asyncio.sleep(10)
+            a1 = ask(f"Is YouTube TV playing {p1} now? (n = another channel, a menu, or the home screen)", "yn")
             if a1 != "y":
                 continue
             say(f"  Now switching to {p2}…")
             await tv.view(f"https://tv.youtube.com/watch/{c2}", app, style=style)
-            await asyncio.sleep(9)
-            if ask(f"Did it switch to {p2}?", "yn") == "y":
+            await asyncio.sleep(10)
+            if ask(f"Is it on {p2} now?", "yn") != "y":
+                continue
+            say(f"  And back to {p1}…")
+            await tv.view(f"https://tv.youtube.com/watch/{c1}", app, style=style)
+            await asyncio.sleep(10)
+            if ask(f"Back on {p1}?", "yn") == "y":
                 style_ok = style
                 break
         if style_ok:
@@ -225,17 +256,38 @@ async def main() -> None:
             say("  ⚠️  This TV doesn't say which app is on screen: Auto can't notice you took over the TV.\n"
                 "     Use Pause on the phone when you want the TV to yourself.")
 
-    if tv.packages.get("prime"):
+    if tv.packages.get("prime") and a.only != "yttv":
         say("\n6. Prime Video")
-        await tv.view("https://app.primevideo.com", tv.packages["prime"], style="none")
-        await asyncio.sleep(8)
-        if ask("Did Prime Video open?", "yn") == "y":
+        ids = [tv.packages["prime"]] + [i for i in TIZEN_APPS["prime"] if i != tv.packages["prime"]]
+        found = None
+        for app_id in ids:
+            if app_id != tv.packages["prime"] and await tv.app_status(app_id) is None:
+                continue
+            for i, how in enumerate(OPENERS, 1):
+                await tv.close_app(app_id)
+                await tv.key("KEY_HOME")
+                await asyncio.sleep(2)
+                say(f"  Try {i}: opening Prime Video ({app_id}, {how.split('+')[1]})…")
+                r = await tv.view("https://app.primevideo.com", app_id, style=how)
+                if not r.ok:
+                    say(f"    couldn't: {r.out}")
+                    continue
+                await asyncio.sleep(8)
+                if ask("Did Prime Video open?", "yn") == "y":
+                    found = (app_id, how)
+                    break
+            if found:
+                break
+        if found:
+            tv.packages["prime"] = found[0]
+            results["prime"] = found[1]
             say("  ✅ For Thursday Night Football, Auto opens Prime; pick the game once with the remote.\n"
                 "     Going back to Prime later usually picks up where it was.")
-        results["prime"] = "none"
+        else:
+            results["prime"] = "none+rest"
+            say("  ⚠️  Prime didn't open any of those ways. Tell Claude; meanwhile open Prime with the remote.")
 
-    d = json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
-    others = [s for s in d.get("sticks", []) if s.get("host") != ip]
+    others = [x for x in d.get("sticks", []) if x.get("host") != ip]
     d["sticks"] = [{"kind": "samsung", "host": ip, "name": tv.name, "model": tv.model,
                     "packages": tv.packages, "deeplink": results, "tested": time.strftime("%Y-%m-%d %H:%M")}] + others
     d["tv"] = {"ip": ip, "name": info.get("name"), "model": info.get("modelName"), "os": info.get("OS")}
