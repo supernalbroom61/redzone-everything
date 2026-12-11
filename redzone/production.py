@@ -1,0 +1,117 @@
+"""TV graphics for the Pulse app on a Fire TV / Google TV stick: what the viewer sees around each cut.
+
+The brain decides WHAT to show; the stick draws it over YouTube TV in its own overlay window (no split
+screen, no second app). These functions only build the words; Controller.graphic() sends them.
+
+Graphics (POST /overlay with a "kind", see android/.../Graphics.kt):
+  bumper   lower-third card while the next game loads ("RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11")
+  live     the stream is up: the bumper hangs on a beat, then animates out; also ends a REPLAY bug
+  replay   corner bug while a rewound play is on screen ("REPLAY · Daniels 35-yd TD to McLaurin")
+  scorebug small persistent score + "next up" strip (setting agent.scorebug)
+  headsup  countdown card before Auto switches ("Up next · KC @ BUF · 5")
+  clear    take graphics down (what: all | replay | scorebug | bumper | headsup)
+"""
+from __future__ import annotations
+
+from redzone.models import GRIDIRON, REGULATION, GameState, League, Phase
+
+MAX = 90   # characters per line on the card; the stick clips too
+
+
+def _ord(n: int) -> str:
+    return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
+
+
+def _clip(s: str, n: int = MAX) -> str:
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def clock(g: GameState) -> str:
+    """'Q4 2:11', 'OT 0:45', 'P3 5:02', '83\\'', 'Bot 9'; the feed's own text when the clock isn't known."""
+    if g.phase != Phase.LIVE:
+        return g.status_text
+    if g.league == League.SOCCER and g.situation.minute is not None:
+        add = f"+{g.situation.added}" if g.situation.added else ""
+        return f"{g.situation.minute}{add}'"
+    if g.league == League.MLB and g.period:
+        return f"{'Top' if g.half == 'top' else 'Bot'} {g.period}"
+    if g.period is None or g.league in (League.SOCCER, League.GOLF, League.MLB):
+        return g.status_text
+    reg = REGULATION.get(g.league, 4)
+    prefix = "P" if g.league == League.NHL else ("H" if g.league == League.NCAAM else "Q")
+    per = f"OT{g.period - reg if g.period - reg > 1 else ''}" if g.period > reg else f"{prefix}{g.period}"
+    if g.clock_s is None:
+        return per
+    m, s = divmod(int(g.clock_s), 60)
+    return f"{per} {m}:{s:02d}"
+
+
+def score(g: GameState) -> str:
+    """'WSH 24 · PHI 27' (away first, like the matchup)."""
+    if g.league == League.GOLF:
+        return ""
+    a, h = g.away, g.home
+    if a.score is None or h.score is None:
+        return g.matchup
+    return f"{a.abbr} {a.score} · {h.abbr} {h.score}"
+
+
+def situation(g: GameState) -> str:
+    """The down and distance in football, the power play in hockey, outs in baseball; '' if nothing special."""
+    s = g.situation
+    if g.league in GRIDIRON and s.possession and s.down:
+        dist = "Goal" if s.goal_to_go else str(s.distance or "")
+        line = f"{s.possession} {_ord(s.down)} & {dist}".rstrip(" &")
+        if s.yards_to_goal is not None:
+            opp = g.home.abbr if s.possession == g.away.abbr else g.away.abbr
+            ytg = int(s.yards_to_goal)
+            line += f" at {opp} {ytg}" if ytg <= 50 else f" at {s.possession} {100 - ytg}"
+        return line
+    if g.league == League.NHL:
+        if s.empty_net:
+            return f"{s.empty_net} goalie pulled"
+        if s.power_play:
+            return f"{s.power_play} power play" + (f" ({s.strength})" if s.strength else "")
+    if g.league == League.MLB and s.outs is not None:
+        on = sum(1 for r in (s.runners or ()) if r)
+        return f"{s.outs} out" + (f" · {on} on" if on else "")
+    return ""
+
+
+def red_zone(g: GameState) -> bool:
+    s = g.situation
+    return g.league in GRIDIRON and bool(s.possession) and s.yards_to_goal is not None and s.yards_to_goal <= 20
+
+
+TITLES = {"crunch": "CRUNCH TIME", "chase": "LIVE LOOK", "must_see": "MUST SEE", "home": "BACK TO THE GAME",
+          "return": "BACK TO THE GAME", "break_visit": "LIVE LOOK", "user": "NOW SHOWING", "live": "BACK TO LIVE",
+          "replay": "REPLAY", "start": "KICKING OFF", "better": "LIVE"}
+
+
+def bumper(g: GameState | None, kind: str = "", fallback: str = "") -> dict:
+    """The lower-third card for a cut to this game. kind is the decider's switch kind."""
+    if g is None:
+        name = fallback or "NFL RedZone"
+        return {"title": "NFL RED ZONE" if "redzone" in name.lower().replace(" ", "") else "LIVE",
+                "line": name, "meta": "", "score": ""}
+    title = "REPLAY" if kind == "replay" else ("RED ZONE" if red_zone(g) else TITLES.get(kind, "LIVE"))
+    sit = situation(g)
+    return {"title": title, "line": _clip(sit or g.matchup), "meta": clock(g),
+            "score": score(g) if g.league != League.GOLF else _clip(g.event_name or g.home.name)}
+
+
+def replay(label: str, g: GameState | None, why: str = "") -> dict:
+    """The REPLAY corner bug: the play itself, and which game."""
+    return {"title": "REPLAY", "line": _clip(label, 70), "meta": g.matchup if g else "", "sub": _clip(why, 50)}
+
+
+def scorebug(g: GameState | None, nxt: GameState | None = None) -> dict | None:
+    if g is None or g.league == League.GOLF:
+        return None
+    return {"score": score(g), "meta": clock(g), "sub": f"NEXT · {nxt.matchup}" if nxt else ""}
+
+
+def fallback_text(d: dict) -> str:
+    """One line, for anything that only reads text (logs, an older agent app)."""
+    return " · ".join(x for x in (d.get("title"), d.get("line"), d.get("meta")) if x)

@@ -55,7 +55,9 @@ class ControlService : AccessibilityService() {
 
     fun screenText(): String {
         val out = ArrayList<String>()
-        val roots = try { windows.mapNotNull { it.root } } catch (e: Exception) { emptyList() }
+        // Our own graphics over the video are not the streaming app's screen: never read them back.
+        val roots = try { windows.mapNotNull { it.root }.filter { it.packageName != packageName } }
+            catch (e: Exception) { emptyList() }
         (roots.ifEmpty { listOfNotNull(rootInActiveWindow) }).forEach { collect(it, out, 0) }
         return out.filter { it.isNotBlank() }.joinToString(" | ")
     }

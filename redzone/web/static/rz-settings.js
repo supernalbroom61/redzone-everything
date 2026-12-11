@@ -498,11 +498,30 @@ function sharingCard() {
     ${sw("shortcuts", "Remote shortcuts", "Hold ▶❚❚ on the Fire TV remote to pause or resume Auto. Hold ⏩ to skip the game. Short presses work as usual.")}
     <div class="set-r set-r--col"><div class="t1">Heads-up before switching</div><div class="t2">A banner on the TV says where it's going. Press Back on the remote, or Stay on this phone, to stay.</div>
       ${seg([[0, "Off"], [3, "3 s"], [5, "5 s"], [8, "8 s"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 3, 5, 8].includes(heads) ? heads : 5), { act: "remote-heads", label: "Heads-up before switching" })}</div>
+    ${tvGraphicsRows()}
     <div class="set-r"><div class="grow"><div class="t1">Phone alerts</div><div class="t2">${alertsSupported() ? "When a game you care about starts and Auto isn't switching to it: tap to add it." : "This browser can't show alerts here. You'll still see the card on Now."}</div></div>
       ${alertsSupported() ? (alertsOn() ? `<button class="btn btn--sm btn--ghost" data-act="alerts-off">Turn off</button>` : `<button class="btn btn--sm" data-act="alerts-on">${icon("bell")}Turn on</button>`) : ""}</div>
     <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the Pulse app on a Fire TV stick (not adb). On a Samsung TV, the heads-up and Stay are on this page..</div>
   </div>`;
 }
+/* TV graphics drawn by the Pulse app on a Fire TV / Google TV stick (agent.*); a Samsung TV can't draw over the video. */
+function tvGraphicsRows() {
+  const g = (k, d) => { const v = cfg(`agent.${k}`); return v === undefined || v === null ? d : v !== false; };
+  const sw = (k, d, title, body) => `<div class="set-r"><div class="grow"><div class="t1">${title}</div><div class="t2">${body}</div></div>
+    <label class="switch"><input type="checkbox" data-change="agent-toggle" data-k="${k}" ${g(k, d) ? "checked" : ""} aria-label="${attr(title)}"><span></span></label></div>`;
+  return sw("bumper", true, "Game card on each switch", "On a Fire TV stick: a broadcast-style card (\"RED ZONE · WSH 1st &amp; Goal at PHI 4\") covers the moment the next game loads.")
+    + sw("scorebug", false, "Score strip on the TV", "On a Fire TV stick: a small score and what's up next in the corner, all the time.");
+}
+CHANGES["agent-toggle"] = async (el) => {
+  const k = el.dataset.k;
+  const names = { bumper: "Game card on each switch", scorebug: "Score strip on the TV" };
+  try {
+    const r = await api("/api/settings", { body: { changes: { agent: { [k]: el.checked } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(`${names[k] || k}: ${el.checked ? "on" : "off"}`, "ok"); vibrate(10);
+    await loadSettings(true); rerender();
+  } catch (e) { toast(e.message, "error"); }
+};
 async function saveRemote(changes, msg) {
   try {
     const r = await api("/api/settings", { body: { changes: { remote: changes } } });

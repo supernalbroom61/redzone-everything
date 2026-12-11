@@ -47,6 +47,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "remote.resume_after_min": (0, 240),
     "remote.heads_up_s": (0, 15),
     "channel_sharing.refresh_h": (1, 168),
+    "agent.bumper_s": (0.5, 5),
     "score": (-100, 100),
     "decider": (0, 1000),
 }

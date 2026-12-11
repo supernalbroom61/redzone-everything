@@ -111,7 +111,7 @@ class MainActivity : Activity() {
         fun mark(k: String) = if (p.optBoolean(k)) "✅" else "❌"
         checks.text = "${mark("accessibility")}  Accessibility (press through prompts, read the screen)\n" +
             "${mark("notifications")}  Notification access (see what's playing)\n" +
-            "${mark("overlay")}  Draw over other apps (fantasy banner, open games from the background)\n"
+            "${mark("overlay")}  Draw over other apps (game graphics and banners, open games from the background)\n"
     }
 
     private fun open(action: String, data: Uri? = null) {

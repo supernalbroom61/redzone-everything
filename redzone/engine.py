@@ -16,6 +16,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from redzone import bets as betlib
+from redzone import production
 from redzone import views
 from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channel_key, channel_label, describe,
                               redzone_on)
@@ -80,6 +81,7 @@ class Engine:
         self.fpl_dir: dict = {}      # FPL player id -> FplPlayer (shared directory, from bootstrap-static)
         self._fpl_memo = None
         self._follow_seen: deque = deque(maxlen=600)   # (game, play) already announced
+        self._scorebug_sent: tuple[dict | None, float] = (None, 0.0)   # the TV score strip as last sent
         self._follow_memo: dict[str, str] = {}         # play id -> label, kept so a play stays tagged
         self.boosted: set[str] = set()
         self.skipped: dict[str, float] = {}   # game -> skip expires at
@@ -858,6 +860,7 @@ class Engine:
             self.store.decision(d)
             self._last_logged_reason = d.reason
         self._check_popins()
+        self._scorebug()
         if d.action in ("switch", "replay") and d.target:
             self._act(d, before, cands)
         else:
@@ -1181,9 +1184,44 @@ class Engine:
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
             self.broadcast()
         def go():
-            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before))
+            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before),
+                                show=self._show(d.target, d.kind, d.replay if d.action == "replay" else None))
         if not self.tv.hold(d.target, before, go):
             go()
+
+    def _show(self, gid: str | None, kind: str = "", replay: Missed | None = None) -> dict | None:
+        """The TV graphics for a cut to this game (a stick with the Pulse app only; see redzone/production.py):
+        the bumper while it loads and, for a rewound replay, the REPLAY bug for as long as the replay runs."""
+        if not self.control.graphics_on():
+            return None
+        g = self.merger.games.get(gid or "")
+        show: dict = {}
+        if self.cfg.get("agent.bumper", True):
+            b = production.bumper(g, kind, self._name(gid))
+            if replay is not None:     # the cut itself: which play is coming
+                b.update(title="REPLAY", line=production._clip(replay.label), meta=g.matchup if g else "")
+            show["bumper"] = b
+        if replay is not None and self.cfg.get("agent.replay_bug", True):
+            show["replay"] = production.replay(replay.label, g, getattr(replay, "why", ""))
+            left = self.decider.replay_until - time.time() if self.decider.replaying is replay else 0
+            show["replay_s"] = max(8.0, min(left + 5, 120.0)) if left > 0 else 40.0
+        return show or None
+
+    def _scorebug(self) -> None:
+        """The optional score strip on the TV (agent.scorebug): sent when it changes, refreshed every minute."""
+        want = None
+        if self.cfg.get("agent.scorebug", False) and self.control.live_control and self.control.graphics_on():
+            d = self.last_decision
+            nxt = self.merger.games.get(getattr(d, "want", None) or "") if d else None
+            want = production.scorebug(self.merger.games.get(self.decider.current or ""), nxt)
+        last, at = self._scorebug_sent
+        if want == last and (want is None or time.time() - at < 60):
+            return
+        self._scorebug_sent = (want, time.time())
+        if want is None:
+            self.control.graphic("clear", what="scorebug")
+        else:
+            self.control.graphic("scorebug", 90, **want)
 
     def _start_st_scan(self) -> tuple[bool, str]:
         codes = self.channels.st_codes
@@ -1427,7 +1465,8 @@ class Engine:
         if replay:
             d = self.delays.get(target or "unknown")
             back = replay.back_s(time.time(), d.mu, PLAY_LEN_S.get(self.merger.games[gid].league, 8))
-        self.control.submit(target, back, lambda out: self.broadcast())
+        self.control.submit(target, back, lambda out: self.broadcast(),
+                            show=self._show(gid, "replay" if replay else "user", replay))
 
     def _calibrate(self) -> tuple[bool, str]:
         """You tapped "I just saw it": match the tap to the play that just aired on your screen."""

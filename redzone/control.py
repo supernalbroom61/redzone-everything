@@ -31,6 +31,11 @@ from redzone.tuners.tuners import TUNERS, TuneResult
 from redzone.tv import SamsungTV
 
 log = logging.getLogger(__name__)
+
+
+def kind_supported(st) -> bool:
+    """The stick draws TV graphics (a Pulse app new enough to list them; Samsung and adb never do)."""
+    return bool(getattr(st, "graphics", None)) and hasattr(st, "graphic")
 DEVICES = Path(__file__).resolve().parent.parent / "data" / "devices.json"
 MAX_SAFE_WAIT_S = 25.0   # how long a flip may wait for a safe moment before giving up
 
@@ -73,6 +78,7 @@ class Controller:
         self.on_app: str | None = None           # the app the TV is on after our last tune (youtubetv, prime, ...)
         self.busy_until = 0.0                    # tuning, or just finished: the stick's screen is ours to move
         self.note = ""
+        self._held = None                        # the stick holding a bumper up while its stream loads
 
     # --- devices -----------------------------------------------------------------
 
@@ -185,18 +191,22 @@ class Controller:
     # --- actions -----------------------------------------------------------------
 
     def submit(self, target: str | None, replay_back_s: float | None = None, on_done=None,
-               may_cut: Callable[[], bool] | None = None) -> None:
-        """Fire-and-forget; the newest command wins."""
+               may_cut: Callable[[], bool] | None = None, show: dict | None = None) -> None:
+        """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut)."""
         if self._task and not self._task.done():
             self._task.cancel()
         self.busy_until = float("inf")
-        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut))
+        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show))
 
-    async def _run(self, target, replay_back_s, on_done, may_cut) -> None:
+    async def _run(self, target, replay_back_s, on_done, may_cut, show=None) -> None:
         async with self._lock:
             try:
-                out = await self.execute(target, replay_back_s, may_cut)
+                out = await self.execute(target, replay_back_s, may_cut, show=show)
             except asyncio.CancelledError:
+                # A newer command took over: it brings its own bumper, but never leave this one held up.
+                if show and self._held is not None:
+                    asyncio.get_running_loop().create_task(self._graphic(self._held, "clear", what="bumper"))
+                self._held = None
                 raise
             except Exception as e:  # never let a tuner bug kill the app
                 log.exception("tune crashed")
@@ -261,7 +271,7 @@ class Controller:
                               float(self.cfg.get("replay.seek_step_s", 10)))
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
-                      may_cut: Callable[[], bool] | None = None) -> Outcome:
+                      may_cut: Callable[[], bool] | None = None, show: dict | None = None) -> Outcome:
         t0 = time.time()
         if not target:
             return Outcome(False, None, 0.0, "no channel for this game", True)
@@ -271,22 +281,26 @@ class Controller:
             self.on_target = target
             return Outcome(True, target, 0.0, why, True, time.time())
         if self.two_stick:
-            out = await self._execute_two(target, replay_back_s, may_cut, t0)
+            out = await self._execute_two(target, replay_back_s, may_cut, t0, show)
             if out is not None:
                 return out
-        return await self._execute_one(target, replay_back_s, t0)
+        return await self._execute_one(target, replay_back_s, t0, show)
 
-    async def _execute_one(self, target, replay_back_s, t0) -> Outcome:
+    async def _execute_one(self, target, replay_back_s, t0, show=None) -> Outcome:
         if self.on_target == target and replay_back_s is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
-        res = await self._tune(self.main, target, replay_back_s)
+        st = self.main
+        await self._show_cut(st, show)
+        res = await self._tune(st, target, replay_back_s)
         if not res.ok:
+            await self._cut_failed(st, show)
             self._blackout_check(target, res)
             return Outcome(False, target, time.time() - t0, res.error + " | " + "; ".join(res.steps[-3:]), False)
+        await self._cut_landed(st, show, replay_back_s)
         self.on_target = None if replay_back_s else target
         return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time())
 
-    async def _execute_two(self, target, replay_back_s, may_cut, t0) -> Outcome | None:
+    async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None) -> Outcome | None:
         hid = self.hidden
         if hid is None:
             return None
@@ -305,11 +319,17 @@ class Controller:
             waited += 0.5
         if may_cut is not None and not may_cut():
             return Outcome(False, target, time.time() - t0, "no safe moment to cut — kept the current game", False)
+        old = self.main
+        await self._show_cut(hid, show)     # drawn on the stick that's about to be on screen
         if not await self._flip_to(hid):
+            await self._cut_failed(hid, show)
             self.two_stick_ok = False
             self.note = f"Two-stick mode off: couldn't switch TV input ({self.tv.last_error or 'unknown'})"
             log.warning(self.note)
             return None  # fall back to single-stick for this command
+        await self._cut_landed(hid, show, replay_back_s)
+        if show and old is not None and old is not hid:
+            await self._graphic(old, "clear", what="all")   # it goes on standby: nothing left over for next time
         old_target = self.on_target
         self.active = self.sticks.index(hid)
         self.on_target = None if replay_back_s else target
@@ -322,6 +342,54 @@ class Controller:
         if await stick.cec_wake():
             return True
         return await self.tv.set_input(self.hdmi.get(stick.host, "HDMI1"))
+
+    # --- TV graphics (the Pulse app on a stick draws them over the video; see redzone/production.py) ------
+
+    def graphics_on(self, st=None) -> bool:
+        st = st if st is not None else self.main
+        return (st is not None and getattr(st, "kind", "") in ("agent", "relay") and bool(self.cfg.get("agent.overlay", True))
+                and kind_supported(st))
+
+    async def _graphic(self, st, kind: str, seconds: float = 0.0, **fields) -> bool:
+        if not self.graphics_on(st):
+            return False
+        try:
+            return await st.graphic(kind, seconds, **fields)
+        except Exception as e:     # a graphic never gets in the way of a switch
+            log.debug("graphic %s failed: %s", kind, e)
+            return False
+
+    def graphic(self, kind: str, seconds: float = 0.0, **fields) -> None:
+        """Fire-and-forget, on the TV in use; only when Pulse is really driving it (not in dry run)."""
+        st = self.main
+        if not self.live_control or not self.graphics_on(st):
+            return
+        asyncio.get_running_loop().create_task(self._graphic(st, kind, seconds, **fields))
+
+    async def _show_cut(self, st, show: dict | None) -> None:
+        """The bumper goes up as the switch starts and stays (dimming the picture) until the new stream plays."""
+        b = (show or {}).get("bumper")
+        if not b or not self.graphics_on(st):
+            return
+        if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 1.5)), hold=True,
+                               hold_s=45, dim=bool(self.cfg.get("agent.dim", True)), **b):
+            self._held = st
+
+    async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None) -> None:
+        """The stream is up (and rewound, for a replay): let the bumper go, put the REPLAY bug up or take it down."""
+        if not show or not self.graphics_on(st):
+            return
+        self._held = None
+        r = show.get("replay")
+        if replay_back_s and r:
+            await self._graphic(st, "replay", float(show.get("replay_s") or 30), **r)
+        else:
+            await self._graphic(st, "live")      # also ends any REPLAY bug: we're back to live
+
+    async def _cut_failed(self, st, show: dict | None) -> None:
+        if show and self.graphics_on(st):
+            self._held = None
+            await self._graphic(st, "clear", what="bumper")
 
     def announce(self, text: str, seconds: float = 8.0) -> None:
         """A banner over the video (agent sticks only; dry run too, it doesn't change the channel)."""
