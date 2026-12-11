@@ -139,10 +139,15 @@ function leagueBlock(lg, list) {
   const k = LG_GROUP[lg] || lg, on = list.filter(isOn).length, gOn = groupsOf().has(k);
   const live = list.filter((g) => phase(g) === "live").sort((a, b) => (b.on_now - a.on_now) || num(b.score) - num(a.score));
   const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time, 9e12) - num(b.start_time, 9e12));
-  return `<div class="al-lg-h" data-key="alh:${lg}"><span class="al-lg">${leagueImg(lg)}</span>
-      <div class="grow"><b>${esc(LEAGUE_NAME[lg] || lg.toUpperCase())}</b><small>${on} of ${list.length} on${live.length ? ` · ${live.length} live` : ""}</small></div>
-      <span class="al-all">All</span>${sw("al-grp", `data-g="${k}"`, gOn, `Every ${LEAGUE_NAME[lg] || lg} game`)}</div>
-    <div class="al-list">${[...live, ...later.slice(0, 12)].map(row).join("")}</div>`;
+  const seen = app.ui.alLg = app.ui.alLg || {};
+  const open = lg in seen ? seen[lg] : live.length > 0;   // leagues with live games start open; tap to open or close any
+  const name = LEAGUE_NAME[lg] || lg.toUpperCase();
+  return `<div class="al-lg-h ${open ? "open" : ""}" data-key="alh:${lg}">
+      <button class="al-lg-tog" data-act="al-lg" data-lg="${lg}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} the ${attr(name)} games">
+        <span class="al-lg-chev">${icon(open ? "chevron-down" : "chevron-right")}</span><span class="al-lg">${leagueImg(lg)}</span>
+        <span class="grow"><b>${esc(name)}</b><small>${on} of ${list.length} on${live.length ? ` · ${live.length} live` : ""}</small></span></button>
+      <span class="al-all">All</span>${sw("al-grp", `data-g="${k}"`, gOn, `Every ${name} game`)}</div>
+    ${open ? `<div class="al-list">${[...live, ...later.slice(0, 12)].map(row).join("")}</div>` : ""}`;
 }
 
 function autoSheet() {
@@ -167,6 +172,8 @@ function autoSheet() {
       ${grpRow("myteams", "users", "My teams", "Teams and players you follow")}
     </div>
     <div class="al-head"><h4>Games by league</h4><small>${on} of ${list.length} on</small></div>
+    ${lgs.length > 1 ? (() => { const seen = app.ui.alLg || {}, anyOpen = lgs.some((lg) => (lg in seen ? seen[lg] : by[lg].some((g) => phase(g) === "live")));
+      return `<button class="al-lgs" data-act="al-lgs" data-v="${anyOpen ? 0 : 1}">${icon(anyOpen ? "minus" : "plus")}${anyOpen ? "Close all leagues" : "Open all leagues"}</button>`; })() : ""}
     ${lgs.map((lg) => leagueBlock(lg, by[lg])).join("") || `<p class="muted al-empty">No games today.</p>`}
     <p class="al-foot">Tap a game's channel to change where it's watched. Star a game on the Scores tab to make it Must watch.</p>`;
 }
@@ -195,6 +202,16 @@ CHANGES["al-grp"] = async (el) => {
   const nm = names[k] || `every ${LEAGUE_NAME[k] || (k === "ncaa" ? "NCAA" : k.toUpperCase())} game`;
   await saveChanges({ autopilot: setGroups(gs) }, `${el.checked ? "Following" : "Not following"} ${nm}`);
   refresh();
+};
+ACTIONS["al-lg"] = (el) => {
+  const seen = app.ui.alLg = app.ui.alLg || {}, lg = el.dataset.lg;
+  seen[lg] = el.getAttribute("aria-expanded") !== "true";
+  vibrate(8); refresh();
+};
+ACTIONS["al-lgs"] = (el) => {   // open or close every league at once
+  const v = el.dataset.v === "1", seen = app.ui.alLg = app.ui.alLg || {};
+  for (const g of games()) seen[g.league] = v;
+  vibrate(8); refresh();
 };
 ACTIONS["al-fan"] = () => { app.ui.alFan = !app.ui.alFan; refresh(); };
 ACTIONS["al-team"] = (el) => { app.ui.alTeam = app.ui.alTeam === el.dataset.key ? null : el.dataset.key; refresh(); };
