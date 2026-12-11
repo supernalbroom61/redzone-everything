@@ -26,9 +26,9 @@ import { checkImport, refreshChannels } from "./rz-channels.js?v=45";
 import "./rz-tvsetup.js?v=45";
 
 const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];
-const BAR = ["now", "live", "settings"];          // Watch · Scores · Setup: the only tabs in the bar
-const PARENT = { games: "live", bets: "live", follow: "settings", lab: "settings" };   // opened from a tab, with a Back button
-const BAR_NAME = { now: "Watch", live: "Scores", settings: "Setup" };
+const BAR = ["now", "live", "bets", "settings"];  // Watch · Scores · Bets · Setup: the only tabs in the bar
+const PARENT = { games: "live", follow: "settings", lab: "settings" };   // opened from a tab, with a Back button
+const BAR_NAME = { now: "Watch", live: "Scores", bets: "Bets", settings: "Setup" };
 const SCREENS = { now: renderNow, live: renderLive, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
 const scrollY = {};
 const $ = (id) => document.getElementById(id);

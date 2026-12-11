@@ -1,4 +1,4 @@
-/* Pulse — Scores: everything besides running the TV, on one page. Fantasy, your bets (with Scan a slip),
+/* Pulse — Scores: everything besides running the TV, on one page. Fantasy, a short list of your bets (the Bets tab has the rest),
    big plays, live games, top players, Fantasy Premier League and your sports. The full Bets and Games
    screens open from here (with a Back button). */
 
@@ -17,7 +17,6 @@ export function renderLive(root) {
     fantasyBoard(S),
     S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
     betsBlock(S),
-    `<div class="sc-scan" data-key="sc-scan"><button class="btn btn--sm" data-act="slip-open">${icon("camera")}Scan a bet slip</button><button class="btn btn--sm btn--ghost" data-go="bets">All bets</button></div>`,
     bigPlays(S),
     liveGames(),
     topPlayers(S),

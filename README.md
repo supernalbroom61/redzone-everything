@@ -25,13 +25,13 @@ No banners on the TV and no remote shortcuts; the phone does the heads-up and St
 so going back to a game takes seconds. While your game is in its finish, a big play elsewhere pops up
 as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
 
-**The phone app has 3 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
+**The phone app has 4 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
 - **Watch**: the game on the TV, **Change game** and **Stay here**, what's up next and the big plays you missed.
   The **cast button** (top left) picks which TV Pulse drives (`POST /api/tv/use`, saved as `"use"` in
   `devices.json`). Pause, Remote, TV view, Pick which games, Show it more, Never show this game, Fix the channel and
   the votes are under **More controls**.
-- **Scores**: fantasy, bets (Scan a bet slip), big plays, live games and your sports. *All bets* and *All games* open
-  the full lists.
+- **Scores**: fantasy, a short list of your bets, big plays, live games and your sports. *All games* opens the full list.
+- **Bets**: every bet and parlay with its chance to cash, Scan a bet slip, and Type it in.
 - **Setup**: a checklist (your TV, practice mode or for real, teams and players, fantasy, channels), the everyday
   switches and Sharing the TV. Everything else (leagues, how it picks, Sunday Ticket, health, Lab) is under **Advanced**.
 Older docs below still say "Settings": that is now Setup (often under Advanced).

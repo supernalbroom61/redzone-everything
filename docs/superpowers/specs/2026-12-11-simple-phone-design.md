@@ -135,6 +135,10 @@ on it. At a friend's place it is plugged into their TV and joins their Wi-Fi, an
 phone enters once. This runs through the hosted cloud server (`redzone/cloud`, already written, not yet
 online). Linked stick TVs then show up in the same "Which TV?" list. It is not part of this build.
 
+## Change after the first build (user, 2026-12-11)
+The user liked the cleaner Setup but missed betting, so **Bets is a tab again**. That makes 4 tabs: Watch, Scores,
+Bets, Setup. Scores keeps a short bets list that links to it.
+
 ## Where every old control goes
 | Today | New home |
 |---|---|
