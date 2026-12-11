@@ -4,12 +4,12 @@
    with Must watch / Auto / Skip. Fantasy: which of your teams, and which starters, to follow.
    Plus a short list of your bets, with a link to the Bets tab. */
 
-import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=47";
-import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=47";
-import { toast, confirmSheet } from "./rz-sheet.js?v=47";
-import { api } from "./rz-api.js?v=47";
-import { row, gameRow, loadFollow } from "./rz-follow.js?v=47";
-import { loadTeams, teamList } from "./rz-detail.js?v=47";
+import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=48";
+import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=48";
+import { toast, confirmSheet } from "./rz-sheet.js?v=48";
+import { api } from "./rz-api.js?v=48";
+import { row, gameRow, loadFollow } from "./rz-follow.js?v=48";
+import { loadTeams, teamList } from "./rz-detail.js?v=48";
 
 const ui = app.ui;
 ui.hq = ui.hq || {};       // search text per sport
