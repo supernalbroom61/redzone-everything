@@ -228,11 +228,11 @@ def test_by_default_the_samsung_never_opens_the_youtube_app(tmp_path):
 def test_a_samsung_that_can_rewind_replays_on_the_games_own_stream(tmp_path):
     async def go():
         e, seen = _engine(tmp_path, None, youtube_app=False)
-        tv = FakeSamsung(can_rewind=True, rewind_key="KEY_LEFT", rewind_step_s=10)
+        tv = FakeSamsung(can_rewind=True, rewind_step_s=10)
         e.control.sticks = [tv]
         assert e._rewinds()
         e._prefetch_clips()
         assert not e.decider.clip_mode
         await tv.seek_back(25, "KEYCODE_MEDIA_REWIND", 10)
-        assert tv.sent == [("key", "KEY_LEFT")] * 3 + [("key", "KEY_PLAY")]   # rounded up, then Play (no pause)
+        assert tv.sent == [("key", "KEY_REWIND")] * 3 + [("key", "KEY_PLAY")]   # rounded up, then Play (no pause)
     run(go())

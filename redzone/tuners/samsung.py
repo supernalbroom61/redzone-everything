@@ -106,7 +106,7 @@ class SamsungStick:
     picker_youtube: bool = False    # the plain YouTube app shows "Who's watching?" too: press OK after it starts
     can_rewind: bool = False        # rewinding live YouTube TV with the remote keys, once the switch test saw it work:
                                     # then a missed play is replayed on its own game's stream (switch there, rewind)
-    rewind_key: str = "KEY_LEFT"    # the key that jumps back in YouTube TV (the test tries Left, then Rewind)
+    rewind_key: str = "KEY_REWIND"  # the key that jumps back in YouTube TV (Left only pauses on the S90C)
     rewind_step_s: float = 10.0     # how far back one press goes (the test asks you)
     rewind_play: bool = True        # press Play after rewinding: YouTube TV can sit paused on the scrubber
     dial_origins_ok: dict = field(default_factory=dict)
@@ -117,12 +117,6 @@ class SamsungStick:
                                     # quick resume, checked on screen, with a fresh start if the TV doesn't show it
     resume_check_s: float = 2.5     # how long a resume gets to show the app before we start it fresh instead
     _showing: dict[str, str] = field(default_factory=dict)  # app ID -> the link it was last opened on
-    cast: bool = False              # change channel inside an open YouTube TV over the cast link (see lounge.py);
-                                    # on the S90C YouTube takes the command but the TV ignores it, so it's off
-                                    # unless the switch test sees it work ("lounge_ok" in devices.json)
-    cast_ok: bool = False           # the cast test saw it work here: then an open YouTube TV is never restarted
-    cast_theme: str = "cl"
-    _lounge: object = None
     _last_role: str = ""            # the role of the app we last opened (a "youtube" clip, a game channel...)
     close_wait_s: float = 1.5       # after asking an app to close, wait this long before checking it did
     last_resumed: float = 0.0       # when the last switch was a quick resume (for the phone's test)
@@ -370,16 +364,11 @@ class SamsungStick:
             if r is not None:
                 return r
         was_open = False
-        if ("close" not in tokens or (role == "youtubetv" and self.cast)) and (picker or self.dial_restart):
+        if "close" not in tokens and (picker or self.dial_restart):
             was_open = bool((await self.app_status(package) or {}).get("running"))
-        if was_open and role == "youtubetv" and self.cast and tokens[0] != "none":
-            # YouTube TV is open: change the channel inside it, like a phone casting. No close, no restart.
-            r = await self._cast_channel(url, package)
-            if r is not None:
-                return r
         if was_open and self.dial_restart and any(t.startswith("dial:") for t in tokens) and tokens[0] != "none":
-            # The cast link isn't working on this TV (yet): a channel sent to the open app over DIAL is
-            # ignored, but a fresh start takes it.
+            # A Samsung TV ignores a channel sent over DIAL to the open app, but a fresh start takes it.
+            # (A Fire TV Stick changes channel in place, with no restart.)
             if await self.close_app(package):
                 was_open = False
         others_closed = 0
@@ -413,35 +402,6 @@ class SamsungStick:
         """Is this app left open behind others (and brought back instead of restarted)? YouTube TV always is
         (coming back is a quick bring-to-front); every app is with quick resume on."""
         return self.resume or package == self.packages.get("youtubetv")
-
-    @staticmethod
-    def _code(url: str) -> str:
-        u = urlparse(url)
-        return u.query.split("v=", 1)[1].split("&", 1)[0] if "v=" in u.query else u.path.rstrip("/").rsplit("/", 1)[-1]
-
-    async def _cast(self, code: str) -> bool:
-        from redzone.tuners.lounge import Lounge
-        if self._lounge is None:
-            self._lounge = Lounge(self.host, "YouTubeTV", theme=self.cast_theme)
-        return await self._lounge.play(code)
-
-    async def _cast_channel(self, url: str, package: str) -> RunResult | None:
-        """Change channel in the open YouTube TV. None = the cast link didn't work and it's not known to work
-        here, so the caller may restart the app instead."""
-        t0 = time.monotonic()
-        st = await self.app_status(package) or {}
-        if not st.get("visible"):
-            await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)   # to the front, no restart
-        if await self._cast(self._code(url)):
-            self._showing[package] = url
-            self._launched[package] = time.time()
-            self.last_resumed = time.time()
-            return RunResult(True, "changed channel in the open YouTube TV", time.monotonic() - t0)
-        err = getattr(self._lounge, "last_error", "") or "the cast link didn't answer"
-        log.info("samsung cast failed: %s", err)
-        if self.cast_ok:
-            return RunResult(False, f"couldn't change channel in the open YouTube TV: {err}", time.monotonic() - t0)
-        return None
 
     async def _resume(self, package: str) -> RunResult | None:
         """Bring an app that's still open behind back to the front, on what it was showing. None = it isn't open."""
@@ -538,7 +498,7 @@ class SamsungStick:
         """Jump back in the live stream with this TV's own rewind key and step (found by the switch test)."""
         step = self.rewind_step_s or step_s
         presses = max(1, int(-(-seconds // max(step, 1))))     # round up: start just before the play
-        await self.key(*[self.rewind_key or "KEY_LEFT"] * min(presses, 18))
+        await self.key(*[self.rewind_key or "KEY_REWIND"] * min(presses, 18))
         if self.rewind_play:
             await asyncio.sleep(0.8)
             await self.key("KEY_PLAY")

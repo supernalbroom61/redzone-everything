@@ -5,8 +5,8 @@
 
 Uses what the earlier tests saved (data/devices.json) and your saved YouTube TV channels:
   channel A -> channel B (YouTube TV already open) -> Prime Video -> back to channel A, then a rewind check.
-With YouTube TV open, Pulse changes channel inside it over the cast link (no close, no restart). When you
-confirm that worked, it's saved ("lounge_ok" in data/devices.json) and Pulse never restarts an open YouTube TV.
+YouTube TV stays open behind Prime, so going back to the same channel is a quick bring-to-front. A different
+channel needs a fresh start on a Samsung TV (a Fire TV Stick changes channel in place: firetv-test.bat).
 """
 from __future__ import annotations
 
@@ -71,7 +71,6 @@ async def main() -> None:
     (a, code_a), (b, code_b) = picked
     pa, pb = PRETTY.get(a, a.upper()), PRETTY.get(b, b.upper())
     dupes = [PRETTY.get(k, k.upper()) for k, v in saved if v in (code_a, code_b) and k not in (a, b)]
-    tv.cast = True                          # always try the cast link here, whatever an earlier run saved
     say(f"\nPulse · switching like Auto on {tv.name or tv.host}")
     say(f"  YouTube TV: {tv.deeplink.get('youtubetv', '-')} · Prime: {tv.deeplink.get('prime', '-')}")
     say(f"  {pa} = {code_a} · {pb} = {code_b}")
@@ -80,11 +79,10 @@ async def main() -> None:
     say("")
 
     steps = [(f"youtubetv:{a}", f"YouTube TV on {pa}", f"YouTube TV on {pa}"),
-             (f"youtubetv:{b}", f"YouTube TV on {pb} (changing channel while it's open)", f"YouTube TV on {pb}"),
+             (f"youtubetv:{b}", f"YouTube TV on {pb}", f"YouTube TV on {pb}"),
              ("prime:tnf", "Prime Video", "Prime Video"),
              (f"youtubetv:{a}", f"back to YouTube TV, now on {pa}, from Prime", f"YouTube TV on {pa}")]
     results = []
-    cast_tries = []                         # (worked?) for every switch that went over the cast link
 
     async def step(target, label, shows):
         app, ref = c._ref(target)
@@ -98,63 +96,37 @@ async def main() -> None:
         say(f"  Pulse: {'ok' if res.ok else 'FAILED: ' + res.error} in {took:.0f}s ({how})")
         if "picked the last-used account" in how:
             say("  (a full start of the app, with Who's watching?)")
-        lounge = getattr(tv, "_lounge", None)
-        if lounge is not None and lounge.last_error:
-            say(f"  cast link: {lounge.last_error}")
-            lounge.last_error = ""
         await asyncio.sleep(3)
-        ok = yes(f"Is the TV showing {shows}?")
-        if "changed channel" in how:
-            cast_tries.append(ok)
-            if not ok:     # the TV didn't change: don't let Pulse think it's on the new channel
-                tv._showing.clear()
-        return label, ok, took, how
+        return label, yes(f"Is the TV showing {shows}?"), took
 
     for target, label, shows in steps:
-        r = await step(target, label, shows)
-        if "changed channel" in r[3] and not r[1] and tv.cast_theme == "cl":
-            say("  Trying the cast link the other way YouTube TV may want it…")
-            tv.cast_theme, tv._lounge = "up", None
-            r = await step(target, label + " (second way)", shows)
-        results.append(r[:3])
+        results.append(await step(target, label, shows))
 
     # Rewind: replays of missed plays happen on the game's own stream, like NFL RedZone's own whiparounds.
     say(f"\n→ Rewind test on {pa}. Watch the game clock or the time bar.")
     rewind = None
-    for key in ("KEY_REWIND", "KEY_LEFT"):
-        await tv.key(*[key] * 3)
-        await asyncio.sleep(0.8)
-        await tv.key("KEY_PLAY")         # Pulse presses Play after a rewind, so it doesn't sit paused
-        await asyncio.sleep(2)
-        if yes(f"Pressed {key.replace('KEY_', '').title()} 3 times, then Play. Did it jump back and keep playing?"):
-            while True:
-                got = input("  About how many seconds back in total? (e.g. 30) ").strip()
-                if got.replace(".", "", 1).isdigit() and float(got) > 0:
-                    rewind = (key, float(got) / 3)
-                    break
-            break
+    await tv.key(*["KEY_REWIND"] * 3)
+    await asyncio.sleep(0.8)
+    await tv.key("KEY_PLAY")             # Pulse presses Play after a rewind, so it doesn't sit paused
+    await asyncio.sleep(2)
+    if yes("Pressed Rewind 3 times, then Play. Did it jump back and keep playing?"):
+        while True:
+            got = input("  About how many seconds back in total? (e.g. 30) ").strip()
+            if got.replace(".", "", 1).isdigit() and float(got) > 0:
+                rewind = float(got) / 3
+                break
     results.append(("rewinding YouTube TV", rewind is not None, 0.0))
 
     say("\nResults:")
     for label, ok, took in results:
         say(f"  {'✅' if ok else '❌'} {label}" + (f" ({took:.0f}s)" if took else ""))
     path = c.devices_path
-    cast_good = bool(cast_tries) and all(cast_tries)
-    if cast_tries:
-        tvsetup.set_option(path, tv.host, "lounge_ok", cast_good)
-        if cast_good:
-            tvsetup.set_option(path, tv.host, "cast_theme", tv.cast_theme)
-            say("\nChanging channel inside the open YouTube TV works: saved. Pulse won't restart it anymore.")
-        else:
-            say("\nThe cast link didn't change the channel: saved, so a channel change restarts YouTube TV.")
-    else:
-        tvsetup.set_option(path, tv.host, "lounge_ok", False)
-        say("\nThe cast link was never used (see the 'cast link:' lines above for why).")
+    say("")
     if rewind:
         tvsetup.set_option(path, tv.host, "can_rewind", True)
-        tvsetup.set_option(path, tv.host, "rewind_key", rewind[0])
-        tvsetup.set_option(path, tv.host, "rewind_step_s", round(rewind[1], 1))
-        say(f"Rewind works ({rewind[1]:.0f} s a press): saved. Missed plays replay on their own YouTube TV stream.")
+        tvsetup.set_option(path, tv.host, "rewind_key", "KEY_REWIND")
+        tvsetup.set_option(path, tv.host, "rewind_step_s", round(rewind, 1))
+        say(f"Rewind works ({rewind:.0f} s a press): saved. Missed plays replay on their own YouTube TV stream.")
     else:
         tvsetup.set_option(path, tv.host, "can_rewind", False)
         say("Rewind didn't work: saved. Pulse switches to big plays live instead of replaying them.")

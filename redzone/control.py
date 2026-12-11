@@ -105,12 +105,8 @@ class Controller:
                                   dial_restart=bool(s.get("dial_restart", True)),
                                   picker_youtube=bool(s.get("picker_youtube", False)),
                                   resume=bool(s.get("resume", False)),
-                                  # the first cast test saved "cast_ok" wrongly on a TV it didn't work on:
-                                  # only a passed test of the fixed check ("lounge_ok") turns the cast link on
-                                  cast=bool(s.get("lounge_ok", False)), cast_ok=bool(s.get("lounge_ok", False)),
-                                  cast_theme=str(s.get("cast_theme", "cl")),
                                   can_rewind=bool(s.get("can_rewind", False)),
-                                  rewind_key=str(s.get("rewind_key", "KEY_LEFT")),
+                                  rewind_key=str(s.get("rewind_key", "KEY_REWIND")),
                                   rewind_step_s=float(s.get("rewind_step_s", 10.0)),
                                   rewind_play=bool(s.get("rewind_play", True)))
             elif s.get("kind") == "agent":

@@ -44,10 +44,9 @@ game comes back early, no new clip starts. On the Samsung, Pulse starts looking 
 clip as soon as it's missed (and every minute after), so a break only plays clips that are ready.
 No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
 (`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
-so going back to a game takes seconds. **YouTube TV is never closed once it's open:** a channel change is sent into the open app over YouTube's
-cast link (redzone/tuners/lounge.py, the way a phone casts), Prime and highlight clips open in front of it,
-and coming back brings it to the front. samsung-switch-test.bat checks this on your TV and saves `cast_ok`;
-until then a failed cast falls back to the old restart. **Replays come from the game's own YouTube TV stream**:
+so going back to a game takes seconds. **YouTube TV stays open behind Prime:** coming back to the same channel brings it to the front in seconds.
+A different channel on a Samsung TV needs a fresh start of YouTube TV (the TV ignores a channel sent to the open
+app, and YouTube's cast link doesn't work on the S90C); a Fire TV Stick changes channel in place. **Replays come from the game's own YouTube TV stream**:
 switch to it and rewind with the remote key the same test finds (`can_rewind`, `rewind_key`, `rewind_step_s`).
 The YouTube app's clips are off (`highlights.youtube_app`): they come late, and the app over YouTube TV starts
 the Samsung's split screen. Coming back from a highlight clip is always a quick resume (YouTube TV
