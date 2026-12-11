@@ -91,7 +91,9 @@ class TvWatch:
             return False
         name = self.e._name(gid)
         self.pending = {"game_id": gid, "before": before, "at": time.time() + s, "submit": submit, "matchup": name}
-        self._banner(f"Switching to {name} in {int(s)}s · press Back to stay", s, capture_back=True)
+        # The Pulse app draws this as a countdown card; older apps show the same words as a plain banner.
+        self._banner(f"Switching to {name} in {int(s)}s · press Back to stay", s, capture_back=True,
+                     kind="headsup", title=name, sub="Press BACK to stay")
         return True
 
     def stay(self, by: str = "phone") -> tuple[bool, str]:
@@ -244,9 +246,9 @@ class TvWatch:
         else:
             self._on_game_since = 0.0
 
-    def _banner(self, text: str, seconds: float, capture_back: bool = False) -> None:
+    def _banner(self, text: str, seconds: float, capture_back: bool = False, **graphic) -> None:
         st = self.stick
         if st is None or st.kind not in ("agent", "relay") or not self.e.cfg.get("agent.overlay", True):
             return
         import asyncio
-        asyncio.get_running_loop().create_task(st.overlay(text, seconds, capture_back=capture_back))
+        asyncio.get_running_loop().create_task(st.overlay(text, seconds, capture_back=capture_back, **graphic))

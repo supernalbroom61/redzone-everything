@@ -32,9 +32,11 @@ class AgentStick:
     os: str = ""
     packages: dict[str, str] = field(default_factory=dict)
     perms: dict[str, bool] = field(default_factory=dict)  # accessibility / notifications / overlay
+    graphics: set[str] = field(default_factory=set)        # TV graphics the app draws (bumper, replay, ...)
     state: str = "unknown"         # connected | offline | unauthorized | unknown
     last_ok: float = 0.0
     kind: str = "agent"
+    can_rewind: bool = True        # replays rewind the game's own live stream (never the YouTube app)
     _next_retry: float = 0.0
     _backoff: float = 10.0
     _client: httpx.AsyncClient | None = None
@@ -98,6 +100,8 @@ class AgentStick:
         self.name, self.os = known if known else (d.get("name") or self.model, d.get("os") or "")
         self.packages = {k: v for k, v in (d.get("packages") or {}).items() if v} or self.packages
         self.perms = d.get("perms") or {}
+        # Agent apps from before the TV graphics don't list any: they only draw the plain banner.
+        self.graphics = {str(k) for k in (d.get("graphics") or []) if isinstance(k, str)}
 
     async def identify(self) -> None:
         d = await self._call("GET", "/info", timeout=6)
@@ -147,10 +151,23 @@ class AgentStick:
         d = await self._call("POST", "/cec_wake", timeout=5)
         return bool(d and d.get("ok"))
 
-    async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False) -> bool:
-        """A banner over the video. capture_back: while it shows, Back is kept from the app and reported."""
-        d = await self._call("POST", "/overlay", json={"text": text, "seconds": seconds, "capture_back": capture_back},
-                             timeout=4)
+    async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False, kind: str = "",
+                      **fields) -> bool:
+        """A banner over the video. capture_back: while it shows, Back is kept from the app and reported.
+        kind (e.g. "headsup"): draw it as that TV graphic instead, if this app has it; else the plain banner."""
+        body = {"text": text, "seconds": seconds, "capture_back": capture_back}
+        if kind and kind in self.graphics:
+            body.update(_fields(fields), kind=kind)
+        d = await self._call("POST", "/overlay", json=body, timeout=4)
+        return bool(d and d.get("ok"))
+
+    async def graphic(self, kind: str, seconds: float = 0.0, **fields) -> bool:
+        """A TV graphic drawn over the video (see redzone/production.py). False if this app can't draw it,
+        so an older agent app never shows a half-made banner instead."""
+        if kind not in self.graphics:
+            return False
+        body = {"kind": kind, "seconds": seconds, **_fields(fields)}
+        d = await self._call("POST", "/overlay", json=body, timeout=4)
         return bool(d and d.get("ok"))
 
     async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
@@ -160,3 +177,8 @@ class AgentStick:
         if not d or "events" not in d:
             return since_ms, []
         return int(d.get("now") or since_ms), [e for e in d["events"] if isinstance(e, dict)]
+
+
+def _fields(fields: dict) -> dict:
+    """Only plain values go to the stick, and nothing empty."""
+    return {k: v for k, v in fields.items() if v not in (None, "") and isinstance(v, (str, int, float, bool))}

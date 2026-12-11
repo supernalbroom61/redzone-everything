@@ -205,7 +205,13 @@ remote:                    # sharing the TV with Auto (needs the RedZone app on 
   heads_up_s: 5            # banner on the TV before Auto switches ("press Back to stay"); 0 = off
 
 agent:                     # the RedZone app on the stick (android/): used instead of adb when set up
-  overlay: true            # banner over the video when one of your fantasy players makes a play
+  overlay: true            # draw over the video at all: fantasy banners, the heads-up and the TV graphics below
+  # TV graphics (Pulse app 0.3+ on a Fire TV / Google TV stick; a Samsung TV can't draw over the video):
+  bumper: true             # lower-third card while the next game loads ("RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11")
+  bumper_s: 1.5            # how long it stays once the new game is on screen
+  dim: true                # dim the picture while the stream loads, so the cut looks intentional
+  replay_bug: true         # "REPLAY" in the corner while a rewound play is on, gone when Pulse is back to live
+  scorebug: false          # a small score strip with what's up next, always on screen
 
 two_stick:
   enabled: true            # with two Fire OS sticks: tune the hidden one, flip the TV input at a safe moment

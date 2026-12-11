@@ -42,7 +42,7 @@ class FakeAgent:
     async def playback(self, package=None):
         return {"state": "playing", "pkg": package, "position": 1, "title": self.title}
 
-    async def overlay(self, text, seconds=8.0, capture_back=False):
+    async def overlay(self, text, seconds=8.0, capture_back=False, **graphic):
         self.banners.append((text, capture_back))
         return True
 
