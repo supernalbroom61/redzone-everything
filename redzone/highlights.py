@@ -37,6 +37,7 @@ CHANNELS = {
     "soccer": [],
 }
 RSS = "https://www.youtube.com/feeds/videos.xml?channel_id={cid}"
+WATCH = "https://www.youtube.com/watch?v={vid}"
 SEARCH = "https://www.youtube.com/results?search_query={q}&sp=CAI%253D"   # sorted by upload date
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pulse/1.0", "Accept-Language": "en-US,en;q=0.9"}
 STOP = {"the", "and", "for", "with", "from", "yard", "yd", "pass", "run", "td", "touchdown", "goal", "score", "game",
@@ -50,6 +51,7 @@ class Clip:
     title: str
     published: float
     source: str           # "rss" | "search"
+    seconds: float = 0.0  # how long the video is (0 = unknown)
 
     @property
     def target(self) -> str:
@@ -108,6 +110,33 @@ def parse_search(page: str) -> list[tuple[str, str]]:
     return out
 
 
+def _clock_s(text: str) -> float:
+    secs = 0.0
+    for part in text.split(":"):
+        if not part.strip().isdigit():
+            return 0.0
+        secs = secs * 60 + int(part)
+    return float(secs)
+
+
+def parse_lengths(page: str) -> dict[str, float]:
+    """Video id -> length in seconds, from a search results page ("lengthText": "1:02")."""
+    out = {}
+    chunks = re.split(r'"videoRenderer":\{"videoId":"', page or "")[1:]
+    for c in chunks:
+        vid = c[:11]
+        m = re.search(r'"lengthText":\{.{0,400}?"simpleText":"([\d:]+)"', c, re.S)
+        if m and re.fullmatch(r"[\w-]{11}", vid) and _clock_s(m.group(1)):
+            out[vid] = _clock_s(m.group(1))
+    return out
+
+
+def parse_length_seconds(page: str) -> float:
+    """A watch page's video length ("lengthSeconds":"42"), 0 if it isn't there."""
+    m = re.search(r'"lengthSeconds":"(\d+)"', page or "")
+    return float(m.group(1)) if m else 0.0
+
+
 class HighlightFinder:
     def __init__(self, cfg=None, client: httpx.AsyncClient | None = None):
         self.cfg = cfg
@@ -160,14 +189,21 @@ class HighlightFinder:
             q = " ".join(sorted(players)[:2] + teams[:2])
             try:
                 page = await self._get(SEARCH.format(q=urllib.parse.quote_plus(q)))
+                lengths = parse_lengths(page)
                 for vid, title in parse_search(page)[:8]:
                     s = match_score(title, teams, players)
                     if s >= 2 and (best is None or s > best[0]):
-                        best = (s, Clip(vid, title, time.time(), "search"))
+                        best = (s, Clip(vid, title, time.time(), "search", lengths.get(vid, 0.0)))
             except Exception as e:
                 self.last_error = f"search: {e}"
                 log.info("highlights: %s", self.last_error)
         clip = best[1] if best else None
+        if clip is not None and not clip.seconds:
+            # The feed doesn't say how long it is: the TV should leave when the clip ends, not on a guess.
+            try:
+                clip.seconds = parse_length_seconds(await self._get(WATCH.format(vid=clip.video_id)))
+            except Exception as e:
+                self.last_error = f"length: {e}"
         self._found[pid] = clip
         self._looked[pid] = time.time()
         return clip

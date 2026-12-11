@@ -44,7 +44,10 @@ game comes back early, no new clip starts. On the Samsung, Pulse starts looking 
 clip as soon as it's missed (and every minute after), so a break only plays clips that are ready.
 No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
 (`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
-so going back to a game takes seconds. While your game is in its finish, a big play elsewhere pops up
+so going back to a game takes seconds. Coming back from a highlight clip is always a quick resume (YouTube TV
+stays open behind the clip), checked on screen, with a fresh start if the TV doesn't show it. Each clip plays
+for its own length and a beat, so YouTube's end screen never sits on the TV, and a break fits as many clips
+as their real lengths allow. While your game is in its finish, a big play elsewhere pops up
 as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
 
 **The phone app has 4 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
@@ -356,7 +359,8 @@ Most useful knobs:
 | `replay.*` | catch-up replays: window, clip length, rewind step |
 | `replay.reel.commercial_max` | most replays in a regular commercial (2); halftime gets them all |
 | `highlights.big_at` | how important (0-100) a play must be to count as big (50) |
-| `highlights.clip_s` | how long a highlight clip plays on a TV that can't rewind (35) |
+| `highlights.clip_s` | how long a highlight clip plays when its length isn't known, on a TV that can't rewind (35) |
+| `highlights.clip_max_s` | a longer clip (a whole recap) is cut here; shorter ones end when the clip does (60) |
 | `delay.default.*` | starting stream delay per app before you calibrate |
 | `fantasy.follow.min_yards` | how long a gain by your player must be to chase/replay it (15) |
 | `replay.fantasy_bonus` | extra replay priority for your players' plays (15) |

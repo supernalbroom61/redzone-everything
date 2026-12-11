@@ -227,7 +227,8 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
 
 highlights:                # Pulse judges each play itself: score swing, late & close, lead changes, long TDs
   big_at: 50               # a play this important (0-100) counts as a big play worth catching or replaying
-  clip_s: 35               # how long a found highlight clip plays (Samsung TV, where live TV can't rewind)
+  clip_s: 35               # how long a highlight clip plays when its length isn't known (Samsung TV: no rewind)
+  clip_max_s: 60           # a longer clip (a whole recap) is cut here; shorter ones end when the clip does
 
 bets:                      # games you bet on
   follow: helps            # chase single plays: helps (plays that help your bet) | big (every big play) | off

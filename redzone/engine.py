@@ -1078,6 +1078,7 @@ class Engine:
                             clip = None
                         if clip is not None:
                             self._clips[m.pid] = clip
+                            dec.clip_len[m.pid] = self._clip_play_s(clip)
                             dec.clips_ready.add(m.pid)
                             return
                         await asyncio.sleep(60)
@@ -1092,6 +1093,15 @@ class Engine:
         for pid in [p for p in self._clips if p not in queued]:
             self._clips.pop(pid, None)
             dec.clips_ready.discard(pid)
+            dec.clip_len.pop(pid, None)
+
+    def _clip_play_s(self, clip) -> float:
+        """How long the TV stays on a clip: its own length and a beat, so YouTube's end screen never
+        sits there; a fixed guess when the length isn't known; a long package is cut at clip_max_s."""
+        secs = float(getattr(clip, "seconds", 0) or 0)
+        if secs <= 0:
+            return float(self.cfg.get("highlights.clip_s", 35))
+        return max(8.0, min(secs + 1.5, float(self.cfg.get("highlights.clip_max_s", 60))))
 
     def _rewinds(self) -> bool:
         c = self.control
@@ -1121,8 +1131,8 @@ class Engine:
             self.highlight_now = {"title": clip.title, "label": m.label, "game_id": m.game_id, "video": clip.video_id,
                                   "reason": getattr(m, "why", "")}
             tune = self.control.tune_cost("youtube") or 12.0
-            dec.replay_until = max(getattr(dec, "replay_until", 0.0) or 0.0,
-                                   time.time() + tune + float(self.cfg.get("highlights.clip_s", 35)))
+            dec.replay_until = time.time() + tune + self._clip_play_s(clip)   # back the moment the clip ends
+            dec.clip_len.pop(m.pid, None)
 
             def done(out):
                 if not out.ok and not out.dry_run:

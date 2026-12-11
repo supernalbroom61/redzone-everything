@@ -159,3 +159,48 @@ def test_clip_found_ahead_of_the_break(tmp_path):
         assert sent == ["youtube:AbCdEfGhIjK"] and seen == {}       # used the clip it already found
         assert e.highlight_now["reason"] == "go-ahead TD, 0:40 left"
     run(go())
+
+
+def test_clip_length_comes_from_search_or_the_watch_page():
+    from redzone.highlights import parse_length_seconds, parse_lengths
+    page = ('"videoRenderer":{"videoId":"AbCdEfGhIjK","title":{"runs":[{"text":"A"}]},'
+            '"lengthText":{"accessibility":{},"simpleText":"1:02"}}'
+            '"videoRenderer":{"videoId":"ZyXwVuTsRqP","title":{"runs":[{"text":"B"}]}}')
+    assert parse_lengths(page) == {"AbCdEfGhIjK": 62.0}
+    assert parse_length_seconds('..."lengthSeconds":"42",...') == 42.0 and parse_length_seconds("") == 0.0
+
+    async def go():
+        f = HighlightFinder()
+
+        async def get(url):
+            if "feeds" in url:
+                return RSS
+            assert "watch?v=AbCdEfGhIjK" in url
+            return '{"videoDetails":{"videoId":"AbCdEfGhIjK","lengthSeconds":"28"}}'
+        f._get = get
+        clip = await f.find("p1", "nfl", "Jayden Daniels pass to Terry McLaurin", ["Commanders", "Eagles"],
+                            1796950923.0 - 60)
+        assert clip.video_id == "AbCdEfGhIjK" and clip.seconds == 28.0
+    run(go())
+
+
+def test_the_tv_leaves_a_short_clip_when_it_ends(tmp_path):
+    """A 20-second clip shouldn't leave YouTube's end screen up for the rest of a fixed 35 s,
+    and the decider budgets a break with each clip's real length."""
+    async def go():
+        clip = Clip("AbCdEfGhIjK", "Daniels TD to McLaurin", time.time(), "rss", seconds=20)
+        e, _ = _engine(tmp_path, clip)
+        e.control.submit = lambda *a, **kw: None
+        m = Missed("g1", "p1", "Jayden Daniels pass to Terry McLaurin", "td", time.time() - 60, 90)
+        e.decider.queue = [m]
+        e._prefetch_clips()
+        await asyncio.sleep(0.01)
+        assert e.decider.clip_len["p1"] == 21.5      # the clip and a beat
+        e.decider.queue.remove(m)
+        e.decider.replaying = m
+        e.decider.replay_until = time.time() + 60
+        e._act_manual("g1", replay=m)
+        await asyncio.sleep(0.01)
+        tune = e.control.tune_cost("youtube") or 12.0
+        assert e.decider.replay_until < time.time() + tune + 25
+    run(go())

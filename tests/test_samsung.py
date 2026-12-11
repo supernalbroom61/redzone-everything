@@ -388,3 +388,66 @@ def test_phone_test_tries_quick_switching_and_saves_the_answer(tmp_path):
     assert r["ok"] and r["resumed"] and tv.resume is False      # only for the test
     assert c.post("/api/tv/resume", json={"on": True}).json()["ok"]
     assert tv.resume is True and json.loads(dev.read_text())["sticks"][0]["resume"] is True
+
+
+YOUTUBE = "111299001912"
+
+
+def _with_youtube(**kw):
+    """A TV that keeps apps open behind, with the plain YouTube app for highlight clips."""
+    tv = FakeMultiTasking(deeplink={"youtubetv": "v+dial:YouTubeTV"}, picker_ok_s=0.01, picker_extra_s=0.01,
+                          close_wait_s=0, **kw)
+    tv.installed.add(YOUTUBE)
+
+    async def dial(name, body="", origin=None):
+        app = YTTV if name == "YouTubeTV" else YOUTUBE
+        tv.sent.append(("dial", name, body))
+        tv.screen = app
+        tv.running.add(app)
+        return 201
+    tv.dial = dial
+    return tv
+
+
+def test_back_from_a_highlight_brings_the_game_back_without_a_restart():
+    """The clip opens in YouTube with YouTube TV still open behind, so coming back is a quick resume
+    (no close, no cold start, no "Who's watching?"), even with Faster switching off."""
+    async def go():
+        tv = _with_youtube()
+        await tv.connect()
+        await tv.identify()
+        espn = "https://tv.youtube.com/watch/AbCdEfGhIjK"
+        await tv.view(espn, YTTV)
+        await tv.view("https://www.youtube.com/watch?v=ClIpClIpClI", YOUTUBE)
+        assert YTTV in tv.running and ("rest_close", YTTV) not in tv.sent      # the game stayed open behind
+        tv.sent.clear()
+        r = await tv.view(espn, YTTV)
+        assert r.ok and "resumed" in r.out and tv.sent == [("rest_open", YTTV)]
+        # Without a clip in between, a channel change still starts fresh (resume is off).
+        tv.sent.clear()
+        await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert ("dial", "YouTubeTV", "v=ZyXwVuTsRqP") in tv.sent
+    run(go())
+
+
+def test_a_resume_the_tv_does_not_show_falls_back_to_a_fresh_start():
+    async def go():
+        tv = _with_youtube(resume_check_s=0.05)
+        await tv.connect()
+        await tv.identify()
+        espn = "https://tv.youtube.com/watch/AbCdEfGhIjK"
+        await tv.view(espn, YTTV)
+        assert await tv.foreground() == YTTV          # (the TV watcher learns this TV says what's on screen)
+        await tv.view("https://www.youtube.com/watch?v=ClIpClIpClI", YOUTUBE)
+        real = tv._rest
+
+        async def stuck(method, path, timeout=4.0):   # the TV takes the request but stays on YouTube
+            if method == "POST" and path.endswith(YTTV):
+                tv.sent.append(("rest_open", YTTV))
+                return {}
+            return await real(method, path, timeout)
+        tv._rest = stuck
+        tv.sent.clear()
+        r = await tv.view(espn, YTTV)
+        assert r.ok and "resumed" not in r.out and ("dial", "YouTubeTV", "v=AbCdEfGhIjK") in tv.sent
+    run(go())

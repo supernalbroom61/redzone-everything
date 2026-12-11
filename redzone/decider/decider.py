@@ -170,6 +170,7 @@ class Decider:
         # Break reels: one or two clips at a commercial, the whole reel at halftime.
         self.clip_mode = False             # the TV can't rewind live TV: replays are found clips (engine sets it)
         self.clips_ready: set[str] = set() # plays whose clip is found and ready to play (engine fills it)
+        self.clip_len: dict[str, float] = {}  # play id -> how long its clip runs on the TV (engine fills it)
         self._reel: tuple[tuple | None, int] = (None, 0)   # (which break, replays shown in it)
         self._screen_log: deque[tuple[float, str | None]] = deque(maxlen=400)  # (from, game | "replay" | None=black)
         self._judged: set[tuple[str, str]] = set()
@@ -331,7 +332,8 @@ class Decider:
     def _replay_cost(self, m: Missed, cands) -> float:
         x = self._replay_pool(cands).get(m.game_id)
         if self.clip_mode:   # a found clip plays at its own length, with no rewinding
-            return self._cost(x.target if x else None) + self.cfg.get("highlights.clip_s", 35)
+            return self._cost(x.target if x else None) + (self.clip_len.get(m.pid)
+                                                           or self.cfg.get("highlights.clip_s", 35))
         return self._cost(x.target if x else None) + self.cfg.get("replay.seek_s", 6) + self.cfg.get("replay.clip_s", 15)
 
     # ----- break reels ----------------------------------------------------------

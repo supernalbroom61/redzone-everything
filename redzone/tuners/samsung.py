@@ -109,7 +109,11 @@ class SamsungStick:
     resume: bool = False            # keep other apps open behind, and going back to what an app was showing just
                                     # brings it to the front (about 3 s instead of a 15-20 s restart). Turned on by the
                                     # phone's "Faster switching" test once you've seen it work on your TV.
+    resume_after_clip: bool = True  # coming back from a highlight clip (YouTube TV left open behind it) is always a
+                                    # quick resume, checked on screen, with a fresh start if the TV doesn't show it
+    resume_check_s: float = 2.5     # how long a resume gets to show the app before we start it fresh instead
     _showing: dict[str, str] = field(default_factory=dict)  # app ID -> the link it was last opened on
+    _last_role: str = ""            # the role of the app we last opened (a "youtube" clip, a game channel...)
     close_wait_s: float = 1.5       # after asking an app to close, wait this long before checking it did
     last_resumed: float = 0.0       # when the last switch was a quick resume (for the phone's test)
     ws_idle_s: float = 3.0          # reconnect before sending if the websocket sat idle this long
@@ -229,6 +233,8 @@ class SamsungStick:
         d = await self._rest("GET", f"/api/v2/applications/{app_id}")
         if not d or "_status" in d:
             return None
+        if d.get("visible"):
+            self._visible_ok = True     # this TV does say what's on screen
         return d
 
     # --- same surface as adb.Stick ----------------------------------------------------
@@ -336,7 +342,9 @@ class SamsungStick:
         style = style or self.deeplink.get(role) or ROLE_STYLE.get(role, "url")
         tokens = style.split("+")
         picker = (role in PICKER_ROLES or (role == "youtube" and self.picker_youtube)) and self.picker_ok_s > 0
-        if self.resume and self._showing.get(package) == url:
+        from_clip = self._last_role == "youtube" and role != "youtube"
+        self._last_role = role
+        if (self.resume or (self.resume_after_clip and from_clip)) and self._showing.get(package) == url:
             r = await self._resume(package)
             if r is not None:
                 return r
@@ -388,9 +396,23 @@ class SamsungStick:
         d = await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)
         if d is None or "_status" in d:
             return None
+        if not await self._shows(package):
+            log.info("samsung: %s didn't come to the front, starting it fresh", package)
+            return None
         self._launched[package] = time.time()
         self.last_resumed = time.time()
         return RunResult(True, "resumed (it was still open behind)", time.monotonic() - t0)
+
+    async def _shows(self, package: str) -> bool:
+        """After a resume: is the app on screen? A TV that never reports what's on screen is taken at its word."""
+        end = time.monotonic() + self.resume_check_s
+        while True:
+            st = await self.app_status(package) or {}
+            if st.get("visible"):
+                return True
+            if time.monotonic() >= end:
+                return not self._visible_ok
+            await asyncio.sleep(0.2)
 
     async def _open(self, url: str, package: str, style: str | None = None) -> RunResult:
         """Open the app on this link. style is what the probe found works on this TV, tokens joined by "+":
