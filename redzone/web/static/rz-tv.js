@@ -61,7 +61,7 @@ export function renderTV() {
   const clock = new Date(nowS() * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   patch(root, `
     <header class="tv-top" data-key="tv-top">
-      <div class="tv-brand">Pulse<small>${esc(m.paused ? "Paused" : m.focus_mode && m.focus_mode !== "autopilot" ? "Focus" : "Autopilot")}${live.length ? ` · ${live.length} live` : ""}</small></div>
+      <div class="tv-brand"><svg class="tv-logo" viewBox="0 0 280 110" role="img" aria-label="Pulse"><use href="#i-logo"/></svg><small>${esc(m.paused ? "Paused" : m.focus_mode && m.focus_mode !== "autopilot" ? "Focus" : "Autopilot")}${live.length ? ` · ${live.length} live` : ""}</small></div>
       <div class="tv-hint">${icon("chevron-right", "ico--xs")}Arrows to move · OK to watch · A or ≡ turns a game's Auto on/off · Back to leave</div>
       <div class="tv-clock tnum">${esc(clock)}</div>
     </header>

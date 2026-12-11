@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Pulse">
+  <!-- the app icon: a big gold P with an electric heartbeat through it, on black -->
+  <defs>
+    <linearGradient id="pm-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd76a"/><stop offset=".55" stop-color="#f4b625"/><stop offset="1" stop-color="#c98a0b"/></linearGradient>
+    <radialGradient id="pm-bg" cx=".5" cy=".62" r=".7"><stop offset="0" stop-color="#3a0508"/><stop offset="1" stop-color="#000"/></radialGradient>
+    <filter id="pm-glow" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <path id="pm-beat" d="M-2 80 H38 L43 70 L50 94 L60 48 L67 88 L72 80 H102"/>
+  </defs>
+  <rect width="100" height="100" fill="url(#pm-bg)"/>
+  <path transform="translate(15,6) scale(.8) skewX(-9)" fill="url(#pm-gold)" fill-rule="evenodd" d="M18 92 V8 H56 C76 8 88 20 88 37 C88 54 76 66 56 66 H40 V92 Z M40 27 V47 H54 C61 47 65 43 65 37 C65 31 61 27 54 27 Z"/>
+  <use href="#pm-beat" fill="none" stroke="#000" stroke-width="10" stroke-linejoin="miter"/>
+  <use href="#pm-beat" fill="none" stroke="#ff2a2a" stroke-width="5.5" stroke-linejoin="miter" filter="url(#pm-glow)"/>
+  <use href="#pm-beat" fill="none" stroke="#ffe7a8" stroke-width="1.6" stroke-linejoin="miter"/>
+</svg>
