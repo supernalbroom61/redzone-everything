@@ -389,7 +389,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         took = round(_t.monotonic() - t0)
         resumed = getattr(tv, "last_resumed", 0) >= _t.time() - took - 1 if res.ok else False
         if res.ok:
-            engine.control.on_target, engine.control.on_app = target, app_
+            engine.control.on_target, engine.control.on_app, engine.control.on_game = target, app_, None
         return {"ok": res.ok, "took": took, "resumed": bool(resumed),
                 "message": (f"Back in {took}s (it was still open)" if resumed else f"Sent in {took}s") if res.ok
                 else (res.error or "Didn't work")}

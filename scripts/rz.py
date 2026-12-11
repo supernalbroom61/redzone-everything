@@ -3,6 +3,8 @@
     .venv/bin/python scripts/rz.py tune espn          # tune YouTube TV to a channel you've linked
     .venv/bin/python scripts/rz.py link espn "<paste tv.youtube.com/watch/... link>"
     .venv/bin/python scripts/rz.py prime <GTI>        # open a Prime Video event
+    .venv/bin/python scripts/rz.py prime-find Packers Lions [nfl]   # find a live game in Prime by its teams
+    .venv/bin/python scripts/rz.py uidump             # save what uiautomator sees now (data/ui_dump_*.xml)
     .venv/bin/python scripts/rz.py now                # what the stick says is playing + on-screen text
     .venv/bin/python scripts/rz.py rewind 30          # rewind ~30s (measures how far each press goes)
     .venv/bin/python scripts/rz.py screencap          # does a screenshot capture video, or black? (DRM test)
@@ -62,6 +64,32 @@ async def main(argv: list[str]) -> None:
         res = await TUNERS["prime"].tune(st, args[0], f"prime:{args[0]}")
         print(("✅ playing" if res.ok else "❌ " + res.error), f"in {time.time() - t0:.1f}s")
         print("\n".join("   " + s for s in res.steps))
+    elif cmd == "prime-find":
+        # Teams as nicknames ("Packers") or ABBR=Nickname ("GB=Packers"); away team first, like "Packers at Lions".
+        from redzone.models import GameState, League, Team
+        if len(args) < 2:
+            sys.exit("usage: rz.py prime-find <away team> <home team> [nfl|nba|nhl|mlb]")
+
+        def team(a: str) -> Team:
+            abbr, _, name = a.partition("=") if "=" in a else ("", "", a)
+            return Team(abbr=abbr, name=name)
+        g = GameState(league=League(args[2].lower()) if len(args) > 2 else League.NFL, game_id="manual",
+                      away=team(args[0]), home=team(args[1]))
+        t0 = time.time()
+        res = await TUNERS["prime"].tune(st, "prime", "prime:prime", game=g)
+        print(("✅ playing" if res.ok else "❌ " + res.error), f"in {time.time() - t0:.1f}s")
+        print("\n".join("   " + s for s in res.steps))
+        if res.gti:
+            print("game link:", f"https://app.primevideo.com/detail?gti={res.gti}")
+    elif cmd == "uidump":
+        # For improving the Prime navigator: what the screen exposes. It holds on-screen text only
+        # (profile names included), no video; look it over before sharing it.
+        xml = await st.ui_xml()
+        out = ROOT / "data" / f"ui_dump_{time.strftime('%Y%m%d_%H%M%S')}.xml"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(xml)
+        print(f"saved {out} ({len(xml)} chars)" if xml else "uiautomator couldn't dump this screen (try again "
+              "when nothing is animating, e.g. with the preview paused)")
     elif cmd == "now":
         print("foreground:", await st.foreground())
         print("playback:  ", await st.playback())

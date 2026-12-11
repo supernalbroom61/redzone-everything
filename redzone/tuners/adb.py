@@ -197,10 +197,16 @@ class Stick:
         m = re.search(r"([\w.]+)/([\w.$]+)", r.out)
         return f"{m.group(1)}/{m.group(2)}" if m else ""
 
+    async def ui_xml(self) -> str:
+        """The current UI as uiautomator's XML (every view's text, content-desc, bounds and focus).
+        Empty when the dump fails (some screens never go idle, e.g. autoplaying previews)."""
+        r = await self.shell("rm -f /sdcard/rz_ui.xml; uiautomator dump /sdcard/rz_ui.xml >/dev/null 2>&1; "
+                             "cat /sdcard/rz_ui.xml", timeout=12)
+        return r.out if "<hierarchy" in r.out else ""
+
     async def screen_text(self) -> str:
         """All visible text in the current UI (menus, buttons, prompts). Video itself isn't text."""
-        r = await self.shell("uiautomator dump /sdcard/rz_ui.xml >/dev/null 2>&1; cat /sdcard/rz_ui.xml", timeout=12)
-        texts = re.findall(r'(?:text|content-desc)="([^"]+)"', r.out)
+        texts = re.findall(r'(?:text|content-desc)="([^"]+)"', await self.ui_xml())
         return " | ".join(t for t in texts if t.strip())
 
     async def hdmi_port(self) -> str | None:

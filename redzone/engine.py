@@ -1178,7 +1178,8 @@ class Engine:
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
             self.broadcast()
         def go():
-            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before))
+            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before),
+                                game=self.merger.games.get(d.target))
         if not self.tv.hold(d.target, before, go):
             go()
 
@@ -1256,11 +1257,11 @@ class Engine:
     def _preload_standby(self, cands: dict) -> None:
         """Two sticks: keep the hidden one on the most likely next game."""
         cur = self.decider.current
-        best = max((x for gid, x in cands.items() if gid != cur and x.target and not x.stale
+        best = max(((gid, x) for gid, x in cands.items() if gid != cur and x.target and not x.stale
                     and not self.decider.user.excluded(gid) and not x.scored.is_break),
-                   key=lambda x: x.scored.score, default=None)
+                   key=lambda p: p[1].scored.score, default=None)
         if best:
-            self.control.preload(best.target)
+            self.control.preload(best[1].target, self.merger.games.get(best[0]))
 
     # ------------------------------------------------------------------ user actions
 
@@ -1424,7 +1425,7 @@ class Engine:
         if replay:
             d = self.delays.get(target or "unknown")
             back = replay.back_s(time.time(), d.mu, PLAY_LEN_S.get(self.merger.games[gid].league, 8))
-        self.control.submit(target, back, lambda out: self.broadcast())
+        self.control.submit(target, back, lambda out: self.broadcast(), game=self.merger.games.get(gid))
 
     def _calibrate(self) -> tuple[bool, str]:
         """You tapped "I just saw it": match the tap to the play that just aired on your screen."""
