@@ -212,3 +212,21 @@ def test_presses_ok_on_the_account_page_only_after_a_cold_start():
         await tv.view("https://app.primevideo.com", PRIME)                     # Prime has no picker
         assert tv.sent[-1] == ("rest_open", PRIME)
     run(go())
+
+
+def test_dial_jump_restarts_an_open_app_then_picks_the_account():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "v+dial:YouTubeTV"}, picker_ok_s=0.01)
+        await tv.connect()
+        await tv.identify()
+
+        async def dial(name, body="", origin=None):
+            tv.sent.append(("dial", body))
+            tv.screen = YTTV
+            return 201
+        tv.dial = dial
+        tv.screen = YTTV                                   # YouTube TV is open on some channel
+        r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert r.ok
+        assert tv.sent[-3:] == [("rest_close", YTTV), ("dial", "v=AbCdEfGhIjK"), ("key", "KEY_ENTER")]
+    run(go())

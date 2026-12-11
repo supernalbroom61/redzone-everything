@@ -91,6 +91,7 @@ class SamsungStick:
     kind: str = "samsung"
     perms: dict = field(default_factory=dict)
     picker_ok_s: float = 6.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never)
+    dial_restart: bool = True       # DIAL channel jumps: close the app first if it's open (an open app ignores them)
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
@@ -299,10 +300,16 @@ class SamsungStick:
         on the TV it shows whenever the app starts from closed, with the last-used account highlighted, so
         pressing OK picks that one. If the app was already open there's no such page, and nothing is pressed."""
         role = next((r for r, p in self.packages.items() if p == package), "")
+        style = style or self.deeplink.get(role, "url")
+        tokens = style.split("+")
         picker = role in PICKER_ROLES and self.picker_ok_s > 0
         was_open = False
-        if picker and "close" not in (style or self.deeplink.get(role, "")).split("+"):
+        if "close" not in tokens and (picker or self.dial_restart):
             was_open = bool((await self.app_status(package) or {}).get("running"))
+        if was_open and self.dial_restart and any(t.startswith("dial:") for t in tokens) and tokens[0] != "none":
+            # Samsung + YouTube TV: a channel sent to the open app is ignored, but a fresh start takes it.
+            if await self.close_app(package):
+                was_open = False
         r = await self._open(url, package, style)
         if r.ok and picker and not was_open:
             await asyncio.sleep(self.picker_ok_s)
