@@ -145,3 +145,21 @@ def judge(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None
     if not why and scored:
         why = f"{_short(kind, g.league)}{', ' + _clock(g) if late else ''}"
     return max(0.0, min(100.0, v)), why[:40]
+
+
+CLOSE = {League.NFL: 8, League.NCAAF: 8, League.NBA: 7, League.NCAAM: 7, League.NCAAW: 7,
+         League.NHL: 1, League.MLB: 2, League.SOCCER: 1}
+
+
+def close_late(g: GameState) -> str:
+    """For the phone's flame: "wire" when it's down to the wire (crunch time: the moment Pulse won't
+    leave), "close" when it's late and within one score, "" otherwise. A game worth putting on."""
+    from redzone.scoring.engine import crunch_time
+    if g.phase.value != "live":
+        return ""
+    if crunch_time(g):
+        return "wire"
+    d, close = g.score_diff, CLOSE.get(g.league)
+    if d is None or close is None or not is_late(g):
+        return ""
+    return "close" if abs(d) <= close else ""

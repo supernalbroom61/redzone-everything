@@ -1,10 +1,10 @@
 /* RedZone Everything — Games screen: Scores (live / up next / final) and Teams (every team, star yours). */
 
-import { app, ACTIONS, INPUTS, store, attr, esc, num, games, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=48";
-import { patch } from "./rz-dom.js?v=48";
-import { icon, logo, leagueImg, empty, skel, seg, screenHead } from "./rz-ui.js?v=48";
-import { gameCard } from "./rz-cards.js?v=48";
-import { loadTeams, teamList } from "./rz-detail.js?v=48";
+import { app, ACTIONS, INPUTS, store, attr, esc, num, games, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=50";
+import { patch } from "./rz-dom.js?v=50";
+import { icon, logo, leagueImg, empty, skel, seg, screenHead } from "./rz-ui.js?v=50";
+import { gameCard } from "./rz-cards.js?v=50";
+import { loadTeams, teamList } from "./rz-detail.js?v=50";
 
 const ui = app.ui;
 ui.gview = store.get("gview", "scores");
@@ -48,7 +48,7 @@ function scores(all) {
   }
   const out = [];
   const head = (k, title, n, extra = "") => out.push(`<div class="sec" data-key="h:${k}"><h2>${k === "live" ? '<i class="live-dot"></i>' : ""}${esc(title)}<span class="n">${n}</span></h2>${extra}</div>`);
-  if (live.length) { head("live", "Live", live.length, `<span class="aside">Hottest first</span>`); live.forEach((g) => out.push(gameCard(g))); }
+  if (live.length) { head("live", "Live", live.length, `<span class="aside">Best first</span>`); live.forEach((g) => out.push(gameCard(g))); }
   else if (pre.length) out.push(`<div class="card idle-lite" data-key="nolive"><div class="row" style="gap:12px">${icon("clock", "ico--lg")}<div><b>Nothing live yet</b><div class="t2">Next up: ${esc(pre[0].matchup)} · ${esc(pre[0].start_time ? fmtTime(pre[0].start_time) : "soon")}</div></div></div></div>`);
   if (pre.length) { head("pre", "Up next", pre.length); pre.forEach((g) => out.push(gameCard(g))); }
   if (post.length) { head("post", "Final", post.length); post.forEach((g) => out.push(gameCard(g))); }

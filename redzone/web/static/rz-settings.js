@@ -3,18 +3,18 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=48";
-import { patch } from "./rz-dom.js?v=48";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=48";
-import { confirmSheet, toast, openSheet, sheetById } from "./rz-sheet.js?v=48";
-import { autoMode } from "./rz-auto.js?v=48";
-import { api, act } from "./rz-api.js?v=48";
-import { loadTeams, teamList } from "./rz-detail.js?v=48";
-import { showTeams } from "./rz-games.js?v=48";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=48";
-import { channelsCard, openRemote } from "./rz-channels.js?v=48";
-import { tvLine } from "./rz-tvsetup.js?v=48";
-import { loadFollow } from "./rz-follow.js?v=48";
+} from "./rz-core.js?v=50";
+import { patch } from "./rz-dom.js?v=50";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=50";
+import { confirmSheet, toast, openSheet, sheetById } from "./rz-sheet.js?v=50";
+import { autoMode } from "./rz-auto.js?v=50";
+import { api, act } from "./rz-api.js?v=50";
+import { loadTeams, teamList } from "./rz-detail.js?v=50";
+import { showTeams } from "./rz-games.js?v=50";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=50";
+import { channelsCard, openRemote } from "./rz-channels.js?v=50";
+import { tvLine } from "./rz-tvsetup.js?v=50";
+import { loadFollow } from "./rz-follow.js?v=50";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};

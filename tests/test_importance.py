@@ -127,3 +127,17 @@ def test_missed_value_ranks_clutch_first(cfg):
     # The clutch TD is worth more, so it is replayed first; the garbage TD waits in the queue.
     assert first and first.pid == "p2" and first.why == "go-ahead TD, 0:40 left"
     assert [m.pid for m in d.queue] == ["p1"] and d.queue[0].value < first.value
+
+
+def test_close_late_flags_games_worth_watching():
+    from redzone.scoring.importance import close_late
+    assert close_late(_g(League.NFL, 2, 300, 14, 10)) == ""          # close, but not late
+    assert close_late(_g(League.NFL, 4, 280, 30, 10)) == ""          # late, but a blowout
+    assert close_late(_g(League.NFL, 4, 280, 24, 20)) == "close"     # last 5 min, one score
+    assert close_late(_g(League.NFL, 4, 90, 24, 20)) == "wire"       # last 2 min, one score
+    assert close_late(_g(League.NBA, 4, 150, 101, 99)) == "wire"
+    assert close_late(_g(League.NHL, 3, 240, 2, 2)) == "close"
+    assert close_late(_g(League.MLB, 8, None, 3, 2)) == "wire"
+    g = _g(League.NFL, 4, 90, 24, 20)
+    g.phase = Phase.POST
+    assert close_late(g) == ""

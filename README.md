@@ -164,6 +164,7 @@ nothing is live it lets the Mac sleep normally.
   - the game on your TV and why (a highlight clip shows its title), with Go back · Skip · Pause · More
     (Lock, Mute, Boost, 👍/👎, "I just saw it");
   - what's next, and the queue of missed big plays (tap ▶ to replay one);
+  - a 🔥 flame on any game that is close and late (**Close late**) or down to the wire (**Down to the wire**: crunch time), on the game cards, Switch game and the Auto list, so you can spot one worth putting on;
   - a link to **Live**.
 - **Live** — scores and everything to read: fantasy scoreboard and points, your bets, big plays, top
   players, Fantasy Premier League and your sports (pick teams, players, "Any live game", Deselect all).

@@ -21,6 +21,7 @@ from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channe
                               redzone_on)
 from redzone.config import Config
 from redzone.highlights import HighlightFinder
+from redzone.scoring.importance import close_late
 from redzone.control import Controller
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
@@ -1451,6 +1452,7 @@ class Engine:
             "reason": s.reason if s else "", "tags": s.tags if s else [],
             "is_break": bool(s and s.is_break and live),
             "lock": s.lock if s and live else None, "pre_moment": s.pre_moment if s and live else None,
+            "hot": close_late(g),   # flame on the phone: "close" (late, one score) | "wire" (crunch time) | ""
             "where": {"label": getattr(w, "label", "unknown"), "confidence": getattr(w, "confidence", "unknown"),
                       "tunable": getattr(w, "tunable", False), "target": getattr(w, "target", None)},
             "odds": g.odds_text, "mine": g.involves(set((self.cfg.get("teams") or {}).get(g.league.value, []))),

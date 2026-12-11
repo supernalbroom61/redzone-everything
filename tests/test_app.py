@@ -43,7 +43,7 @@ def test_state_and_index(client):
     assert s["mode"]["dry_run"] is True
     assert len(s["games"]) > 10
     g = s["games"][0]
-    for k in ("id", "league", "home", "away", "score", "reason", "where"):
+    for k in ("id", "league", "home", "away", "score", "reason", "where", "hot"):
         assert k in g
 
 

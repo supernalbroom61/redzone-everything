@@ -261,7 +261,8 @@
     "city": "Landover, MD",
     "image": "https://a.espncdn.com/i/venues/nfl/day/3719.jpg",
     "indoor": null
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401909990",
@@ -379,7 +380,8 @@
     "city": "Washington, DC",
     "image": "https://a.espncdn.com/i/venues/nba/day/1823.jpg",
     "indoor": true
-   }
+   },
+   "hot": "close"
   },
   {
    "id": "401892990",
@@ -497,7 +499,8 @@
     "city": "Pittsburgh, PA",
     "image": "https://a.espncdn.com/i/venues/nhl/day/1837.jpg",
     "indoor": true
-   }
+   },
+   "hot": "close"
   },
   {
    "id": "401908990",
@@ -619,7 +622,8 @@
     "city": "Washington, DC",
     "image": "https://a.espncdn.com/i/venues/mlb/day/89.jpg",
     "indoor": false
-   }
+   },
+   "hot": "wire"
   },
   {
    "id": "401772694",
@@ -737,7 +741,8 @@
     "city": "Arlington, TX",
     "image": "https://a.espncdn.com/i/venues/nfl/day/3687.jpg",
     "indoor": null
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401909991",
@@ -848,7 +853,8 @@
     "city": "Denver, CO",
     "image": "https://a.espncdn.com/i/venues/nba/day/892.jpg",
     "indoor": true
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401772731",
@@ -966,7 +972,8 @@
     "city": "Minneapolis, MN",
     "image": "https://a.espncdn.com/i/venues/nfl/day/interior/5239.jpg",
     "indoor": null
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401892991",
@@ -1047,7 +1054,8 @@
     "city": "Raleigh, NC",
     "image": "https://a.espncdn.com/i/venues/nhl/day/999.jpg",
     "indoor": true
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401873036",
@@ -1156,7 +1164,8 @@
     "city": "Seattle, WA",
     "image": "https://a.espncdn.com/i/venues/nfl/day/3673.jpg",
     "indoor": false
-   }
+   },
+   "hot": ""
   },
   {
    "id": "401873990",
@@ -1231,7 +1240,8 @@
    },
    "leaders": [],
    "spotlight": null,
-   "venue": {}
+   "venue": {},
+   "hot": ""
   },
   {
    "id": "401909992",
@@ -1312,7 +1322,8 @@
     "city": "Orlando, FL",
     "image": "https://a.espncdn.com/i/venues/nba/day/3432.jpg",
     "indoor": true
-   }
+   },
+   "hot": ""
   }
  ],
  "fantasy": {

@@ -2,7 +2,7 @@
 
 import {
   attr, esc, num, clamp, hex, initials, imgTag, isDark, teamLogoUrl, leagueLogoUrl, LEAGUE_NAME, heatColor, ink,
-} from "./rz-core.js?v=48";
+} from "./rz-core.js?v=50";
 
 export const icon = (name, cls = "") => `<svg class="ico ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -106,3 +106,12 @@ export const ART = {
   plays: (s) => `<svg class="art" viewBox="0 0 160 110" aria-hidden="true">
     ${[24, 52, 80].map((y, i) => `<g opacity="${1 - i * 0.25}"><circle cx="34" cy="${y}" r="11" fill="var(--surface-3)"/><rect x="52" y="${y - 7}" width="${84 - i * 10}" height="6" rx="3" fill="var(--text-3)" opacity=".6"/><rect x="52" y="${y + 3}" width="${60 - i * 8}" height="5" rx="2.5" fill="var(--text-3)" opacity=".3"/></g>`).join("")}</svg>`,
 };
+
+/* The flame: this game is close and coming down to the end, a good one to put on.
+   g.hot from the brain: "close" (late, within one score) or "wire" (down to the wire: crunch time). */
+export function hotBadge(g, { short = false } = {}) {
+  const h = g && g.phase === "live" ? g.hot : "";
+  if (h !== "close" && h !== "wire") return "";
+  const txt = h === "wire" ? (short ? "To the wire" : "Down to the wire") : (short ? "Close" : "Close late");
+  return `<span class="hot-badge hot-badge--${h}" title="${h === "wire" ? "Down to the wire: close, in the final minutes" : "Close game, late"}">${icon("flame", "ico--xs")}<span>${txt}</span></span>`;
+}

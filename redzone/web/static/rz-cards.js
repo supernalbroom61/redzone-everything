@@ -3,10 +3,10 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=48";
-import { icon, logo, leagueImg, avatar, odo, meter, stateBadge } from "./rz-ui.js?v=48";
-import { situation, wpBar } from "./rz-viz.js?v=48";
-import { autoCtl } from "./rz-auto.js?v=48";
+} from "./rz-core.js?v=50";
+import { icon, logo, leagueImg, avatar, odo, meter, stateBadge, hotBadge } from "./rz-ui.js?v=50";
+import { situation, wpBar } from "./rz-viz.js?v=50";
+import { autoCtl } from "./rz-auto.js?v=50";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {
@@ -38,7 +38,7 @@ export function stateChips(g) {
   if (g.is_break && g.phase === "live") out.push(`<span class="chip chip--break">${icon("megaphone")}<span>Break</span></span>`);
   if (g.lock && g.phase === "live") out.push(`<span class="chip chip--locked">${icon("lock")}<span>${esc(g.lock)}</span></span>`);
   if (g.pre_moment && g.phase === "live") out.push(`<span class="chip chip--live">${icon("zap")}<span>${esc(g.pre_moment)}</span></span>`);
-  if (g.boosted) out.push(`<span class="chip chip--hot">${icon("flame")}<span>Boosted</span></span>`);
+  if (g.boosted) out.push(`<span class="chip chip--hot">${icon("zap")}<span>Boosted</span></span>`);
   if (g.muted) out.push(`<span class="chip">${icon("mute")}<span>Muted</span></span>`);
   if (g.focus) out.push(`<span class="chip chip--locked">${icon("target")}<span>Focus</span></span>`);
   if (g.stale) out.push(`<span class="chip chip--break">${icon("clock")}<span>Data delayed</span></span>`);
@@ -82,7 +82,7 @@ function golfCard(g, key) {
   const chips = stateChips(g) + tagChips(g);
   return `<article class="gc gc--${ph} gc--golf ${g.mine ? "gc--mine" : ""} ${g.on_now ? "gc--now" : ""} ${g.muted || g.auto_on === false ? "gc--muted" : ""}" ${key ? `data-key="g:${attr(g.id)}"` : ""} data-act="open-game" data-gid="${attr(g.id)}" role="button" tabindex="0" aria-label="${attr(`${g.event || g.matchup}, ${st.text}`)}">
     <i class="gc-fx"></i>
-    <header class="gc-head">${leagueImg(g.league)}<span class="gc-status ${ph === "live" ? "gc-status--live" : ""}">${esc(st.text)}</span></header>
+    <header class="gc-head">${leagueImg(g.league)}<span class="gc-status ${ph === "live" ? "gc-status--live" : ""}">${esc(st.text)}</span>${hotBadge(g)}</header>
     <div class="glf-title">${esc(g.event || g.matchup)}</div>
     ${golfRows(g, 5)}
     ${ph === "live" ? `<div class="gc-meter">${meter(g.score)}</div>` : ""}
@@ -127,7 +127,7 @@ export function gameCard(g, { key = true } = {}) {
   const statusHtml = ph === "live"
     ? `<span class="gc-status gc-status--${st.kind === "break" ? "break" : "live"}">${esc(st.text)}</span>`
     : ph === "pre" ? "" : `<span class="gc-status">${esc(st.text)}</span>`;
-  const right = ph === "live" ? ""
+  const right = ph === "live" ? hotBadge(g)
     : ph === "pre" ? `<div class="start"><b>${esc(st.clk || "TBD")}</b>${g.start_time && g.start_time - nowS() < 6 * 3600 && g.start_time > nowS() ? `<small>in <span data-countdown="${num(g.start_time)}" data-own>${esc(fmtCountdown(g.start_time))}</span></small>` : ""}</div>`
     : "";
   const chips = stateChips(g) + tagChips(g);

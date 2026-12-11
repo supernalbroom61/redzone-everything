@@ -5,10 +5,10 @@
    These replace the old Must watch / Auto / Skip buttons. The Auto list sheet (home screen) shows every game
    with its switch, plus "Every game" and "None" to start over. */
 
-import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate, LEAGUE_NAME } from "./rz-core.js?v=48";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=48";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=48";
-import { api } from "./rz-api.js?v=48";
+import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate, LEAGUE_NAME } from "./rz-core.js?v=50";
+import { icon, logo, leagueImg, hotBadge } from "./rz-ui.js?v=50";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=50";
+import { api } from "./rz-api.js?v=50";
 
 const isOn = (g) => (g.auto_on === undefined ? !g.muted : !!g.auto_on);
 
@@ -74,7 +74,7 @@ function row(g) {
     : `${logo(g.away, { size: 24 })}<b>${esc(g.away && g.away.abbr)}</b><span class="muted">@</span>${logo(g.home, { size: 24 })}<b>${esc(g.home && g.home.abbr)}</b>`;
   return `<div class="al-row ${isOn(g) ? "on" : ""}" data-key="al:${attr(g.id)}">
     <span class="al-lg">${leagueImg(g.league)}</span>
-    <div class="grow"><div class="al-teams">${name}${g.on_now ? `<span class="al-now">On TV</span>` : ""}</div>
+    <div class="grow"><div class="al-teams">${name}${g.on_now ? `<span class="al-now">On TV</span>` : ""}${hotBadge(g, { short: true })}</div>
       <div class="t2 muted ell">${live ? `<i class="live-dot"></i> ${esc(st.text || "Live")}` : esc(fmtStart(g.start_time) || st.text)}</div>
       ${chanChip(g)}</div>
     ${autoCtl(g, { label: false, star: false })}</div>`;
@@ -138,6 +138,7 @@ function fantasyBlock(S) {
 function leagueBlock(lg, list) {
   const k = LG_GROUP[lg] || lg, on = list.filter(isOn).length, gOn = groupsOf().has(k);
   const live = list.filter((g) => phase(g) === "live").sort((a, b) => (b.on_now - a.on_now) || num(b.score) - num(a.score));
+  const hot = live.filter((g) => g.hot === "close" || g.hot === "wire").length;   // the flame: close and late
   const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time, 9e12) - num(b.start_time, 9e12));
   const seen = app.ui.alLg = app.ui.alLg || {};
   const open = lg in seen ? seen[lg] : live.length > 0;   // leagues with live games start open; tap to open or close any
@@ -145,7 +146,7 @@ function leagueBlock(lg, list) {
   return `<div class="al-lg-h ${open ? "open" : ""}" data-key="alh:${lg}">
       <button class="al-lg-tog" data-act="al-lg" data-lg="${lg}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} the ${attr(name)} games">
         <span class="al-lg-chev">${icon(open ? "chevron-down" : "chevron-right")}</span><span class="al-lg">${leagueImg(lg)}</span>
-        <span class="grow"><b>${esc(name)}</b><small>${on} of ${list.length} on${live.length ? ` · ${live.length} live` : ""}</small></span></button>
+        <span class="grow"><b>${esc(name)}</b><small>${on} of ${list.length} on${live.length ? ` · ${live.length} live` : ""}${hot ? ` · <span class="al-hot">${icon("flame", "ico--xs")}${hot} close</span>` : ""}</small></span></button>
       <span class="al-all">All</span>${sw("al-grp", `data-g="${k}"`, gOn, `Every ${name} game`)}</div>
     ${open ? `<div class="al-list">${[...live, ...later.slice(0, 12)].map(row).join("")}</div>` : ""}`;
 }

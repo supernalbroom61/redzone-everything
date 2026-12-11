@@ -5,15 +5,15 @@
 import {
   app, ACTIONS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=48";
-import { patch } from "./rz-dom.js?v=48";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=48";
-import { heroCard } from "./rz-cards.js?v=48";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=48";
-import { act } from "./rz-api.js?v=48";
-import { suggestCards } from "./rz-alerts.js?v=48";
-import { tvsOf } from "./rz-tvsetup.js?v=48";
-import { autoMode } from "./rz-auto.js?v=48";
+} from "./rz-core.js?v=50";
+import { patch } from "./rz-dom.js?v=50";
+import { icon, logo, avatar, empty, skel, sec, seg, ART, hotBadge } from "./rz-ui.js?v=50";
+import { heroCard } from "./rz-cards.js?v=50";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=50";
+import { act } from "./rz-api.js?v=50";
+import { suggestCards } from "./rz-alerts.js?v=50";
+import { tvsOf } from "./rz-tvsetup.js?v=50";
+import { autoMode } from "./rz-auto.js?v=50";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -246,7 +246,7 @@ function changeSheet() {
     <span class="pick-ic">${icon(ic)}</span><span class="grow"><span class="t1" style="display:block">${esc(t)}</span><span class="t2" style="display:block">${esc(sub)}</span></span><span class="tick">${icon("check")}</span></button>`;
   const pick = (g) => `<button class="pick" data-act="change-pick" data-gid="${attr(g.id)}" aria-pressed="${!!focused && m.focus_game === g.id}">
     <span class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</span>
-    <span class="grow"><span class="t1" style="display:block">${esc(g.matchup)}${g.mine ? ` ${icon("star", "ico--fill ico--xs")}` : ""}${n && n.game_id === g.id ? ` <span class="on-tag">On now</span>` : ""}</span><span class="t2 ell" style="display:block">${esc(g.phase === "live" ? status(g).text + (g.reason ? " · " + g.reason : "") : fmtStart(g.start_time))}</span></span>
+    <span class="grow"><span class="t1" style="display:block">${esc(g.matchup)}${g.mine ? ` ${icon("star", "ico--fill ico--xs")}` : ""}${n && n.game_id === g.id ? ` <span class="on-tag">On now</span>` : ""}${hotBadge(g, { short: true })}</span><span class="t2 ell" style="display:block">${esc(g.phase === "live" ? status(g).text + (g.reason ? " · " + g.reason : "") : fmtStart(g.start_time))}</span></span>
     <span class="tick">${icon("check")}</span></button>`;
   return `<h3>Switch game</h3>
     <p class="lead">Tap a game to put it on the TV now, or let Pulse keep jumping to the best moment.</p>
