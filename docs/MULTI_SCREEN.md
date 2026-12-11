@@ -45,7 +45,52 @@ YouTube TV on the S90C has Multiview (2–4 games at once). There's no known lin
 games. It may be reachable with remote key presses from a playing game. If it works, Pulse could switch
 to Multiview when 3+ games are close at once, instead of bouncing between them.
 
-## Part 2. More than one screen
+## Part 2. A big game with a small highlight box
+
+You asked for this: your game stays big, and a big play from another game pops into a small box at the
+side, so nobody misses the last drive of the game you're on. A Samsung app can't draw over another app,
+so the box has to come from somewhere else. There are two ways.
+
+### B. The phone pop-in (built)
+When your game is in its finish (you tapped Stay, or it's crunch time) and a big play happens elsewhere,
+the TV stays put and the clip pops up in a small player on the phone. It starts muted.
+- **Got it**: you saw it, so it won't replay on the TV later.
+- **On TV**: play it on the TV now.
+- **×**: close it. It can still replay on the TV at the next break.
+
+If the league hasn't posted the clip yet, the box says "Finding the clip…". Pulse looks again every
+minute for up to 12 minutes. Settings → TV → **Big plays on this phone**: *During finishes* (the default),
+*Every missed play*, or *Off* (`popin.mode` in the config).
+
+### A. The Pulse Player on HDMI (planned: the real picture-in-picture)
+A small computer plugged into the TV by HDMI shows Pulse's own full-screen page. The TV just sits on that
+HDMI input.
+- **Main box**: YouTube TV (or Prime Video) in Chrome, full screen, with the sound.
+- **Side box**: a small corner box (about a quarter of the width) that plays the missed play's clip
+  muted, then slides away. Pulse decides when it shows, using the same rule as the phone pop-in.
+- **Switching gets fast**: changing channel in an open browser tab takes about 3 seconds instead of 15–24 on
+  the TV's own app. Pulse can also keep the next-best game loaded in a hidden tab and swap to it at once.
+- **Layouts**: one big game; big game plus corner box; two side by side; 2×2 for four games at once.
+
+What it needs:
+- **Hardware**: either an HDMI cable from your PC to Big Dom (free, but the PC is then tied to the TV), or a
+  small mini-PC (about $150–250: an Intel N100 box with Windows or Linux) behind the TV.
+- **Software**: Pulse opens Chrome in kiosk mode on that computer and controls the page itself. You sign in to
+  YouTube TV once in that browser.
+- **Caveats**: YouTube TV in a browser plays at up to 1080p, not the TV app's 4K, and it counts as one of your
+  streams. Prime Video in Chrome is also 1080p at best. Two live games at once is two streams. The remote
+  works through HDMI-CEC for basics; the phone does the rest.
+
+How it would be built:
+1. A `player` page (`/#player`) that Pulse fills: the live stream frame, the corner box, layouts.
+2. A `PlayerScreen` that Pulse drives like a TV (tune, show clip, change layout), over the same link the
+   phone uses.
+3. A one-click setup for the mini-PC: start with Windows, Chrome kiosk, no sleep, no screen saver.
+
+Recommendation: try the phone pop-in this week. If you find yourselves watching the phone more than the
+TV, the HDMI Player is the next build, and it also fixes the slow switches.
+
+## Part 3. More than one screen
 
 ### The idea
 Every screen you connect gets a **role**, and the phone controls them all:

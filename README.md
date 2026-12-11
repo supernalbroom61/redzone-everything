@@ -22,7 +22,8 @@ channels and runs a switch test (`redzone/tvsetup.py`, `/api/tv/*`). A Samsung c
 big plays come back as the league's **highlight clip** in the TV's YouTube app (`redzone/highlights.py`).
 No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
 (`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
-so going back to a game takes seconds. Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
+so going back to a game takes seconds. While your game is in its finish, a big play elsewhere pops up
+as a small clip **on the phone** instead of moving the TV (Settings → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
 
 ## 0. First night checklist (stick arrives → games tonight)
 
