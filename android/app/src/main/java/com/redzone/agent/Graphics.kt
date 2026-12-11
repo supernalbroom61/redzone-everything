@@ -1,0 +1,165 @@
+package com.redzone.agent
+
+import org.json.JSONObject
+import kotlin.math.ceil
+
+/**
+ * TV graphics the brain asks for (POST /overlay with a "kind"; the words come from redzone/production.py).
+ * This file is the pure part: what each request means and what should be on screen when. TvGraphics.kt
+ * draws it, in one overlay window over the streaming app (never a split screen, never a second app).
+ *
+ *   bumper   lower-third card while the next game loads; hold=true keeps it up (and the picture dimmed)
+ *            until "live" or "replay" says the stream plays, then it stays `seconds` more and slides out
+ *   live     the stream is up: let the bumper go; also ends the REPLAY bug (back to live)
+ *   replay   REPLAY bug in the corner for `seconds` while a rewound play is on
+ *   scorebug small score strip + "next up" (seconds 0 = until cleared)
+ *   headsup  "Up next" countdown card before Auto switches
+ *   clear    what = all | bumper | replay | scorebug | headsup
+ */
+enum class Kind { BUMPER, LIVE, REPLAY, SCOREBUG, HEADSUP, CLEAR, BANNER }
+
+data class Graphic(
+    val kind: Kind,
+    val title: String = "",
+    val line: String = "",
+    val meta: String = "",
+    val score: String = "",
+    val sub: String = "",
+    val seconds: Double = 0.0,
+    val hold: Boolean = false,
+    val holdS: Double = 45.0,
+    val dim: Boolean = false,
+    val what: String = "all",
+    val captureBack: Boolean = false,
+) {
+    companion object {
+        /** What /info lists, so the brain knows this app can draw them (older apps list nothing). */
+        val KINDS = listOf("bumper", "live", "replay", "scorebug", "headsup", "clear")
+        val CLEARS = setOf("all", "bumper", "replay", "scorebug", "headsup")
+        private const val MAX_TEXT = 90
+
+        /** null = not a graphic this app knows. Text is trimmed and clipped; times are kept sane. */
+        fun parse(o: JSONObject): Graphic? {
+            val kind = when (o.optString("kind")) {
+                "bumper" -> Kind.BUMPER; "live" -> Kind.LIVE; "replay" -> Kind.REPLAY
+                "scorebug" -> Kind.SCOREBUG; "headsup" -> Kind.HEADSUP; "clear" -> Kind.CLEAR
+                "", "banner" -> Kind.BANNER
+                else -> return null
+            }
+            fun s(k: String) = o.optString(k).replace(Regex("\\s+"), " ").trim().let {
+                if (it.length > MAX_TEXT) it.take(MAX_TEXT - 1).trimEnd() + "…" else it
+            }
+            val what = o.optString("what", "all").ifEmpty { "all" }
+            return Graphic(
+                kind, s("title"), s("line"), s("meta"), s("score"), s("sub"),
+                seconds = o.optDouble("seconds", 0.0).let { if (it.isNaN()) 0.0 else it }.coerceIn(0.0, 120.0),
+                hold = o.optBoolean("hold", false),
+                holdS = o.optDouble("hold_s", 45.0).let { if (it.isNaN()) 45.0 else it }.coerceIn(1.0, 60.0),
+                dim = o.optBoolean("dim", false),
+                what = if (what in CLEARS) what else "all",
+                captureBack = o.optBoolean("capture_back", false),
+            )
+        }
+    }
+}
+
+/** What's on screen right now. */
+data class Frame(
+    val bumper: Graphic? = null,
+    val dim: Boolean = false,
+    val replay: Graphic? = null,
+    val scorebug: Graphic? = null,
+    val headsup: Graphic? = null,
+    val headsupLeft: Int = 0,      // whole seconds left on the countdown
+) {
+    val empty: Boolean get() = bumper == null && !dim && replay == null && scorebug == null && headsup == null
+}
+
+/** The rundown: every request changes what's up and until when. Clock = ms (SystemClock.uptimeMillis). */
+class Program(private val clock: () -> Long) {
+    private class Slot(val g: Graphic, var until: Long)
+
+    private var bumper: Slot? = null
+    private var held = false
+    private var dimUntil = 0L
+    private var replay: Slot? = null
+    private var scorebug: Slot? = null
+    private var headsup: Slot? = null
+
+    private fun ms(s: Double) = (s * 1000).toLong()
+
+    fun apply(g: Graphic) {
+        val now = clock()
+        when (g.kind) {
+            Kind.BUMPER -> {
+                headsup = null              // the countdown ran out: this is the cut
+                replay = null               // leaving whatever was on, replay included
+                held = g.hold
+                bumper = Slot(g, now + if (g.hold) ms(g.holdS) else ms(g.seconds.coerceAtLeast(0.5)))
+                dimUntil = if (g.dim && g.hold) bumper!!.until else 0L
+            }
+            Kind.LIVE -> {
+                release(now)
+                replay = null
+            }
+            Kind.REPLAY -> {
+                release(now)
+                replay = Slot(g, now + ms(if (g.seconds > 0) g.seconds else 30.0))
+            }
+            Kind.SCOREBUG -> scorebug = Slot(g, if (g.seconds > 0) now + ms(g.seconds) else Long.MAX_VALUE)
+            Kind.HEADSUP -> headsup = Slot(g, now + ms(g.seconds.coerceAtLeast(1.0)))
+            Kind.BANNER -> headsup = null   // "Staying on ..." replaces the countdown
+            Kind.CLEAR -> {
+                val w = g.what
+                if (w == "all" || w == "bumper") { bumper = null; held = false; dimUntil = 0L }
+                if (w == "all" || w == "replay") replay = null
+                if (w == "all" || w == "scorebug") scorebug = null
+                if (w == "all" || w == "headsup") headsup = null
+            }
+        }
+    }
+
+    /** The stream plays: the bumper hangs on for its `seconds`, the dimming lifts now. */
+    private fun release(now: Long) {
+        val b = bumper ?: return
+        if (held) {
+            held = false
+            b.until = now + ms(b.g.seconds.coerceAtLeast(0.3))
+        }
+        dimUntil = 0L
+    }
+
+    fun frame(): Frame {
+        val now = clock()
+        if (bumper?.let { now >= it.until } == true) { bumper = null; held = false }
+        if (replay?.let { now >= it.until } == true) replay = null
+        if (scorebug?.let { now >= it.until } == true) scorebug = null
+        if (headsup?.let { now >= it.until } == true) headsup = null
+        val h = headsup
+        return Frame(bumper?.g, now < dimUntil, replay?.g, scorebug?.g, h?.g,
+            if (h != null) ceil((h.until - now) / 1000.0).toInt() else 0)
+    }
+
+    /** When the picture next changes on its own (ms, same clock), or null if nothing is timed. */
+    fun nextChange(): Long? {
+        val now = clock()
+        val ts = listOfNotNull(bumper?.until, replay?.until, scorebug?.until?.takeIf { it != Long.MAX_VALUE },
+            dimUntil.takeIf { it > now },
+            // the countdown ticks every whole second
+            headsup?.let { h -> h.until - ((h.until - now - 1) / 1000) * 1000 })
+        return ts.filter { it > now }.minOrNull() ?: ts.minOrNull()
+    }
+}
+
+/** TV-safe margins: keep graphics 5% in from every edge (overscan on older TVs). */
+object SafeArea {
+    const val FRACTION = 0.05
+    fun insets(width: Int, height: Int): IntArray {
+        val x = (width * FRACTION).toInt()
+        val y = (height * FRACTION).toInt()
+        return intArrayOf(x, y, x, y)
+    }
+
+    /** Pixel size for a size designed at 1080p, so the graphics look the same at 720p and 4K. */
+    fun px(height: Int, at1080: Float): Float = at1080 * height / 1080f
+}

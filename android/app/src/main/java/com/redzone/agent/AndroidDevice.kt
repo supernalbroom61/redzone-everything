@@ -29,6 +29,7 @@ import kotlin.math.max
 class AndroidDevice(private val ctx: Context) : Device {
     private val main = Handler(Looper.getMainLooper())
     private var banner: TextView? = null
+    private val graphics by lazy { TvGraphics(ctx, main) }
     private var hideAt = 0L
 
     // --- status ----------------------------------------------------------------------
@@ -46,6 +47,7 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("agent", BuildConfigVersion.NAME)
             .put("packages", pk)
             .put("perms", perms())
+            .put("graphics", org.json.JSONArray(Graphic.KINDS))
     }
 
     fun perms(): JSONObject = JSONObject()
@@ -178,7 +180,17 @@ class AndroidDevice(private val ctx: Context) : Device {
     override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean {
         if (captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (seconds * 1000).toLong()
         if (!overlayOn()) return false
-        main.post { showBanner(text, (seconds * 1000).toLong()) }
+        main.post {
+            graphics.show(Graphic(Kind.BANNER))    // "Staying on ..." takes the countdown card down
+            showBanner(text, (seconds * 1000).toLong())
+        }
+        return true
+    }
+
+    override fun graphic(g: Graphic): Boolean {
+        if (g.captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (g.seconds * 1000).toLong()
+        if (!overlayOn()) return false
+        main.post { graphics.show(g) }
         return true
     }
 
@@ -196,8 +208,9 @@ class AndroidDevice(private val ctx: Context) : Device {
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT)
-            lp.gravity = Gravity.TOP or Gravity.START
-            lp.x = 48; lp.y = 40
+            // Top centre, inside the 5% TV-safe margin: the corners belong to the REPLAY bug and the score strip.
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            lp.y = SafeArea.insets(0, ctx.resources.displayMetrics.heightPixels)[1]
             wm.addView(this, lp)
             banner = this
         }
@@ -213,5 +226,5 @@ class AndroidDevice(private val ctx: Context) : Device {
 }
 
 object BuildConfigVersion {
-    const val NAME = "0.1.0"
+    const val NAME = "0.3.0"
 }

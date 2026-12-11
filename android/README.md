@@ -12,6 +12,7 @@ home Wi-Fi, instead of controlling the stick through adb:
 | your remote presses | (not possible) | the accessibility service's key filter: hold ▶❚❚ / ⏩ shortcuts, Back during a heads-up, "you're using the TV" (`GET /remote_events`) |
 | rewind for a replay | N × rewind key | an exact seek in the app's own player, else rewind keys |
 | — | — | **a banner over the video**: "🏈 your WR Chase: 34-yd catch · CIN @ BAL" (needs *Draw over apps*) |
+| — | — | **TV graphics over YouTube TV** (0.3+): a lower-third bumper on every switch, a REPLAY bug during rewound replays, the heads-up countdown, an optional score strip. One overlay window, never split screen. See [../docs/STICK_PRODUCTION.md](../docs/STICK_PRODUCTION.md) |
 
 Security: the agent answers only devices on your home network (and Tailscale) that send its pairing token,
 it opens only the streaming apps listed above with `https://` links, and it runs no shell commands.

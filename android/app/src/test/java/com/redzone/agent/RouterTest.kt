@@ -22,8 +22,11 @@ class FakeDevice : Device {
     override fun keys(codes: List<String>): Boolean { pressed += codes; return true }
     override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean { seek = seconds; return true }
     var captured = false
-    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; return true }
+    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; banners++; return true }
     override fun remoteEvents(since: Long) = org.json.JSONArray().put(JSONObject().put("t", since + 1).put("key", "BACK"))
+    val drawn = mutableListOf<Graphic>()
+    var banners = 0
+    override fun graphic(g: Graphic): Boolean { drawn += g; return true }
 }
 
 class RouterTest {
@@ -81,6 +84,32 @@ class RouterTest {
         assertEquals(101L, r.getJSONArray("events").getJSONObject(0).getLong("t"))
         router.handle(req("POST", "/overlay", """{"text":"Switching in 5s","seconds":5,"capture_back":true}"""))
         assertTrue(dev.captured)
+    }
+
+    @Test fun overlayWithAKindIsATvGraphic() {
+        val r = router.handle(req("POST", "/overlay",
+            """{"kind":"bumper","title":"RED ZONE","line":"WSH 1st & Goal at PHI 4","meta":"Q4 2:11","seconds":1.5,"hold":true,"dim":true}"""))
+        assertTrue(JSONObject(r.body).getBoolean("ok"))
+        val g = dev.drawn.single()
+        assertEquals(Kind.BUMPER, g.kind)
+        assertEquals("WSH 1st & Goal at PHI 4", g.line)
+        assertTrue(g.hold && g.dim)
+        assertEquals(0, dev.banners)
+        // No kind: the plain banner, exactly as older brains send it.
+        router.handle(req("POST", "/overlay", """{"text":"your WR: 34-yd catch","seconds":6}"""))
+        assertEquals(1, dev.banners)
+        assertEquals(1, dev.drawn.size)
+        // A kind this app doesn't know is refused, not drawn as something else.
+        assertEquals(400, router.handle(req("POST", "/overlay", """{"kind":"fireworks"}""")).status)
+    }
+
+    @Test fun headsUpCountdownKeepsBackForStay() {
+        router.handle(req("POST", "/overlay",
+            """{"kind":"headsup","text":"Switching to KC @ BUF in 5s","title":"KC @ BUF","seconds":5,"capture_back":true}"""))
+        val g = dev.drawn.single()
+        assertEquals(Kind.HEADSUP, g.kind)
+        assertTrue(g.captureBack)
+        assertEquals(5.0, g.seconds, 0.0)
     }
 
     @Test fun cecIsHonestlyUnsupported() {
