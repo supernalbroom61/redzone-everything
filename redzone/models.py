@@ -101,6 +101,7 @@ class Play:
     names: list[str] = field(default_factory=list)   # soccer: names of `athletes` (FPL matches by name)
     detail: str = ""               # soccer: goal | penalty_goal | own_goal | red_card | yellow_card | penalty_missed
     team: str = ""                 # soccer: abbr of the team the event belongs to
+    wp: float | None = None        # home team's win chance (0-1) right after this play, when the feed has it
 
 
 @dataclass

@@ -489,6 +489,8 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
         _mlb_situation(g, p, cut)
 
     wp_by_play = {w.get("playId"): w.get("homeWinPercentage") for w in data.get("winprobability") or []}
+    for pl in g.recent_plays + [g.last_play]:   # each play keeps its own (smart highlights use the swing)
+        pl.wp = _float(wp_by_play.get(pl.id))
     for x in reversed(cut[-20:]):
         v = _float(wp_by_play.get(x.get("id")))
         if v is not None:
