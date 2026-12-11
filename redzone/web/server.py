@@ -70,15 +70,19 @@ def _target_from_link(link: str) -> str | None:
     return None
 
 
+def _port(cfg) -> int:
+    import os
+    return int(os.environ.get("PORT") or (cfg.get("server.port", 8777) if cfg else 8777))
+
+
 def _connect_page(cfg) -> str:
     import html
-    import os
 
     import qrcode
     import qrcode.image.svg
 
     from redzone import netaddr
-    port = int(os.environ.get("PORT") or (cfg.get("server.port", 8777) if cfg else 8777))
+    port = _port(cfg)
     url = netaddr.phone_url(port, prefer_ip=True)
     qr = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=2).to_string().decode()
     qr = qr[qr.index("<svg"):]
@@ -130,6 +134,22 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         @app.get("/")
         async def index():
             return FileResponse(STATIC / "index.html")
+
+        @app.get("/api/hello")
+        async def hello():
+            """How the Pulse app on a stick finds this computer on the Wi-Fi (to show the phone address on the TV)."""
+            return {"ok": True, "app": "pulse"}
+
+        @app.get("/tv")
+        @app.get("/tv.apk")
+        async def tv_app():
+            """The stick app, for the Downloader app on a Fire TV: type  <this computer>:8777/tv  there."""
+            from redzone.tvsetup import apk_path
+            apk = apk_path()
+            if apk is None:
+                return HTMLResponse("<h1>The TV app isn't on this computer yet.</h1><p>Ask whoever sent you Pulse "
+                                    "for the newest Pulse-Setup.exe.</p>", status_code=404)
+            return FileResponse(apk, media_type="application/vnd.android.package-archive", filename="Pulse-TV.apk")
 
         @app.get("/connect")
         async def connect():
@@ -323,8 +343,10 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
     @app.get("/api/tv")
     async def tv_status(engine: Engine = Depends(current)):
         from redzone.tvsetup import lan_ip
+        from redzone.tvsetup import apk_path
         return {"ok": True, "tvs": engine.control.status(), "pc": lan_ip(),
-                "dry_run": bool(engine.cfg.get("mode.dry_run", True))}
+                "dry_run": bool(engine.cfg.get("mode.dry_run", True)),
+                "tv_app": apk_path() is not None, "port": _port(engine.cfg), "home": lan}
 
     @app.post("/api/tv/find")
     async def tv_find(engine: Engine = Depends(current)):
@@ -424,6 +446,107 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         tv.resume = on
         tvsetup.set_option(engine.control.devices_path, tv.host, "resume", on)
         return {"ok": True, "message": "Quick switching is on" if on else "Quick switching is off: every switch starts the app fresh"}
+
+    # ---- TV setup from the phone (Fire TV / Google TV stick with the Pulse app) -------------------
+    NO_STICK = ("Pulse couldn't find the stick. Open the Pulse app on the TV, and check the TV and this "
+                "computer are on the same Wi-Fi. Then try again.")
+
+    def _agent_main(engine: Engine, host: str = ""):
+        sticks = [s for s in engine.control.sticks if s.kind == "agent"]
+        if host:
+            return next((s for s in sticks if s.host == host or s.host.split(":")[0] == host), None)
+        m = engine.control.main
+        return m if m is not None and m.kind == "agent" else (sticks[0] if sticks else None)
+
+    @app.post("/api/tv/stick/find")
+    async def stick_find(engine: Engine = Depends(current)):
+        """Sticks on the home Wi-Fi with the Pulse app open (or running in the background)."""
+        from redzone import tvsetup
+        found = await tvsetup.find_sticks()
+        known = {s.host.split(":")[0] for s in engine.control.sticks if s.kind == "agent"}
+        for f in found:
+            f["paired"] = f["ip"] in known
+        return {"ok": True, "found": found, "message": "" if found else NO_STICK}
+
+    @app.post("/api/tv/stick/pair")
+    async def stick_pair(body: dict, engine: Engine = Depends(current)):
+        """The code shown on the TV: find the stick it belongs to, save it, and start using it."""
+        import ipaddress as _ip
+        from redzone import tvsetup
+        from redzone.tuners.agent import AgentStick
+        code = tvsetup.clean_code(body.get("code", ""))
+        problem = tvsetup.code_problem(code)
+        if problem:
+            return {"ok": False, "why": "code", "message": problem}
+        ip = str(body.get("ip") or "").strip()
+        if ip:
+            try:
+                if not _ip.ip_address(ip).is_private:
+                    raise ValueError
+            except ValueError:
+                return {"ok": False, "why": "none", "message": "That isn't a stick on your home network"}
+        wrong, st, tried = 0, None, set()
+
+        async def attempt(hosts):
+            nonlocal wrong, st
+            for h in hosts:
+                if h in tried:
+                    continue
+                tried.add(h)
+                cand = AgentStick(h, token=code)
+                if await cand.connect():
+                    st = cand
+                    return
+                wrong += cand.state == "unauthorized"
+        if ip:      # the TV's QR code says where the stick is; if it moved, look for it
+            await attempt([ip])
+        if st is None:
+            await attempt([f["ip"] for f in await tvsetup.find_sticks()])
+        if st is None and not tried:
+            return {"ok": False, "why": "none", "message": NO_STICK}
+        if st is None:
+            if wrong:
+                return {"ok": False, "why": "code",
+                        "message": "That code doesn't match the one on the TV. Check it and type it again."}
+            return {"ok": False, "why": "none",
+                    "message": "The stick stopped answering. Open the Pulse app on the TV and try again."}
+        tvsetup.save_agent(engine.control.devices_path, st)
+        engine.control.load_devices()
+        await engine.control.keepalive()
+        tv = _agent_main(engine, st.host)
+        if tv is not None:
+            try:
+                await tv.overlay("Pulse is connected", 6)
+            except Exception:   # a banner is a nicety; pairing worked
+                pass
+        engine.broadcast()
+        rep = tvsetup.stick_report(tv or st)
+        return {"ok": True, **rep, "message": f"Connected to {rep['name']}"}
+
+    @app.post("/api/tv/stick/check")
+    async def stick_check(body: dict, engine: Engine = Depends(current)):
+        """Read the stick's apps and permissions again (after you turned something on)."""
+        from redzone import tvsetup
+        st = _agent_main(engine, str(body.get("host", "")))
+        if st is None:
+            return {"ok": False, "message": "No stick set up yet. Pair it first."}
+        if not await st.connect() and st.state != "connected":
+            return {"ok": False, "message": "The stick isn't answering. Is the TV on?"}
+        await st.identify()
+        engine.broadcast()
+        return {"ok": True, **tvsetup.stick_report(st)}
+
+    @app.post("/api/tv/stick/grant")
+    async def stick_grant(body: dict, engine: Engine = Depends(current)):
+        """Turn on the stick app's permissions from this computer (for Fire TVs that have no screen for them)."""
+        from redzone import tvsetup
+        st = _agent_main(engine, str(body.get("host", "")))
+        if st is None:
+            return {"ok": False, "message": "No stick set up yet. Pair it first."}
+        ok, msg = await tvsetup.grant_over_adb(st.host.split(":")[0])
+        await st.identify()
+        engine.broadcast()
+        return {"ok": ok, "message": msg, **tvsetup.stick_report(st)}
 
     @app.post("/api/remote")
     async def remote(body: dict, engine: Engine = Depends(current)):

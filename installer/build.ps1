@@ -21,11 +21,31 @@ Set-Content $pth.FullName -Value @(($pth.BaseName + ".zip"), ".", "Lib\site-pack
 python -m pip install --upgrade pip
 python -m pip install --only-binary=:all: --target (Join-Path $py "Lib\site-packages") -r (Join-Path $PSScriptRoot "requirements-app.txt")
 
-# 3. Pulse itself (code, phone page, default settings): not the tests, the Android app or your data
+# 3. Pulse itself (code, phone page, default settings): not the tests, the Android source or your data
 Copy-Item -Recurse (Join-Path $root "redzone") (Join-Path $app "redzone")
 Get-ChildItem $app -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 Copy-Item (Join-Path $root "README.md"), (Join-Path $root "WINDOWS_SAMSUNG.md") $app
 Copy-Item (Join-Path $PSScriptRoot "pulse.ico") $app
+
+# 3b. For Fire TV / Google TV sticks: the TV app (Downloader on the stick fetches it from <PC>:8777/tv) and
+#     adb, so the phone's "Let this computer turn them on" can grant the stick app's permissions.
+#     Both are optional: without them the installer still builds and Pulse still works with a Samsung.
+$apk = Join-Path $root "android\app\build\outputs\apk\debug\app-debug.apk"
+if (Test-Path $apk) {
+  New-Item -ItemType Directory -Force (Join-Path $app "stick") | Out-Null
+  Copy-Item $apk (Join-Path $app "stick\Pulse-TV.apk")
+  Write-Host "TV app included"
+} else { Write-Host "No TV app built: the installer won't hand one to a stick" }
+try {
+  $pt = Join-Path $build "platform-tools.zip"
+  Invoke-WebRequest "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $pt
+  Expand-Archive $pt -DestinationPath (Join-Path $build "pt")
+  New-Item -ItemType Directory -Force (Join-Path $app "adb") | Out-Null
+  foreach ($f in "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt") {
+    Copy-Item (Join-Path $build "pt\platform-tools\$f") (Join-Path $app "adb") -ErrorAction SilentlyContinue
+  }
+  Write-Host "adb included"
+} catch { Write-Host "adb not included: $_" }
 
 # 4. Smoke test: it imports, starts, and serves the phone page
 & (Join-Path $py "python.exe") -c "import redzone.engine, redzone.web.server, numpy, sounddevice, samsungtvws, uvicorn; print('imports ok')"

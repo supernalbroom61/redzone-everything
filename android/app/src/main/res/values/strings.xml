@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RedZone Agent</string>
-    <string name="accessibility_label">RedZone Agent: press through prompts in streaming apps</string>
-    <string name="accessibility_description">Lets RedZone read on-screen prompts like \"Are you still watching?\" and press OK, and click \"Watch live\" after it opens a game. It doesn\'t read or store anything else.</string>
+    <string name="app_name">Pulse</string>
+    <string name="accessibility_label">Pulse: press buttons in streaming apps</string>
+    <string name="accessibility_description">Lets Pulse read on-screen prompts like \"Are you still watching?\" and press OK, and click \"Watch live\" after it opens a game. It doesn\'t read or store anything else.</string>
 </resources>

@@ -25,6 +25,9 @@ def _find_adb() -> str:
     found = shutil.which("adb")
     if found:
         return found
+    bundled = Path(__file__).resolve().parents[2] / "adb" / "adb.exe"    # the Windows installer's copy
+    if bundled.exists():
+        return str(bundled)
     if sys.platform != "win32":
         return "/opt/homebrew/bin/adb"
     home = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pulse" / "platform-tools"

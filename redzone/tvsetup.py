@@ -137,3 +137,137 @@ def set_env(values: dict[str, str], path: Path | None = None) -> None:
     lines = [ln for ln in lines if ln.split("=", 1)[0].strip() not in values]
     lines += [f"{k}={v}" for k, v in values.items() if v]
     path.write_text("\n".join(lines) + ("\n" if lines else ""))
+
+
+# ---- Fire TV / Google TV stick with the Pulse app (android/) --------------------------------------
+# The app on the stick shows an 8-letter pairing code. The phone sends that code here; Pulse looks for
+# the app on the home Wi-Fi and tries the code on each stick it finds, so nobody types an IP address.
+
+AGENT_PORT = 8779
+CODE_ALPHABET = set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")    # same as android/.../Pairing.kt
+AGENT_PKG = "com.redzone.agent"
+# Permissions the stick app needs that Fire TV has no settings screen for: granted over adb (from the PC).
+AGENT_GRANTS = [
+    f"cmd notification allow_listener {AGENT_PKG}/{AGENT_PKG}.MediaListener",
+    f"appops set {AGENT_PKG} SYSTEM_ALERT_WINDOW allow",
+    # Appends to any accessibility services already in use instead of replacing them.
+    "s=$(settings get secure enabled_accessibility_services); case \"$s\" in *" + AGENT_PKG + "*) ;; "
+    "null|'') settings put secure enabled_accessibility_services " + f"{AGENT_PKG}/{AGENT_PKG}.ControlService" + ";; "
+    "*) settings put secure enabled_accessibility_services \"$s:" + f"{AGENT_PKG}/{AGENT_PKG}.ControlService" + "\";; esac",
+    "settings put secure accessibility_enabled 1",
+]
+PERM_WORDS = {
+    "overlay": "Show over other apps (for highlights and to change channels)",
+    "accessibility": "Press buttons in the streaming apps",
+    "notifications": "See what's playing",
+}
+
+
+def clean_code(code: str) -> str:
+    """What the phone typed -> the code as the TV shows it: capitals, no spaces or dashes."""
+    return "".join(ch for ch in str(code).upper() if ch.isalnum())
+
+
+def code_problem(code: str) -> str:
+    if len(code) != 8:
+        return "The code on the TV has 8 letters and numbers. Check it and type it again."
+    if not set(code) <= CODE_ALPHABET:
+        return "That doesn't look like the code on the TV (it never has 0, O, 1 or I). Check it and type it again."
+    return ""
+
+
+async def agent_ping(ip: str, timeout_s: float = 1.5) -> bool:
+    """True if the Pulse app on a stick answers at this address (its /ping needs no code)."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as c:
+            r = await c.get(f"http://{ip}:{AGENT_PORT}/ping")
+        return r.status_code == 200 and r.json().get("app") == "redzone-agent"
+    except (httpx.HTTPError, OSError, ValueError):
+        return False
+
+
+async def find_sticks(ip: str | None = None, timeout_s: float = 0.6) -> list[dict]:
+    """Every stick running the Pulse app on this computer's /24 network (a few seconds)."""
+    ip = ip or lan_ip()
+    if not ip:
+        return []
+    net = ipaddress.ip_network(f"{ip}/24", strict=False)
+    sem = asyncio.Semaphore(64)
+
+    async def one(h: str):
+        async with sem:
+            try:
+                _, w = await asyncio.wait_for(asyncio.open_connection(h, AGENT_PORT), timeout_s)
+                w.close()
+            except (OSError, asyncio.TimeoutError):
+                return None
+            return {"ip": h} if await agent_ping(h) else None
+    found = await asyncio.gather(*(one(str(h)) for h in net.hosts()))
+    return [x for x in found if x]
+
+
+def save_agent(devices_path: Path, st) -> dict:
+    """Add (or replace) this stick in devices.json, with its code, and make it the TV Pulse uses."""
+    d = {}
+    if devices_path.exists():
+        try:
+            d = json.loads(devices_path.read_text())
+        except ValueError:
+            d = {}
+    ip = st.host.split(":")[0]
+    others = [s for s in d.get("sticks", []) if str(s.get("host", "")).split(":")[0] != ip]
+    entry = {"host": st.host, "kind": "agent", "token": st.token, "name": st.name, "model": st.model,
+             "os": st.os, "packages": st.packages, "controllable": True,
+             "paired_from_phone": time.strftime("%Y-%m-%d %H:%M")}
+    d["sticks"] = [entry] + others
+    d["use"] = st.host
+    devices_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = devices_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1))
+    tmp.replace(devices_path)
+    return entry
+
+
+def stick_report(st) -> dict:
+    """What the phone shows after pairing (or on Check again): missing apps and permissions, in plain words."""
+    perms = dict(getattr(st, "perms", None) or {})
+    missing_perms = [{"key": k, "label": v} for k, v in PERM_WORDS.items() if not perms.get(k)]
+    missing_apps = [n for k, n in (("youtubetv", "YouTube TV"),) if not (st.packages or {}).get(k)]
+    return {"host": st.host, "name": st.name or st.model or "Your stick", "os": st.os,
+            "apps": sorted(k for k, v in (st.packages or {}).items() if v),
+            "missing_apps": missing_apps, "perms": perms, "missing_perms": missing_perms,
+            "fire_tv": "fire" in (st.os or "").lower() or (st.model or "").upper().startswith("AFT")}
+
+
+async def grant_over_adb(ip: str) -> tuple[bool, str]:
+    """Turn on the stick app's permissions from this computer over adb (Fire TV has no screen for some).
+    Needs ADB debugging on, on the stick. The first time, the TV asks to allow this computer."""
+    from redzone.tuners.adb import Stick, adb_available
+    if not await adb_available():
+        return False, ("This computer can't do it (adb isn't installed). Use the buttons in the Pulse app on "
+                       "the TV instead, or reinstall Pulse on the PC from the latest Pulse-Setup.exe.")
+    st = Stick(f"{ip}:5555")
+    if not await st.connect():
+        if st.state == "unauthorized":
+            return False, "Look at the TV: choose Allow (tick Always allow), then press this again."
+        return False, ("The stick didn't let the computer in. On the stick: Settings, My Fire TV, Developer "
+                       "options, turn on ADB debugging. Then press this again.")
+    bad = []
+    for cmd in AGENT_GRANTS:
+        r = await st.shell(cmd, timeout=10)
+        if not r.ok:
+            bad.append(cmd.split()[0])
+    if bad:
+        return False, "Some of them didn't turn on. Open the Pulse app on the TV and use its buttons."
+    return True, "Done. The stick app has what it needs."
+
+
+def apk_path() -> Path | None:
+    """The stick app this computer can hand to a Fire TV (Downloader: <this computer>:8777/tv), if it has one:
+    the copy the Windows installer brings, one dropped in data/, or a local build."""
+    from redzone.tv import ROOT
+    for p in (ROOT / "stick" / "Pulse-TV.apk", ROOT / "data" / "Pulse-TV.apk",
+              ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"):
+        if p.exists():
+            return p
+    return None
