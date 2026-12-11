@@ -6,26 +6,29 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=44";
-import { patch, flash } from "./rz-dom.js?v=44";
-import { icon } from "./rz-ui.js?v=44";
-import { startStream, act } from "./rz-api.js?v=44";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=44";
-import { renderNow, countdown } from "./rz-now.js?v=44";
-import { renderLive } from "./rz-live.js?v=44";
-import { renderGames } from "./rz-games.js?v=44";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=44";
-import { renderBets } from "./rz-bets.js?v=44";
-import { renderLab, loadLab } from "./rz-lab.js?v=44";
-import { renderSettings, announce } from "./rz-settings.js?v=44";
-import { loadTeams } from "./rz-detail.js?v=44";
-import { openTV, renderTV } from "./rz-tv.js?v=44";
-import { notifyNew } from "./rz-alerts.js?v=44";
-import { updatePopin } from "./rz-popin.js?v=44";
-import { checkImport, refreshChannels } from "./rz-channels.js?v=44";
-import "./rz-tvsetup.js?v=44";
+} from "./rz-core.js?v=45";
+import { patch, flash } from "./rz-dom.js?v=45";
+import { icon } from "./rz-ui.js?v=45";
+import { startStream, act } from "./rz-api.js?v=45";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=45";
+import { renderNow, countdown } from "./rz-now.js?v=45";
+import { renderLive } from "./rz-live.js?v=45";
+import { renderGames } from "./rz-games.js?v=45";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=45";
+import { renderBets } from "./rz-bets.js?v=45";
+import { renderLab, loadLab } from "./rz-lab.js?v=45";
+import { renderSettings, announce } from "./rz-settings.js?v=45";
+import { loadTeams } from "./rz-detail.js?v=45";
+import { openTV, renderTV } from "./rz-tv.js?v=45";
+import { notifyNew } from "./rz-alerts.js?v=45";
+import { updatePopin } from "./rz-popin.js?v=45";
+import { checkImport, refreshChannels } from "./rz-channels.js?v=45";
+import "./rz-tvsetup.js?v=45";
 
-const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];   // lab: opened from Settings, not in the tab bar
+const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];
+const BAR = ["now", "live", "settings"];          // Watch · Scores · Setup: the only tabs in the bar
+const PARENT = { games: "live", bets: "live", follow: "settings", lab: "settings" };   // opened from a tab, with a Back button
+const BAR_NAME = { now: "Watch", live: "Scores", settings: "Setup" };
 const SCREENS = { now: renderNow, live: renderLive, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };
 const scrollY = {};
 const $ = (id) => document.getElementById(id);
@@ -46,12 +49,13 @@ function render() {
 hooks.render = render;
 hooks.renderScreen = renderScreen;
 hooks.go = (t) => go(t);
+ACTIONS["subback"] = (el) => go(el.dataset.to || "now");
 
 function chrome() {
   const S = app.S;
   const m = (S && S.mode) || {};
   const dry = $("dry-pill");
-  dry.hidden = !S || m.dry_run === false;
+  dry.hidden = !S || m.dry_run === false || app.tab === "now";   // Watch has its own "Practice mode" pill
   // tab bar: live dot on Now, sweating-bets pip
   const live = !!(S && S.now);
   $("tabbar").querySelector(".tab-live").hidden = !live;
@@ -135,15 +139,21 @@ function go(tab, { initial = false } = {}) {
   app.tab = tab;
   store.set("tab", tab);
   if (location.hash.slice(1) !== tab) history.replaceState(null, "", `${location.pathname}${location.search}#${tab}`);
-  const dir = TABS.indexOf(tab) < TABS.indexOf(from) ? "back" : "fwd";
+  const dir = PARENT[from] === tab || BAR.indexOf(PARENT[tab] || tab) < BAR.indexOf(PARENT[from] || from) ? "back" : "fwd";
   for (const s of document.querySelectorAll(".screen")) {
     const on = s.dataset.screen === tab;
     if (on) s.dataset.dir = dir;
     s.hidden = !on;
   }
   const bar = $("tabbar");
-  bar.style.setProperty("--i", TABS.indexOf(tab));
-  for (const b of bar.querySelectorAll(".tab")) b.setAttribute("aria-selected", String(b.dataset.go === tab));
+  const owner = PARENT[tab] || tab;
+  bar.style.setProperty("--i", BAR.indexOf(owner));
+  for (const b of bar.querySelectorAll(".tab")) b.setAttribute("aria-selected", String(b.dataset.go === owner));
+  const back = $("subback");
+  back.hidden = !PARENT[tab];
+  back.dataset.to = PARENT[tab] || "";
+  back.querySelector("span").textContent = PARENT[tab] ? BAR_NAME[PARENT[tab]] : "Back";
+  if (!initial && PARENT[tab]) scrollY[tab] = 0;
   if (tab === "lab") loadLab();
   if (tab === "follow") loadFollow(true);
   renderScreen(tab);

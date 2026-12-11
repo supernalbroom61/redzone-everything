@@ -1,10 +1,10 @@
 /* Pulse — set up the TV from the phone: find it, pair it, test switching, turn control on.
    Replaces the samsung-*.bat console tests for the usual case. */
 
-import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=44";
-import { icon } from "./rz-ui.js?v=44";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=44";
-import { api, act } from "./rz-api.js?v=44";
+import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=45";
+import { icon } from "./rz-ui.js?v=45";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=45";
+import { api, act } from "./rz-api.js?v=45";
 
 const st = { step: "start", found: null, busy: "", msg: "", results: [], plan: [], i: 0, asked: false, fast: false };
 const upd = () => { const s = sheetById("tvsetup"); if (s) s.update(); };
@@ -159,4 +159,33 @@ ACTIONS["tvs-live"] = async (el) => {
   await act("dry_run", { value: false }, el);
   toast("TV control is on. Auto will change channels by itself.", "ok");
   const s = sheetById("tvsetup"); if (s) s.close();
+};
+
+/* ---------- cast button: which TV Pulse drives (like YouTube TV's cast list) ---------- */
+function castSheet() {
+  const S = app.S || {};
+  const tvs = tvsOf(S);
+  const word = (t) => t.state === "connected" ? "Connected" : t.state === "unauthorized" ? "Press Allow on the TV" : "Not answering: is it on?";
+  const rows = tvs.map((t) => `<button class="pick" data-act="cast-use" data-host="${attr(t.host)}" aria-pressed="${!!t.in_use}">
+      <span class="pick-ic">${icon("tv")}</span>
+      <span class="grow"><span class="t1" style="display:block">${esc(t.name || t.host)}</span>
+        <span class="t2" style="display:block"><i class="hdot ${t.state === "connected" ? "hdot--g" : t.state === "unauthorized" ? "hdot--y" : "hdot--r"}"></i> ${esc(t.in_use ? `In use · ${word(t)}` : word(t))}</span></span>
+      <span class="tick">${icon("check")}</span></button>`).join("");
+  return `<h3>Which TV?</h3>
+    <p class="lead">${tvs.length ? "Pulse changes the channel on the TV you pick here." : "Pulse finds the TVs on your Wi-Fi. It takes about 3 minutes the first time."}</p>
+    ${tvs.length ? `<div class="pick-list" style="margin-top:14px">${rows}</div>` : ""}
+    <button class="btn ${tvs.length ? "" : "btn--primary"} btn--block" style="margin-top:14px" data-act="tvs-open">${icon("plus")}${tvs.length ? "Add another TV" : "Connect a TV"}</button>`;
+}
+ACTIONS["open-cast"] = () => openSheet({ id: "cast", live: true, label: "Which TV", render: castSheet });
+ACTIONS["cast-use"] = async (el) => {
+  if (el.getAttribute("aria-pressed") === "true") return;
+  el.setAttribute("aria-busy", "true");
+  try {
+    const r = await api("/api/tv/use", { body: { host: el.dataset.host } });
+    vibrate(15);
+    toast((r && r.message) || "Done", r && r.ok !== false ? "ok" : "warn");
+    if (r && r.ok !== false && app.S && app.S.health && Array.isArray(r.tvs)) app.S.health.sticks = r.tvs;
+    if (r && r.ok !== false) { hooks.render(); const s = sheetById("cast"); if (s) closeSheet(s); }
+  } catch (e) { toast(e.message || "That didn't work", "warn"); }
+  finally { el.removeAttribute("aria-busy"); }
 };

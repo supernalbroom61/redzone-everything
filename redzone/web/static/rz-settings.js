@@ -3,16 +3,17 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=44";
-import { patch } from "./rz-dom.js?v=44";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=44";
-import { confirmSheet, toast } from "./rz-sheet.js?v=44";
-import { api, act } from "./rz-api.js?v=44";
-import { loadTeams, teamList } from "./rz-detail.js?v=44";
-import { showTeams } from "./rz-games.js?v=44";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=44";
-import { channelsCard, openRemote } from "./rz-channels.js?v=44";
-import { tvLine } from "./rz-tvsetup.js?v=44";
+} from "./rz-core.js?v=45";
+import { patch } from "./rz-dom.js?v=45";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=45";
+import { confirmSheet, toast } from "./rz-sheet.js?v=45";
+import { api, act } from "./rz-api.js?v=45";
+import { loadTeams, teamList } from "./rz-detail.js?v=45";
+import { showTeams } from "./rz-games.js?v=45";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=45";
+import { channelsCard, openRemote } from "./rz-channels.js?v=45";
+import { tvLine } from "./rz-tvsetup.js?v=45";
+import { loadFollow } from "./rz-follow.js?v=45";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -50,31 +51,41 @@ export function renderSettings(root) {
   const S = app.S || {};
   const m = S.mode || {};
   const dry = m.dry_run !== false;
-  const head = screenHead("Settings", "Everything saves to your computer");
-  const tv = `${sec("TV control", { key: "s-tv" })}<div class="card set" data-key="tv" id="tv-control">
-    <div class="set-r"><span class="ic ic--red">${icon("power")}</span><div class="grow"><div class="t1">Control the TV</div>
-      <div class="t2">${dry ? "Dry run: it shows what it <i>would</i> do. The TV isn't touched." : "Live: it changes channels on your TV by itself."}</div></div>
-      <label class="switch switch--danger"><input type="checkbox" data-change="tv-control" ${dry ? "" : "checked"} aria-label="Control the TV"><span></span></label></div>
-    <div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Your TV</div><div class="t2">${esc(tvLine(S).text)}${m.two_stick ? " · two sticks" : ""}</div></div>
-      <button class="btn btn--sm ${tvLine(S).ok ? "btn--ghost" : "btn--primary"}" data-act="tvs-open">${tvLine(S).ok ? "Test" : "Set up"}</button></div>
-    <div class="set-r"><span class="ic">${icon("grid")}</span><div class="grow"><div class="t1">Remote</div><div class="t2">Arrows, OK, Back and volume for the TV, on this phone.</div></div>
-      <button class="btn btn--sm btn--ghost" data-act="remote-open">Open</button></div>
+  const head = screenHead("Setup", "Everything saves to your computer");
+  if (!app.follow) loadFollow();
+  const tl = tvLine(S);
+  const nFollow = arr(app.follow).length;
+  const fanOk = !!(S.fantasy && !S.fantasy.error);
+  const chs = arr(get(app.channels, "channels"));
+  const nLinked = chs.filter((c) => c.code).length;
+  const done = (ok) => `<span class="ck ${ok ? "ck--on" : ""}" aria-label="${ok ? "Done" : "Not done yet"}">${ok ? icon("check") : ""}</span>`;
+  const item = (ok, ic, title, body, right) => `<div class="set-r ck-r">${done(ok)}<span class="ic">${icon(ic)}</span><div class="grow"><div class="t1">${title}</div><div class="t2">${body}</div></div>${right}</div>`;
+  const openBtn = (k, label) => `<button class="btn btn--sm ${ui.setShow === k ? "btn--good" : "btn--ghost"}" data-act="set-show" data-k="${k}" aria-expanded="${ui.setShow === k}">${ui.setShow === k ? "Close" : label}</button>`;
+  const tv = `${sec("Get set up", { key: "s-ck" })}<div class="card set" data-key="tv" id="tv-control">
+    ${item(tl.ok, "tv", "Your TV", esc(tl.text), `<button class="btn btn--sm ${tl.ok ? "btn--ghost" : "btn--primary"}" data-act="${tl.ok ? "open-cast" : "tvs-open"}">${tl.ok ? "TVs" : "Set up"}</button>`)}
+    ${item(!dry, "power", "Change the TV for real", dry ? "Practice mode: it shows what it <i>would</i> do. The TV isn't touched." : "On: Pulse changes channels by itself.",
+      `<label class="switch switch--danger"><input type="checkbox" data-change="tv-control" ${dry ? "" : "checked"} aria-label="Change the TV for real"><span></span></label>`)}
+    ${item(nFollow > 0, "star", "Teams and players", nFollow ? `Following ${nFollow}` : "Pick who Pulse chases", `<button class="btn btn--sm btn--ghost" data-go="follow">Pick</button>`)}
+    ${item(fanOk, "users", "Fantasy", fanOk ? `${esc(S.fantasy.me)} vs ${esc(S.fantasy.opponent)}` : "Sleeper or ESPN", openBtn("fantasy", fanOk ? "Edit" : "Add"))}
+    ${item(nLinked > 0, "link", "Channels", nLinked ? `${nLinked} linked` : "Link your YouTube TV channels", openBtn("channels", nLinked ? "Edit" : "Link"))}
+  </div>`;
+  const everyday = `${sec("Everyday", { key: "s-every" })}<div class="card set" data-key="every">
     <div class="set-r"><span class="ic">${icon("zap")}</span><div class="grow"><div class="t1">Big plays on this phone</div>
       <div class="t2">When your game is in its finish, a big play elsewhere pops up here and the TV stays put.</div>
       <div style="margin-top:8px">${seg([["finish", "During finishes"], ["always", "Every missed play"], ["off", "Off"]].map(([v, l]) => ({ v, html: esc(l) })), cfg("popin.mode") || "finish", { act: "popin-mode", label: "Big plays on this phone" })}</div></div></div>
-    <div class="set-r"><span class="ic ic--purple">${icon("mic")}</span><div class="grow"><div class="t1">Microphone calibration</div>
-      <div class="t2">Listens for crowd roars to measure your delay; nothing is recorded.</div></div>
-      <label class="switch"><input type="checkbox" data-change="mic" ${m.mic ? "checked" : ""} aria-label="Microphone calibration"><span></span></label></div>
     <div class="set-r"><span class="ic">${icon("sound")}</span><div class="grow"><div class="t1">Announcer</div>
       <div class="t2">A short spoken callout on this phone whenever the TV switches.</div></div>
       ${ui.announcer ? `<button class="btn btn--sm btn--good" data-act="announcer-test">${icon("sound")}Test</button><button class="btn btn--sm btn--ghost" data-act="announcer-off" aria-label="Turn announcer off">Off</button>`
         : `<button class="btn btn--sm" data-act="announcer-on">Turn on</button>`}</div>
   </div>`;
+  const mic = `<div class="card set" data-key="mic"><div class="set-r"><span class="ic ic--purple">${icon("mic")}</span><div class="grow"><div class="t1">Microphone calibration</div>
+      <div class="t2">Listens for crowd roars to measure your delay; nothing is recorded.</div></div>
+      <label class="switch"><input type="checkbox" data-change="mic" ${m.mic ? "checked" : ""} aria-label="Microphone calibration"><span></span></label></div></div>`;
 
   if (!app.settings || app.settings.error) {
     const body = !app.settings ? `<div class="card card-pad">${skel("line", 6, 'style="margin:12px 0"')}</div>`
       : `<div class="card">${empty("plays", "Settings didn't load", esc(app.settings.error), `<button class="btn btn--sm" data-act="settings-reload">${icon("undo")}Try again</button>`, "empty--sm", "set-err")}</div>`;
-    patch(root, head + tv + sec("Preferences", { key: "s-pref" }) + body + healthSec(S));
+    patch(root, head + tv + everyday + body + healthSec(S));
     return;
   }
 
@@ -128,12 +139,20 @@ export function renderSettings(root) {
   const save = n ? `<div class="savebar" data-key="savebar"><div class="savebar-in"><span class="t">${n} unsaved change${n === 1 ? "" : "s"}</span>
     <button class="btn btn--sm btn--ghost" data-act="settings-discard">Discard</button><button class="btn btn--sm btn--primary" data-act="settings-save">Save</button></div></div>` : "";
 
-  patch(root, head + tv + sharingCard() + teams + leagues + collegeFootballCard() + madnessGolfCard() + fan + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
+  const shown = ui.setShow === "fantasy" ? `<div data-key="show-fan">${fan}</div>` : ui.setShow === "channels" ? `<div data-key="show-ch">${channelsCard()}</div>` : "";
+  const adv = ui.setAdv ? teams + leagues + collegeFootballCard() + madnessGolfCard() + followCard(S.follow || {}) + fplSettings(S.fpl) + sliders
     + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="settings-undo" data-key="undo">${icon("undo")}Undo last save</button>`
-    + channelsCard() + sundayTicket() + healthSec(S)
-    + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="go-lab" data-key="go-lab">${icon("flask")}Lab: tune how it scores moments</button>`
+    + sundayTicket() + sec("Microphone", { key: "s-mic" }) + mic + healthSec(S)
+    + `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="go-lab" data-key="go-lab">${icon("flask")}Lab: tune how it scores moments</button>` : "";
+  patch(root, head + tv + shown + everyday + sharingCard()
+    + `<button class="set-adv" data-act="set-adv" data-key="set-adv" aria-expanded="${!!ui.setAdv}">${icon("sliders")}<span class="grow"><b>Advanced</b><small>Leagues, how it picks, Sunday Ticket, health and more</small></span>${icon("chevron-down", ui.setAdv ? "rot" : "")}</button>`
+    + adv
     + `<div class="foot-note" data-key="foot">Pulse · home network only</div>` + save);
 }
+
+ACTIONS["set-show"] = (el) => { ui.setShow = ui.setShow === el.dataset.k ? "" : el.dataset.k; hooks.renderScreen("settings");
+  if (ui.setShow) setTimeout(() => { const c = document.querySelector(ui.setShow === "fantasy" ? '[data-key="show-fan"]' : '[data-key="show-ch"]'); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); };
+ACTIONS["set-adv"] = () => { ui.setAdv = !ui.setAdv; hooks.renderScreen("settings"); };
 
 function advanced() {
   const c = (app.settings && app.settings.config) || {};

@@ -5,15 +5,14 @@
 import {
   app, ACTIONS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=44";
-import { patch } from "./rz-dom.js?v=44";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=44";
-import { heroCard } from "./rz-cards.js?v=44";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=44";
-import { act } from "./rz-api.js?v=44";
-import { autoListButton } from "./rz-auto.js?v=44";
-import { suggestCards } from "./rz-alerts.js?v=44";
-import { tvLine, tvsOf } from "./rz-tvsetup.js?v=44";
+} from "./rz-core.js?v=45";
+import { patch } from "./rz-dom.js?v=45";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=45";
+import { heroCard } from "./rz-cards.js?v=45";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=45";
+import { act } from "./rz-api.js?v=45";
+import { suggestCards } from "./rz-alerts.js?v=45";
+import { tvsOf } from "./rz-tvsetup.js?v=45";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -33,79 +32,82 @@ export function renderNow(root) {
   const before = root.querySelector(".hero");
   const ghost = before && n && before.dataset.gid !== n.game_id ? before.cloneNode(true) : null;
   const html = [
-    tvCard(S),
-    modeRow(S),
-    suggestCards(S),
+    watchTop(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
-    dock(S),
-    standby(S),
-    nextUp(S),
-    queue(S),
-    moreLink(S),
+    watchActs(S),
+    suggestCards(S),
+    upNext(S),
+    missedRow(S),
+    `<button class="w-more" data-act="open-more" data-key="w-more">${icon("more", "ico--fill ico--sm")}More controls</button>`,
   ].join("");
   patch(root, html);
   if (ghost) heroSwitch(root, ghost);
 }
 
-function tvCard(S) {
-  const l = tvLine(S);
-  const dry = (S.mode || {}).dry_run !== false;
-  if (l.ok && !dry) return "";
-  const t = !l.ok ? (tvsOf(S).length ? "Your TV isn't answering" : "Connect your TV") : "Pulse isn't changing the TV yet";
-  const d = !l.ok ? (tvsOf(S).length ? "Turn it on, then tap here to check." : "Find it, pair it and test it from this phone. About 3 minutes.") : "Dry run: it only shows what it would do. Turn on TV control when you're ready.";
-  return `<button class="tv-card ${l.ok ? "tv-card--dry" : ""}" data-act="${l.ok ? "tv-golive" : "tvs-open"}" data-key="tv-card">${icon(l.ok ? "power" : "tv")}<span class="grow"><b>${t}</b><small>${d}</small></span>${icon("chevron-right")}</button>`;
+/* ---------- top row: the cast button (which TV) and, only when something needs you, a status pill ---------- */
+function watchTop(S) {
+  const tvs = tvsOf(S);
+  const cur = tvs.find((t) => t.in_use) || tvs.find((t) => t.role === "main" || t.role === "on screen") || tvs[0];
+  const m = S.mode || {};
+  const ok = cur && cur.state === "connected";
+  const cast = `<button class="cast-btn" data-act="open-cast" aria-label="Which TV: ${attr(cur ? cur.name : "none yet")}">${icon("cast")}<span class="ell">${esc(cur ? cur.name : "Connect a TV")}</span>${cur ? `<i class="hdot ${ok ? "hdot--g" : cur.state === "unauthorized" ? "hdot--y" : "hdot--r"}"></i>` : ""}</button>`;
+  let pill = "";
+  if (!cur) pill = ["tv", "Connect a TV", "tvs-open", "warn"];
+  else if (!ok) pill = ["alert", cur.state === "unauthorized" ? "Press Allow on the TV" : "TV isn't answering", "tvs-open", "warn"];
+  else if (m.paused) pill = ["play", "Paused · tap to resume", "pill-resume", "paused"];
+  else if (m.dry_run !== false) pill = ["power", "Practice mode", "go-tv", "dry"];
+  const p = pill ? `<button class="w-pill w-pill--${pill[3]}" data-act="${pill[2]}">${icon(pill[0], "ico--sm")}<span>${esc(pill[1])}</span></button>` : "";
+  return `<div class="w-top" data-key="w-top">${cast}${p}</div>`;
 }
+ACTIONS["pill-resume"] = (el) => act("resume", {}, el);
 ACTIONS["tv-golive"] = () => hooks.go("settings");
-
-function moreLink(S) {
-  const pts = S.fantasy && S.fantasy.me ? Number(S.fantasy.me.points) : NaN;
-  const f = Number.isFinite(pts) ? `Fantasy ${pts.toFixed(1)} pts` : "Fantasy";
-  return `<button class="more-link" data-act="go-live" data-key="more-link">${icon("activity")}<span class="grow"><b>Scores, fantasy &amp; big plays</b><small>${f} · player stats · highlights</small></span>${icon("chevron-right")}</button>`;
-}
 ACTIONS["go-live"] = () => hooks.go("live");
 
-function modeRow(S) {
-  const m = S.mode || {};
-  const fg = m.focus_game ? gameById(m.focus_game) : null;
-  const focused = m.focus_mode && m.focus_mode !== "autopilot" && m.focus_game;
-  const label = focused ? (fg ? fg.matchup : "One game") : "Autopilot";
-  const sub = focused ? (m.focus_mode === "focus_must_see" ? "Focus + must-see" : "Focus") : "Mode";
-  const st = S.now && S.now.kind === "replay" ? "replay" : m.state || "idle";
-  const liveN = games().filter((x) => x.phase === "live").length;
-  return `<div class="mode-row" data-key="mode">
-    <button class="focus-btn" data-act="open-focus" aria-label="Change mode: ${attr(label)}">
-      ${focused && fg ? `<span class="logo-pair">${logo(fg.away, { size: 20 })}${logo(fg.home, { size: 20 })}</span>` : icon(focused ? "target" : "autopilot")}
-      <span class="lbl"><small>${esc(sub)}</small><span class="ell" style="display:block;max-width:150px">${esc(label)}</span></span>${icon("chevron-down", "chev")}
-    </button>
-    <span class="state-txt" data-s="${attr(st)}">${m.mic ? `${icon("mic", "ico--xs")}` : ""}<i></i>${esc(STATE_LABEL[st] || "Idle")}${liveN ? ` · ${liveN} live` : ""}</span>
-  </div>
-  <div class="quick-row" data-key="quick">${autoListButton(S)}<button class="tv-open" data-act="tv-open" aria-label="TV view: full screen, works with a remote">${icon("tv")}<span>TV view</span></button><button class="tv-open" data-act="remote-open" aria-label="Remote for the TV">${icon("grid")}<span>Remote</span></button></div>`;
+/* ---------- the two big buttons ---------- */
+function watchActs(S) {
+  const n = S.now;
+  if (!n) return `<div class="w-acts w-acts--one" data-key="w-acts"><button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Pick a game</span></button></div>`;
+  const stay = get(S, "mode.locked_game") === n.game_id || get(S, "mode.state") === "locked";
+  return `<div class="w-acts" data-key="w-acts">
+    <button class="w-act w-act--main" data-act="open-change">${icon("swap")}<span>Change game</span></button>
+    <button class="w-act ${stay ? "w-act--on" : ""}" data-act="stay-toggle" aria-pressed="${stay}">${icon(stay ? "lock" : "pin")}<span>${stay ? "Staying" : "Stay here"}<small>${stay ? "Tap to let Pulse move" : "Keep this game on"}</small></span></button>
+  </div>`;
 }
+ACTIONS["stay-toggle"] = (el) => {
+  const gid = get(app.S, "now.game_id");
+  if (!gid) return;
+  const stay = get(app.S, "mode.locked_game") === gid || get(app.S, "mode.state") === "locked";
+  return act(stay ? "unlock" : "lock", { game_id: gid }, el);
+};
 
-function dock(S) {
-  const m = S.mode || {};
-  const paused = !!m.paused;
-  const has = !!S.now;
-  return `<div class="dock" data-key="dock">
-    <button class="dock-btn" data-act="now-act" data-a="back">${icon("back")}Go back</button>
-    <button class="dock-btn" data-act="now-act" data-a="skip" ${has ? "" : "disabled"}>${icon("skip", "ico--fill")}Skip</button>
-    <button class="dock-btn ${paused ? "dock-btn--on" : ""}" data-act="now-act" data-a="${paused ? "resume" : "pause"}">${icon(paused ? "play" : "pause", "ico--fill")}${paused ? "Resume" : "Pause"}</button>
-    <button class="dock-btn" data-act="open-more">${icon("more", "ico--fill")}More</button>
+/* ---------- one "up next" row: the hidden stick's game when it has one, else the next switch ---------- */
+function upNext(S) {
+  const sb = S.standby && S.standby.game_id ? S.standby : null;
+  const f = nextFor(S);
+  if (!sb && !f) return "";
+  const g = sb ? gameById(sb.game_id) : f.g;
+  const nx = f ? f.nx : null;
+  const [ai, hi] = g ? pairInks(g.away, g.home) : ["var(--info)", "var(--info)"];
+  const what = sb ? (sb.matchup || (g && g.matchup)) : stripMatchup(nx.reason, g ? g.matchup : nx.matchup) || (g && g.matchup);
+  const why = sb ? (sb.ready ? "Ready to go on" : "Getting it ready") : nx && nx.why_waiting ? `Waiting: ${nx.why_waiting}` : "";
+  return `<div class="next" data-key="next" style="--a-ink:${ai};--h-ink:${hi}" ${g ? `data-act="open-game" data-gid="${attr(g.id)}" role="button"` : ""}>
+    ${g ? `<div class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</div>` : `<span class="pick-ic" style="width:40px;height:40px">${icon("arrow-right")}</span>`}
+    <div class="grow"><div class="lbl">Up next${g && !sb ? ` · ${esc(g.matchup)}` : ""}</div>
+      <div class="what ell">${esc(what)}</div>${why ? `<div class="why ell">${esc(why)}</div>` : ""}</div>
+    ${sb && sb.ready ? `<span class="ready">${icon("check")}Ready</span>` : `<span class="wait-ring" aria-hidden="true"></span>`}
   </div>`;
 }
 
-function standby(S) {
-  const sb = S.standby;
-  if (!sb || !sb.game_id) return "";
-  const g = gameById(sb.game_id);
-  const [ai, hi] = g ? pairInks(g.away, g.home) : ["", ""];
-  return `<div class="next next--deck" data-key="standby" style="--a-ink:${ai};--h-ink:${hi}">
-    ${g ? `<div class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</div>` : `<span class="pick-ic" style="width:40px;height:40px">${icon("tv")}</span>`}
-    <div class="grow"><div class="lbl" style="color:var(--success-ink)">On deck · hidden stick</div>
-      <div class="what ell">${esc(sb.matchup || (g && g.matchup))}</div><div class="why ell">${esc(sb.where, "Tuning the second stick")}</div></div>
-    ${sb.ready ? `<span class="ready">${icon("check")}Ready</span>` : `<span class="wait-ring" aria-label="Getting ready"></span>`}
-  </div>`;
+/* ---------- missed big plays: one row, the list opens in a sheet ---------- */
+function missedRow(S) {
+  const q = arr(S.queue);
+  if (!q.length) return "";
+  return `<button class="w-missed" data-act="open-missed" data-key="w-missed">${icon("replay")}<span class="grow"><b>${q.length} big play${q.length === 1 ? "" : "s"} you missed</b><small>They replay on the TV at the next break</small></span>${icon("chevron-right")}</button>`;
 }
+ACTIONS["open-missed"] = () => openSheet({ id: "missed", live: true, label: "Big plays you missed", render: () => {
+  const S = app.S || {};
+  return `<h3>Big plays you missed</h3><p class="lead">Each one replays on the TV during the next break. Tap ▶ to play it now.</p>${queue(S)}`;
+} });
 
 function nextFor(S) {
   const nx = S.next;
@@ -117,20 +119,6 @@ function nextFor(S) {
   }
   return { nx, g };
 }
-function nextUp(S) {
-  const f = nextFor(S);
-  if (!f) return "";
-  const { nx, g } = f;
-  const [ai, hi] = g ? pairInks(g.away, g.home) : ["var(--info)", "var(--info)"];
-  return `<div class="next" data-key="next" style="--a-ink:${ai};--h-ink:${hi}" ${g ? `data-act="open-game" data-gid="${attr(g.id)}" role="button"` : ""}>
-    ${g ? `<div class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</div>` : `<span class="pick-ic" style="width:40px;height:40px;background:color-mix(in srgb,var(--info) 14%,transparent);color:var(--info-ink)">${icon("arrow-right")}</span>`}
-    <div class="grow"><div class="lbl">Next up${g ? ` · ${esc(g.matchup)}` : nx.matchup ? ` · ${esc(nx.matchup)}` : ""}</div>
-      <div class="what">${esc(stripMatchup(nx.reason, g ? g.matchup : nx.matchup))}</div>
-      ${nx.why_waiting ? `<div class="why">Waiting: ${esc(nx.why_waiting)}</div>` : ""}</div>
-    <span class="wait-ring" aria-hidden="true"></span>
-  </div>`;
-}
-
 const stripMatchup = (r, m) => { const s = String(r || ""); return m && s.startsWith(m) ? s.slice(m.length).replace(/^\s*[·:—-]\s*/, "") : s; };
 
 /* nothing on the TV yet: illustrated card + countdown to the first game + tonight's slate */
@@ -234,41 +222,49 @@ ACTIONS["now-act"] = async (el) => {
 };
 ACTIONS["replay"] = (el, e) => { e && e.stopPropagation(); act("replay", { game_id: el.dataset.gid, value: el.dataset.play }, el); };
 
-/* ---------- Focus sheet ---------- */
-function focusSheet() {
+/* ---------- Change game sheet: let Pulse pick, next best, back, or keep one game on ---------- */
+function changeSheet() {
   const S = app.S || {};
   const m = S.mode || {};
+  const n = S.now;
   const focused = m.focus_mode && m.focus_mode !== "autopilot" && m.focus_game;
   const mode = m.focus_mode === "focus_must_see" ? "focus_must_see" : "focus";
   const live = games().filter((g) => g.phase === "live").sort((a, b) => (b.mine - a.mine) || num(b.score) - num(a.score));
-  const pre = games().filter((g) => g.phase === "pre").sort((a, b) => num(a.start_time) - num(b.start_time)).slice(0, 10);
-  const pick = (g) => `<button class="pick" data-act="focus-pick" data-gid="${attr(g.id)}" aria-pressed="${!!focused && m.focus_game === g.id}">
+  const pre = games().filter((g) => g.phase === "pre").sort((a, b) => num(a.start_time) - num(b.start_time)).slice(0, 8);
+  const row = (a, ic, t, sub, on = false) => `<button class="pick" data-act="change-pick" data-a="${a}" aria-pressed="${on}">
+    <span class="pick-ic">${icon(ic)}</span><span class="grow"><span class="t1" style="display:block">${esc(t)}</span><span class="t2" style="display:block">${esc(sub)}</span></span><span class="tick">${icon("check")}</span></button>`;
+  const pick = (g) => `<button class="pick" data-act="change-pick" data-gid="${attr(g.id)}" aria-pressed="${!!focused && m.focus_game === g.id}">
     <span class="logo-pair">${logo(g.away, { size: 30 })}${logo(g.home, { size: 30 })}</span>
-    <span class="grow"><span class="t1" style="display:block">${esc(g.matchup)}${g.mine ? ` ${icon("star", "ico--fill ico--xs")}` : ""}</span><span class="t2 ell" style="display:block">${esc(g.phase === "live" ? status(g).text + (g.reason ? " · " + g.reason : "") : fmtStart(g.start_time))}</span></span>
+    <span class="grow"><span class="t1" style="display:block">${esc(g.matchup)}${g.mine ? ` ${icon("star", "ico--fill ico--xs")}` : ""}${n && n.game_id === g.id ? ` <span class="on-tag">On now</span>` : ""}</span><span class="t2 ell" style="display:block">${esc(g.phase === "live" ? status(g).text + (g.reason ? " · " + g.reason : "") : fmtStart(g.start_time))}</span></span>
     <span class="tick">${icon("check")}</span></button>`;
-  return `<h3>What's on the TV?</h3>
-    <p class="lead">Autopilot chases the best moment anywhere. Focus keeps one game on and only leaves during its breaks.</p>
-    <div class="pick-list" style="margin-top:16px">
-      <button class="pick" data-act="focus-pick" data-gid="" aria-pressed="${!focused}">
-        <span class="pick-ic">${icon("autopilot")}</span><span class="grow"><span class="t1" style="display:block">Autopilot</span><span class="t2" style="display:block">Best game anywhere · your teams first</span></span><span class="tick">${icon("check")}</span></button>
+  return `<h3>Change game</h3>
+    <p class="lead">Let Pulse pick the best moment anywhere, or pick a game to keep on.</p>
+    <div class="pick-list" style="margin-top:14px">
+      ${row("auto", "autopilot", "Let Pulse pick", "Best game anywhere, your teams first", !focused)}
+      ${n ? row("skip", "skip", "Next best game", "Leave this one for now") : ""}
+      ${n ? row("back", "back", "Go back", "To the game that was on before") : ""}
     </div>
-    <div class="sheet-sec"><h4>When focused</h4></div>
-    ${seg([{ v: "focus", label: "Only its breaks" }, { v: "focus_must_see", label: "+ Must-see moments" }], mode, { act: "focus-mode", label: "Focus style" })}
-    ${live.length ? `<div class="sheet-sec"><h4>Live</h4><small>${live.length} games</small></div><div class="pick-list">${live.map(pick).join("")}</div>` : ""}
-    ${pre.length ? `<div class="sheet-sec"><h4>Starting soon</h4></div><div class="pick-list">${pre.map(pick).join("")}</div>` : ""}`;
+    ${live.length ? `<div class="sheet-sec"><h4>Keep one game on</h4><small>${live.length} live</small></div><div class="pick-list">${live.map(pick).join("")}</div>` : ""}
+    ${pre.length ? `<div class="sheet-sec"><h4>Starting soon</h4></div><div class="pick-list">${pre.map(pick).join("")}</div>` : ""}
+    <div class="sheet-sec"><h4>While one game is on</h4></div>
+    ${seg([{ v: "focus", label: "Only leave at breaks" }, { v: "focus_must_see", label: "+ must-see plays" }], mode, { act: "focus-mode", label: "While one game is on" })}`;
 }
-ACTIONS["open-focus"] = () => openSheet({ id: "focus", live: true, label: "Focus", render: focusSheet });
-ACTIONS["focus-pick"] = async (el) => {
-  const gid = el.dataset.gid;
+ACTIONS["open-change"] = () => openSheet({ id: "change", live: true, label: "Change game", render: changeSheet });
+ACTIONS["open-focus"] = ACTIONS["open-change"];
+ACTIONS["change-pick"] = async (el) => {
+  const gid = el.dataset.gid, a = el.dataset.a;
   const mode = get(app.S, "mode.focus_mode") === "focus_must_see" ? "focus_must_see" : "focus";
-  const r = gid ? await act("focus", { game_id: gid, value: mode }, el) : await act("autopilot", {}, el);
-  if (r && r.ok !== false) closeSheet(sheetById("focus"));
+  const now = get(app.S, "now.game_id");
+  const r = gid ? await act("focus", { game_id: gid, value: mode }, el)
+    : a === "auto" ? await act("autopilot", {}, el)
+      : await act(a, a === "skip" && now ? { game_id: now } : {}, el);
+  if (r && r.ok !== false) closeSheet(sheetById("change"));
 };
 ACTIONS["focus-mode"] = (el) => {
   const gid = get(app.S, "mode.focus_game");
   app.ui.focusMode = el.dataset.v;
   if (gid) act("focus", { game_id: gid, value: el.dataset.v }, el);
-  else { const s = sheetById("focus"); el.closest(".seg").style.setProperty("--i", el.dataset.v === "focus" ? 0 : 1); if (s) s.update(); }
+  else { const s = sheetById("change"); el.closest(".seg").style.setProperty("--i", el.dataset.v === "focus" ? 0 : 1); if (s) s.update(); }
 };
 
 /* ---------- More sheet ---------- */
@@ -277,17 +273,21 @@ function moreSheet() {
   const n = S.now;
   const g = n ? gameById(n.game_id) : null;
   const gid = n ? n.game_id : "";
-  const locked = !!(n && get(S, "mode.locked_game") === gid);
+  const paused = !!get(S, "mode.paused");
   const dis = n ? "" : "disabled";
   const tile = (a, ic, t, sub, cls = "", extra = "") => `<button class="act-tile ${cls}" data-act="more-act" data-a="${a}" data-gid="${attr(gid)}" ${extra}>${icon(ic)}<span>${esc(t)}<small>${esc(sub)}</small></span></button>`;
-  return `<h3>${n ? esc(n.matchup || (g && g.matchup)) : "Controls"}</h3>
-    <p class="lead">${n ? esc(n.reason) : "Nothing is on yet — these work once a game is on."}</p>
+  const open = (act, ic, t, sub) => `<button class="act-tile" data-act="${act}">${icon(ic)}<span>${esc(t)}<small>${esc(sub)}</small></span></button>`;
+  return `<h3>More controls</h3>
+    <p class="lead">${n ? `On now: ${esc(n.matchup || (g && g.matchup))}` : "Nothing is on yet."}</p>
     <div class="actions-grid">
-      <button class="act-tile act-tile--wide act-tile--accent" data-act="more-act" data-a="saw_it">${icon("eye", "ico--lg")}<span>I just saw it<small>Tap the instant a big play shows on your TV — it learns your stream delay.</small></span></button>
-      ${tile(locked ? "unlock" : "lock", locked ? "unlock" : "lock", locked ? "Unlock" : "Lock here", locked ? "Let autopilot move again" : "Stay on this game", "", dis)}
-      ${tile(g && g.boosted ? "unboost" : "boost", "flame", g && g.boosted ? "Remove boost" : "Boost", "Rank this game higher", "", dis)}
-      ${tile("mute", "mute", "Mute game", "Never switch to it", "", dis)}
-      ${tile("set-channel", "tv", "Set channel", "Fix where it's on", "", dis)}
+      ${tile(paused ? "resume" : "pause", paused ? "play" : "pause", paused ? "Resume Pulse" : "Pause Pulse", paused ? "Let it change the TV again" : "Stop changing the TV for now")}
+      ${open("remote-open", "grid", "Remote", "Arrows, OK, volume")}
+      ${open("tv-open", "tv", "TV view", "Full screen scoreboard")}
+      ${open("open-autolist", "autopilot", "Pick which games", "What Pulse switches between")}
+      ${tile(g && g.boosted ? "unboost" : "boost", "flame", g && g.boosted ? "Show it less" : "Show it more", "Rank this game higher", "", dis)}
+      ${tile("mute", "mute", "Never show this game", "Pulse won't switch to it", "", dis)}
+      ${tile("set-channel", "tv", "Fix the channel", "If it opened the wrong one", "", dis)}
+      ${tile("saw_it", "eye", "I just saw it", "Tap as a big play shows: it learns your delay")}
       ${tile("vote-up", "thumb-up", "Good switch", "Teach it what you like", "act-tile--good", dis)}
       ${tile("vote-down", "thumb-down", "Bad switch", "Teach it what to avoid", "act-tile--bad", dis)}
     </div>`;
@@ -297,7 +297,7 @@ ACTIONS["more-act"] = async (el) => {
   const a = el.dataset.a, gid = el.dataset.gid;
   if (a === "set-channel") { ACTIONS["set-channel"](el); return; }
   if (a === "mute") {
-    const ok = await confirmSheet({ title: "Never show this game?", body: "Autopilot won't switch to it again. Unmute it from its game card any time.", ok: "Mute it", danger: true, ic: "mute" });
+    const ok = await confirmSheet({ title: "Never show this game?", body: "Pulse won't switch to it again. You can undo this from the game's card any time.", ok: "Hide it", danger: true, ic: "mute" });
     if (!ok) return;
   }
   const map = { "vote-up": ["vote", 1], "vote-down": ["vote", -1] };
@@ -306,6 +306,7 @@ ACTIONS["more-act"] = async (el) => {
   if (gid && action !== "saw_it") extra.game_id = gid;
   if (value !== undefined) extra.value = value;
   const r = await act(action, extra, el);
-  if (r && r.ok !== false && action !== "saw_it") closeSheet(sheetById("more"));
+  if (r && r.ok !== false && action !== "saw_it" && action !== "pause" && action !== "resume") closeSheet(sheetById("more"));
+  else if (r && r.ok !== false) { const s = sheetById("more"); if (s) s.update(); }
 };
 

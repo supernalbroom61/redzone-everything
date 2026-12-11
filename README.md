@@ -23,7 +23,18 @@ big plays come back as the league's **highlight clip** in the TV's YouTube app (
 No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
 (`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
 so going back to a game takes seconds. While your game is in its finish, a big play elsewhere pops up
-as a small clip **on the phone** instead of moving the TV (Settings → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
+as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
+
+**The phone app has 3 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
+- **Watch**: the game on the TV, **Change game** and **Stay here**, what's up next and the big plays you missed.
+  The **cast button** (top left) picks which TV Pulse drives (`POST /api/tv/use`, saved as `"use"` in
+  `devices.json`). Pause, Remote, TV view, Pick which games, Show it more, Never show this game, Fix the channel and
+  the votes are under **More controls**.
+- **Scores**: fantasy, bets (Scan a bet slip), big plays, live games and your sports. *All bets* and *All games* open
+  the full lists.
+- **Setup**: a checklist (your TV, practice mode or for real, teams and players, fantasy, channels), the everyday
+  switches and Sharing the TV. Everything else (leagues, how it picks, Sunday Ticket, health, Lab) is under **Advanced**.
+Older docs below still say "Settings": that is now Setup (often under Advanced).
 
 ## 0. First night checklist (stick arrives → games tonight)
 

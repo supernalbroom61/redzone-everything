@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/static/app.css?v=44">
+  <link rel="stylesheet" href="/static/app.css?v=45">
 </head>
 <body>
   <!-- Icon sprite: one stroke family (24px grid, 2px stroke, round joins). Paths adapted from Feather (MIT) / Lucide (ISC). -->
@@ -82,24 +82,26 @@
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
       <symbol id="i-basketball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5v19M5.4 5.4c2.9 2.7 2.9 10.5 0 13.2M18.6 5.4c-2.9 2.7-2.9 10.5 0 13.2"/></symbol>
       <symbol id="i-baseball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M6.2 4.5C8.5 6.6 9.5 9.2 9.5 12s-1 5.4-3.3 7.5M17.8 4.5c-2.3 2.1-3.3 4.7-3.3 7.5s1 5.4 3.3 7.5"/></symbol>
+      <symbol id="i-cast" viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4M2 20h.01"/></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></symbol>
     </defs>
   </svg>
 
   <header class="appbar" id="appbar">
     <div class="appbar-in">
-      <a class="brand" href="#now" data-go="now" aria-label="Pulse, go to Now">
+      <a class="brand" href="#now" data-go="now" aria-label="Pulse, go to Watch">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 36h13l6-14 9 26 7-20 4 8h13"/></svg></span>
         <span class="brand-word"><b>Pulse</b></span>
       </a>
       <div class="appbar-right">
-        <button class="pill pill--dry" id="dry-pill" data-act="go-tv" hidden><svg class="ico"><use href="#i-power"/></svg><span>Dry run</span></button>
+        <button class="pill pill--dry" id="dry-pill" data-act="go-tv" hidden><svg class="ico"><use href="#i-power"/></svg><span>Practice</span></button>
         <span class="pill pill--conn" id="conn" data-state="wait" role="status" aria-live="polite"><i></i><span>Connecting</span></span>
       </div>
     </div>
   </header>
 
   <div id="banners" class="banners"></div>
+  <button id="subback" class="subback" data-act="subback" hidden><svg class="ico"><use href="#i-back"/></svg><span>Back</span></button>
 
   <main id="main">
     <section class="screen" id="scr-now" data-screen="now" aria-label="Now"></section>
@@ -113,18 +115,14 @@
 
   <nav class="tabbar" id="tabbar" role="tablist" aria-label="Sections" style="--i:0">
     <span class="tab-ind" aria-hidden="true"></span>
-    <button class="tab" role="tab" data-go="now" aria-selected="true"><span class="tab-ic"><svg class="ico"><use href="#i-now"/></svg><i class="tab-live" hidden></i></span><span>Now</span></button>
-    <button class="tab" role="tab" data-go="live" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-activity"/></svg></span><span>Live</span></button>
-    <button class="tab" role="tab" data-go="follow" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-star"/></svg></span><span>Follow</span></button>
-    <button class="tab" role="tab" data-go="games" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-scores"/></svg></span><span>Games</span></button>
-    <button class="tab" role="tab" data-go="bets" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-ticket"/></svg><b class="tab-pip" hidden></b></span><span>Bets</span></button>
-
-    <button class="tab" role="tab" data-go="settings" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-sliders"/></svg></span><span>Settings</span></button>
+    <button class="tab" role="tab" data-go="now" aria-selected="true"><span class="tab-ic"><svg class="ico"><use href="#i-now"/></svg><i class="tab-live" hidden></i></span><span>Watch</span></button>
+    <button class="tab" role="tab" data-go="live" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-scores"/></svg><b class="tab-pip" hidden></b></span><span>Scores</span></button>
+    <button class="tab" role="tab" data-go="settings" aria-selected="false"><span class="tab-ic"><svg class="ico"><use href="#i-sliders"/></svg></span><span>Setup</span></button>
   </nav>
 
   <div id="sheets" class="sheets"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
-  <script type="module" src="/static/app.js?v=44"></script>
+  <script type="module" src="/static/app.js?v=45"></script>
 </body>
 </html>

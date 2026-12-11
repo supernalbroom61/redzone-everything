@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=44";
+import { Q, num, nowS } from "./rz-core.js?v=45";
 
-const J = (p) => fetch(`/static/${p}?v=44`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=45`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -99,6 +99,12 @@ export async function startMock(handlers) {
   } catch (e) { /* private mode: start fresh */ }
   lastSwitch = nowS();
   STATE.popins = [];
+  // Two TVs for the cast button (?notv=1: none yet). The user's real TV is a Samsung.
+  STATE.health = STATE.health || {};
+  STATE.health.sticks = Q.has("notv") ? [] : [
+    { host: "10.2.8.122", name: "Big Dom", os: "Samsung S90C", state: "connected", kind: "samsung", role: "main", in_use: true },
+    { host: "10.2.8.140", name: "Bedroom TV", os: "Samsung", state: "connected", kind: "samsung", role: "spare", in_use: false },
+  ];
   emit();
   if (!Q.has("still")) setInterval(simulate, 9000);
   // Preview of a pop-in: a big play in another game while yours is in its finish (?popin=1 to see it at once).
@@ -320,6 +326,14 @@ export async function mockApi(path, { method, body } = {}) {
     const back = b.resume && STATE._mockPrimeOpen && String(b.target).startsWith("youtubetv");
     STATE._mockPrimeOpen = String(b.target).startsWith("prime");
     return back ? { ok: true, took: 3, resumed: true, message: "Back in 3s (it was still open)" } : { ok: true, took: 14, message: "Sent in 14s" };
+  }
+  if (path === "/api/tv/use") {
+    const tvs = (STATE.health && STATE.health.sticks) || [];
+    const t = tvs.find((x) => x.host === b.host);
+    if (!t) return { ok: false, message: "Pulse doesn't know that TV. Add it first." };
+    for (const x of tvs) { x.in_use = x === t; x.role = x === t ? "main" : "spare"; }
+    setTimeout(emit, 50);
+    return { ok: true, message: `Now on ${t.name}`, tvs };
   }
   if (path === "/api/tv/resume") return { ok: true, message: b.on ? "Quick switching is on" : "Quick switching is off" };
   if (path === "/api/channels/remove") { const c = CHANNELS.find((c) => c.key === b.channel); if (c) c.code = null; return { ok: true, message: "Link removed" }; }

@@ -185,14 +185,14 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--sp-3) var(--gutter
 .tabbar {
   position: fixed; z-index: 45; left: 0; right: 0; bottom: 0;
   padding: 6px max(8px, calc((100vw - var(--maxw)) / 2)) calc(6px + var(--safe-b));
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
   background: color-mix(in srgb, var(--bg-0) 80%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
   border-top: 1px solid var(--line-1);
 }
 .tab-ind {
   position: absolute; top: 6px; left: max(8px, calc((100vw - var(--maxw)) / 2)); height: 52px;
-  width: calc((100% - 2 * max(8px, calc((100vw - var(--maxw)) / 2))) / 6);
+  width: calc((100% - 2 * max(8px, calc((100vw - var(--maxw)) / 2))) / 3);
   transform: translateX(calc(var(--i) * 100%)); transition: transform var(--t-4) var(--ease-spring);
   pointer-events: none;
 }
@@ -1576,3 +1576,54 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .popin-text small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); }
 .popin-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .popin-btns .btn { min-height: 36px; font-size: 13px; padding: 0 8px; }
+
+/* ---------- Watch: cast button, status pill, two big buttons, one-line rows ---------- */
+.w-top { display: flex; align-items: center; gap: 8px; margin: 2px 0 var(--sp-3); }
+.cast-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 60%; height: 40px; padding: 0 14px; border-radius: 999px;
+  background: var(--surface-1); border: 1px solid var(--line-1); color: var(--text-1); font: 700 14px var(--font-ui); }
+.cast-btn .ico { width: 19px; height: 19px; flex: none; color: var(--gold, #f5c451); }
+.cast-btn .hdot { flex: none; }
+.cast-btn:active { transform: scale(.96); }
+.w-pill { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 999px; margin-left: auto;
+  font: 700 13px var(--font-ui); border: 1px solid var(--line-1); background: var(--surface-1); color: var(--text-2); white-space: nowrap; }
+.w-pill--warn { color: #ffd36b; border-color: color-mix(in srgb, #ffd36b 40%, transparent); background: color-mix(in srgb, #ffd36b 10%, transparent); }
+.w-pill--dry { color: #ffd36b; }
+.w-pill--paused { color: #fff; background: linear-gradient(180deg, #ff4b59, #e2182b); border-color: transparent; }
+.w-acts { position: sticky; z-index: 15; bottom: calc(var(--tabbar-h) + var(--safe-b) + 8px); display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; margin-top: var(--sp-3); padding: 6px; border-radius: 26px;
+  background: color-mix(in srgb, var(--bg-1) 72%, transparent); border: 1px solid var(--line-1); box-shadow: 0 16px 40px -18px rgba(0, 0, 0, .8);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
+.w-acts--one { grid-template-columns: 1fr; }
+.w-act { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 58px; padding: 10px 14px; border-radius: 20px;
+  background: var(--surface-1); border: 1px solid var(--line-1); color: var(--text-1); font: 800 17px var(--font-ui); text-align: left; }
+.w-act span { display: flex; flex-direction: column; line-height: 1.15; }
+.w-act small { font: 600 12px var(--font-ui); color: var(--text-3); margin-top: 2px; }
+.w-act .ico { width: 24px; height: 24px; flex: none; }
+.w-act--main { background: linear-gradient(180deg, #ff4b59, #e2182b); color: #fff; border-color: transparent; box-shadow: 0 14px 30px -14px rgba(255, 45, 61, .9); }
+.w-act--on { border-color: color-mix(in srgb, #f5c451 60%, transparent); background: color-mix(in srgb, #f5c451 12%, var(--surface-1)); }
+.w-act--on .ico { color: #f5c451; }
+.w-act:active { transform: scale(.97); }
+.w-missed { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: var(--sp-3); padding: 14px; border-radius: var(--r-lg);
+  background: var(--surface-1); border: 1px solid var(--line-1); color: var(--text-1); text-align: left; }
+.w-missed > .ico:first-child { color: var(--brand); width: 22px; height: 22px; }
+.w-missed b { display: block; font: 700 15px var(--font-ui); }
+.w-missed small { display: block; font: 500 12.5px var(--font-ui); color: var(--text-3); margin-top: 2px; }
+.w-more { display: flex; align-items: center; justify-content: center; gap: 6px; margin: var(--sp-3) auto 0; padding: 10px 16px; border-radius: 999px;
+  background: transparent; border: 0; color: var(--text-2); font: 700 14px var(--font-ui); }
+.on-tag { font: 800 10px var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--live-ink, #ff4b59); margin-left: 4px; }
+.subback { position: sticky; top: calc(var(--appbar-h, 60px) + 4px); z-index: 16; display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 0 max(12px, calc((100vw - var(--maxw)) / 2 + 12px));
+  height: 34px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--surface-1); border: 1px solid var(--line-1); color: var(--text-1); font: 700 14px var(--font-ui); }
+.subback .ico { width: 18px; height: 18px; }
+.subback[hidden] { display: none; }
+.pick .t2 .hdot, .cast-btn .hdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: 1px; margin-right: 2px; }
+.sc-scan { display: flex; gap: 8px; margin-top: 10px; }
+.sc-scan .btn { flex: 1; }
+/* Setup checklist */
+.ck { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-2, rgba(255,255,255,.22)); }
+.ck--on { background: var(--success, #2fd27a); border-color: transparent; color: #04140b; }
+.ck .ico { width: 14px; height: 14px; stroke-width: 3; }
+.ck-r { gap: 10px; }
+.set-adv { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: var(--sp-4, 18px); padding: 14px; border-radius: var(--r-lg);
+  background: var(--surface-1); border: 1px solid var(--line-1); color: var(--text-1); text-align: left; }
+.set-adv b { display: block; font: 700 15px var(--font-ui); }
+.set-adv small { display: block; font: 500 12.5px var(--font-ui); color: var(--text-3); margin-top: 2px; }
+.set-adv .rot { transform: rotate(180deg); }
