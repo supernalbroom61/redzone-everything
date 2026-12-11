@@ -221,6 +221,9 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   seek_key: KEYCODE_MEDIA_REWIND
   fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
+  reel:                    # how many replays a break gets
+    commercial_max: 2      # a regular commercial: the best one or two, best first
+    long_break_s: 240      # a break this long (or halftime / intermission) gets them all, in order
 
 highlights:                # Pulse judges each play itself: score swing, late & close, lead changes, long TDs
   big_at: 50               # a play this important (0-100) counts as a big play worth catching or replaying

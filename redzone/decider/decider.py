@@ -167,6 +167,10 @@ class Decider:
         self.replaying: Missed | None = None
         self.replay_until = 0.0
         self.after_replay = False
+        # Break reels: one or two clips at a commercial, the whole reel at halftime.
+        self.clip_mode = False             # the TV can't rewind live TV: replays are found clips (engine sets it)
+        self.clips_ready: set[str] = set() # plays whose clip is found and ready to play (engine fills it)
+        self._reel: tuple[tuple | None, int] = (None, 0)   # (which break, replays shown in it)
         self._screen_log: deque[tuple[float, str | None]] = deque(maxlen=400)  # (from, game | "replay" | None=black)
         self._judged: set[tuple[str, str]] = set()
         self._target_of: dict[str, str] = {}
@@ -326,14 +330,52 @@ class Decider:
 
     def _replay_cost(self, m: Missed, cands) -> float:
         x = self._replay_pool(cands).get(m.game_id)
+        if self.clip_mode:   # a found clip plays at its own length, with no rewinding
+            return self._cost(x.target if x else None) + self.cfg.get("highlights.clip_s", 35)
         return self._cost(x.target if x else None) + self.cfg.get("replay.seek_s", 6) + self.cfg.get("replay.clip_s", 15)
+
+    # ----- break reels ----------------------------------------------------------
+
+    def _break_key(self, gid: str | None) -> tuple | None:
+        """Which break this game is on now (None if it isn't on one in the data)."""
+        tl = self.timelines.get(gid) if gid else None
+        if tl is None:
+            return None
+        start, end = tl.last("stop_start"), tl.last("stop_end")
+        if start is None or (end is not None and end.seen >= start.seen):
+            return None
+        return (gid, start.seen)
+
+    def _long_break(self, gid: str | None) -> bool:
+        """Halftime, an intermission, or any break that typically runs long_break_s or more."""
+        tl = self.timelines.get(gid) if gid else None
+        start = tl.last("stop_start") if tl else None
+        if start is None:
+            return False
+        if start.label in LONG_BREAKS:
+            return True
+        typical = self.cfg.get(f"break_lengths_s.{tl.league.value}.{start.label}", 120)
+        return typical >= self.cfg.get("replay.reel.long_break_s", 240)
+
+    def _reel_count(self, home: str | None) -> int:
+        key, n = self._reel
+        return n if key is not None and key == self._break_key(home) else 0
 
     def _best_replay(self, cands, now: float, budget: float | None, allow_seen: bool,
                      top: float | None = None, margin: float | None = None,
-                     exclude: str | None = None) -> Missed | None:
+                     exclude: str | None = None, home: str | None = None) -> Missed | None:
         """The replay to show next. With top: only one worth leaving live play scored top for.
-        exclude: a game not to replay (e.g. the crunch game you're about to go back to)."""
+        exclude: a game not to replay (e.g. the crunch game you're about to go back to).
+        home: the game whose break this fills (break reel rules apply)."""
         games = self._replay_pool(cands)
+        # A reel for home's break: never start one once play is back in the data, and a regular
+        # commercial gets commercial_max at most, whichever path asks.
+        if home is not None and self._break_key(home) is None:
+            return None
+        h = home if home is not None else (self.home_break_visit or (None if self.replaying else self.current))
+        if (self._break_key(h) is not None and not self._long_break(h)
+                and self._reel_count(h) >= self.cfg.get("replay.reel.commercial_max", 2)):
+            return None
         pool = [m for m in self.queue if m.game_id != exclude and self._replayable(games.get(m.game_id))]
         if allow_seen and not pool:
             recent = now - self.cfg.get("replay.instant_window_s", 900)
@@ -341,15 +383,22 @@ class Decider:
             pool = [m for m in self.done_replays if m.seen_live and m.t >= recent
                     and (m.game_id, m.pid) not in done_ids and m.game_id in cands and m.game_id != exclude
                     and self._replayable(cands[m.game_id])]
+        if self.clip_mode:   # only plays whose clip is already found: a break isn't spent on "no clip yet"
+            pool = [m for m in pool if m.pid in self.clips_ready]
         if budget is not None:
             pool = [m for m in pool if self._replay_cost(m, cands) <= budget]
         if top is not None:
             margin = self.cfg.get("decider.switch_margin") if margin is None else margin
             pool = [m for m in pool if self._replay_value(m, now) >= top + margin]
 
+        recap = home is not None and self._long_break(home)
+
         def rank(m: Missed) -> tuple:
             # Earliest deadline first among last chances (a fresh TD can wait; they can't), else value.
-            return (1, -m.t) if self._urgency(m, now) > 0 else (0, self._replay_value(m, now))
+            # A long break plays like a recap: in the order it happened.
+            if recap or self._urgency(m, now) > 0:
+                return (1, -m.t)
+            return (0, self._replay_value(m, now))
         return max(pool, key=rank, default=None)
 
     def _break_remaining(self, gid: str, cands, now: float) -> float:
@@ -374,6 +423,8 @@ class Decider:
         to one step early, and if the screen runs 2σ further behind than we think, 2σ earlier
         still. clip_s alone (15 s from 3 s before the snap) can end mid-play. (Padding by the
         exact overshoot instead measured worse on the scorecard, so: the worst case.)"""
+        if self.clip_mode:   # a found clip is cut around the play already
+            return 0.0
         x = cands.get(m.game_id)
         d = self.delays.get((x.target if x else None) or self._known_target.get(m.game_id) or "unknown")
         tl = self.timelines.get(m.game_id)
@@ -383,6 +434,10 @@ class Decider:
         return max(0.0, need - self.cfg.get("replay.clip_s", 15))
 
     def _start_replay(self, m: Missed, cands, now: float) -> None:
+        home = self.home_break_visit or (self.current if not self.replaying else None)
+        key = self._break_key(home)
+        if key is not None:
+            self._reel = (key, (self._reel[1] if self._reel[0] == key else 0) + 1)
         m.replayed = True
         if m in self.queue:
             self.queue.remove(m)
@@ -489,6 +544,9 @@ class Decider:
                 return Decision(now, "stay", self.current, "away from focus game until this moment ends",
                                 state, gate_txt)
             if on_break:
+                reel = self._reel_first(cands, watchable, focus, state, gate_txt, now)
+                if reel:
+                    return reel
                 planned = self._long_break_visit(watchable, cands, focus, gate_ok, state, gate_txt, now)
                 if planned:
                     return planned
@@ -522,6 +580,9 @@ class Decider:
             if chase:
                 self.home_break_visit = visit_home
                 return self._chase_decision(chase, cands, state, gate_txt, now)
+            reel = self._reel_first(cands, watchable, self.current, state, gate_txt, now)
+            if reel:
+                return reel
             planned = self._long_break_visit(watchable, cands, self.current, gate_ok, state, gate_txt, now)
             if planned:
                 return planned
@@ -629,7 +690,20 @@ class Decider:
         budget = self._break_remaining(self.current, cands, now) - back_cost
         # A break costs nothing to leave: no switch margin, and you can still visit dest afterwards.
         dest_score = self._vs_replay(dest, cands) if dest else -1.0
-        return self._best_replay(cands, now, budget, allow_seen=dest is None, top=dest_score, margin=0.0)
+        if self._long_break(self.current):   # halftime: the recap reel first, then a live visit
+            dest_score = None
+        return self._best_replay(cands, now, budget, allow_seen=dest is None, top=dest_score, margin=0.0,
+                                 home=self.current)
+
+    def _reel_first(self, cands, watchable, home: str | None, state, gate_txt: str, now: float) -> Decision | None:
+        """Halftime / a long break: the recap reel of what you missed comes before any live visit."""
+        if not home or not self._long_break(home):
+            return None
+        rp = self._replay_option(cands, self._break_destination(watchable, exclude=home), now)
+        if rp is None:
+            return None
+        self.home_break_visit = home
+        return self._replay_decision(rp, state, gate_txt, now)
 
     def _catch_up(self, cands, now: float, best: str | None, why: str) -> Decision | None:
         """We're leaving the current game anyway (it ended, or nothing's live): replay first?
@@ -680,7 +754,7 @@ class Decider:
                             "replay finished", kind="home")
         if home and home in watchable:
             remaining = self._break_remaining(home, cands, now) - self._cost(self._target_of.get(home)) - 6
-            rp = self._best_replay(cands, now, remaining, allow_seen=False)
+            rp = self._best_replay(cands, now, remaining, allow_seen=False, home=home)
             if rp and remaining > 0:
                 return self._replay_decision(rp, State.REPLAY, "replay finished", now)
             # Long break left, or only a routine snap to come back for: don't land in the ad.
