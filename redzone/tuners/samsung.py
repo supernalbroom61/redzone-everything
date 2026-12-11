@@ -91,6 +91,7 @@ class SamsungStick:
     kind: str = "samsung"
     perms: dict = field(default_factory=dict)
     picker_ok_s: float = 6.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never)
+    picker_extra_s: float = 3.0     # ...and this much longer when another app (Prime) had to be closed first
     dial_restart: bool = True       # DIAL channel jumps: close the app first if it's open (an open app ignores them)
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
@@ -310,11 +311,22 @@ class SamsungStick:
             # Samsung + YouTube TV: a channel sent to the open app is ignored, but a fresh start takes it.
             if await self.close_app(package):
                 was_open = False
+        others_closed = 0
+        if picker and not was_open:
+            # Coming from another app (say Prime), YouTube TV loads slower and the OK can land before the
+            # account page is up. Close our other apps first so it starts the same way every time.
+            others = [p for p in dict.fromkeys(self.packages.values()) if p and p != package]
+            statuses = await asyncio.gather(*(self.app_status(p) for p in others))
+            for p, st in zip(others, statuses):
+                if (st or {}).get("running"):
+                    await self.close_app(p)
+                    others_closed += 1
         r = await self._open(url, package, style)
         if r.ok and picker and not was_open:
-            await asyncio.sleep(self.picker_ok_s)
+            wait = self.picker_ok_s + (self.picker_extra_s if others_closed else 0.0)
+            await asyncio.sleep(wait)
             await self.key("KEY_ENTER")
-            r = RunResult(True, r.out + "; picked the last-used account", r.took + self.picker_ok_s)
+            r = RunResult(True, r.out + "; picked the last-used account", r.took + wait)
         return r
 
     async def _open(self, url: str, package: str, style: str | None = None) -> RunResult:

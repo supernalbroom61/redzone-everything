@@ -99,5 +99,6 @@ then open a Command Prompt in the Pulse folder and run `samsung-test.bat --ip 19
 | TV not found | TV **on** (not standby), same Wi-Fi, no VPN on the PC. Use `--ip` (step 2). |
 | You pressed Deny on the TV | TV: Settings → General → External Device Manager → Device Connection Manager → Device List → remove Pulse. Run `samsung-test.bat` again. |
 | Channel jumps didn't work | Auto can still flip between Prime and YouTube TV, but can't pick the YouTube TV channel. Send Claude the results table. |
+| YouTube TV stops on **Who's watching?** | Press OK on the TV remote once. If it keeps happening, open `data\devices.json` in Notepad, find `"picker_ok_s": 6.0` under your TV (add it if it's missing) and make it `8.0`, then restart Pulse. |
 | Auto switched when you didn't want it | Tap **Pause** on the phone, or take that game off the **Auto list**. |
 | Anything else | Copy the last lines of the Pulse window and send them to Claude. |

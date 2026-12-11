@@ -230,3 +230,21 @@ def test_dial_jump_restarts_an_open_app_then_picks_the_account():
         assert r.ok
         assert tv.sent[-3:] == [("rest_close", YTTV), ("dial", "v=AbCdEfGhIjK"), ("key", "KEY_ENTER")]
     run(go())
+
+
+def test_from_prime_closes_prime_and_waits_longer_before_ok():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "v+dial:YouTubeTV"}, picker_ok_s=0.01, picker_extra_s=0.01)
+        await tv.connect()
+        await tv.identify()
+
+        async def dial(name, body="", origin=None):
+            tv.sent.append(("dial", body))
+            tv.screen = YTTV
+            return 201
+        tv.dial = dial
+        tv.screen = PRIME                                  # watching TNF on Prime
+        r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert r.ok
+        assert tv.sent[-3:] == [("rest_close", PRIME), ("dial", "v=AbCdEfGhIjK"), ("key", "KEY_ENTER")]
+    run(go())
