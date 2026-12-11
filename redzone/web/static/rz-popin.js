@@ -2,9 +2,9 @@
    The TV stays on your game. The clip plays here (muted until you tap it), on any tab.
    "Got it" = you saw it, so the TV won't replay it; "On TV" = replay it on the TV now; × = later. */
 
-import { app, ACTIONS, attr, esc, arr, vibrate } from "./rz-core.js?v=45";
-import { icon } from "./rz-ui.js?v=45";
-import { act } from "./rz-api.js?v=45";
+import { app, ACTIONS, attr, esc, arr, vibrate } from "./rz-core.js?v=46";
+import { icon } from "./rz-ui.js?v=46";
+import { act } from "./rz-api.js?v=46";
 
 const seen = new Set();   // pop-ins already announced (buzz once)
 let shown = null;         // id + video now in the box: the player isn't rebuilt while it plays
@@ -46,6 +46,7 @@ export function updatePopin(S) {
       <button class="popin-x" data-act="popin-close" data-id="${attr(p.id)}" aria-label="Close (it can still replay on the TV)">${icon("x")}</button></div>
     ${media}
     <div class="popin-text"><b>${esc(p.player || "")}${p.player ? " · " : ""}${esc(p.label)}</b>
+      ${p.reason ? `<small class="q-why">${esc(p.reason)}</small>` : ""}
       ${p.why ? `<small>TV stays on your game: ${esc(p.why)}</small>` : ""}</div>
     <div class="popin-btns"><button class="btn btn--sm" data-act="popin-seen" data-id="${attr(p.id)}">${icon("check")}Got it</button>
       <button class="btn btn--sm" data-act="replay" data-gid="${attr(p.game_id)}" data-play="${attr(p.id)}">${icon("tv")}On TV</button></div>`;

@@ -537,6 +537,8 @@ main { max-width: var(--maxw); margin: 0 auto; padding: var(--sp-3) var(--gutter
 .q-kind { font: 800 11px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; padding: 3px 6px; border-radius: 4px; background: var(--surface-3); color: var(--text-1); }
 .q-kind--td, .q-kind--goal, .q-kind--hr { background: var(--live); color: #fff; }
 .q-kind--turnover { background: var(--break); color: #241500; }
+.q-why { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; font-weight: 700; color: var(--gold-ink); }
+.q-why .ico { flex: none; }
 .play-btn { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(180deg, #ff4b59, #e2182b); color: #fff; box-shadow: 0 8px 20px -8px rgba(255, 45, 61, .9); transition: transform var(--t-1) var(--ease-out); }
 .play-btn:active { transform: scale(.9); }
 .play-btn .ico { width: 18px; height: 18px; margin-left: 2px; fill: currentColor; stroke: none; }

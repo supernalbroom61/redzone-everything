@@ -20,6 +20,16 @@ Prime Video apps over your Wi-Fi. Follow **[WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.
 `pulse-stop.bat` stops it). Everything else is on the phone: **Connect your TV** finds and pairs the TV, links
 channels and runs a switch test (`redzone/tvsetup.py`, `/api/tv/*`). A Samsung can't rewind live TV, so missed
 big plays come back as the league's **highlight clip** in the TV's YouTube app (`redzone/highlights.py`).
+
+**How Pulse picks the big plays and fills a break.** You never pick highlights. Pulse judges every play
+the way a fan would (`redzone/scoring/importance.py`): how far it swung the win chance, a lead change, a
+go-ahead or tying score late in a close game, a game-winner or overtime goal, a long TD, a pick-six. Routine
+plays (an extra point, a garbage-time score, an early field goal, an empty-net goal) don't make the list.
+Each missed play keeps a few words on why ("go-ahead TD, 0:40 left"), which the phone shows under it.
+How many replays a break gets depends on how long it is: a regular commercial gets the best one or two,
+best first; halftime and other long breaks get them all, in the order they happened, like a recap. If the
+game comes back early, no new clip starts. On the Samsung, Pulse starts looking for each missed play's
+clip as soon as it's missed (and every minute after), so a break only plays clips that are ready.
 No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
 (`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
 so going back to a game takes seconds. While your game is in its finish, a big play elsewhere pops up
@@ -331,6 +341,9 @@ Most useful knobs:
 | `decider.max_switches_per_5min` | busy-ness cap (4) |
 | `decider.break_destination_min` | what's worth visiting during a commercial |
 | `replay.*` | catch-up replays: window, clip length, rewind step |
+| `replay.reel.commercial_max` | most replays in a regular commercial (2); halftime gets them all |
+| `highlights.big_at` | how important (0-100) a play must be to count as big (50) |
+| `highlights.clip_s` | how long a highlight clip plays on a TV that can't rewind (35) |
 | `delay.default.*` | starting stream delay per app before you calibrate |
 | `fantasy.follow.min_yards` | how long a gain by your player must be to chase/replay it (15) |
 | `replay.fantasy_bonus` | extra replay priority for your players' plays (15) |

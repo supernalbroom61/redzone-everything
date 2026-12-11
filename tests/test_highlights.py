@@ -135,3 +135,27 @@ def test_no_clip_means_no_switch_and_the_replay_is_dropped(tmp_path):
         await asyncio.sleep(0.01)
         assert sent == [] and e.decider.replaying is None and m.replayed
     run(go())
+
+
+def test_clip_found_ahead_of_the_break(tmp_path):
+    """On a TV that can't rewind, a queued play's clip is looked up right away, so a break only
+    ever plays clips that are ready, and plays them without a second lookup."""
+    async def go():
+        e, seen = _engine(tmp_path, Clip("AbCdEfGhIjK", "Daniels TD to McLaurin", time.time(), "rss"))
+        m = Missed("g1", "p1", "Jayden Daniels pass to Terry McLaurin", "td", time.time() - 60, 90,
+                   why="go-ahead TD, 0:40 left")
+        e.decider.queue = [m]
+        e._prefetch_clips()
+        await asyncio.sleep(0.01)
+        assert e.decider.clip_mode and "p1" in e.decider.clips_ready and seen["pid"] == "p1"
+        seen.clear()
+        sent = []
+        e.control.submit = lambda target, back=None, done=None, **kw: sent.append(target)
+        e.decider.queue.remove(m)      # the decider takes it off the queue as the replay starts
+        e.decider.replaying = m
+        e._prefetch_clips()            # ...and the engine's next pass must not forget its clip
+        e._act_manual("g1", replay=m)
+        await asyncio.sleep(0.01)
+        assert sent == ["youtube:AbCdEfGhIjK"] and seen == {}       # used the clip it already found
+        assert e.highlight_now["reason"] == "go-ahead TD, 0:40 left"
+    run(go())

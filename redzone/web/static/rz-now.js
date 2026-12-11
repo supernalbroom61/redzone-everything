@@ -5,15 +5,15 @@
 import {
   app, ACTIONS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=45";
-import { patch } from "./rz-dom.js?v=45";
-import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=45";
-import { heroCard } from "./rz-cards.js?v=45";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=45";
-import { act } from "./rz-api.js?v=45";
-import { suggestCards } from "./rz-alerts.js?v=45";
-import { tvsOf } from "./rz-tvsetup.js?v=45";
-import { autoMode } from "./rz-auto.js?v=45";
+} from "./rz-core.js?v=46";
+import { patch } from "./rz-dom.js?v=46";
+import { icon, logo, avatar, empty, skel, sec, seg, ART } from "./rz-ui.js?v=46";
+import { heroCard } from "./rz-cards.js?v=46";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=46";
+import { act } from "./rz-api.js?v=46";
+import { suggestCards } from "./rz-alerts.js?v=46";
+import { tvsOf } from "./rz-tvsetup.js?v=46";
+import { autoMode } from "./rz-auto.js?v=46";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -178,7 +178,7 @@ function queue(S) {
     return `<div class="r" data-key="q:${attr(it.play_id || it.label)}">
       <div class="q-media">${media}</div>
       <div class="grow"><div class="row" style="gap:6px"><span class="q-kind q-kind--${attr(it.kind)}">${esc(tag)}</span><span class="t2 ell" style="margin:0">${esc(it.matchup || (g && g.matchup))} · ${esc(fmtAgo(it.at))}</span></div>
-        <div class="t1 clamp2" style="margin-top:4px">${esc(it.label)}</div></div>
+        <div class="t1 clamp2" style="margin-top:4px">${esc(it.label)}</div>${it.reason ? `<div class="q-why">${icon("zap", "ico--xs")}${esc(it.reason)}</div>` : ""}</div>
       <button class="play-btn" data-act="replay" data-gid="${attr(it.game_id)}" data-play="${attr(it.play_id)}" aria-label="Play replay: ${attr(it.label)}">${icon("play")}</button>
     </div>`;
   }).join("")}</div>`;

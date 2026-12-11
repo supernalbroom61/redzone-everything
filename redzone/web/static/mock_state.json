@@ -1428,7 +1428,8 @@
    "play_id": "401892990211",
    "label": "Ovechkin power-play one-timer — WSH ties it 2-2... then leads 3-2",
    "at": 1793668990.0,
-   "kind": "goal"
+   "kind": "goal",
+   "reason": "go-ahead goal, 3rd period"
   },
   {
    "game_id": "401908990",
@@ -1436,7 +1437,8 @@
    "play_id": "401908990611",
    "label": "Juan Soto 412-ft homer to right puts the Mets up 4-3",
    "at": 1793669140.0,
-   "kind": "hr"
+   "kind": "hr",
+   "reason": "go-ahead HR, 8th inning"
   },
   {
    "game_id": "401772694",
@@ -1444,7 +1446,8 @@
    "play_id": "4017726941140",
    "label": "Prescott to Ferguson, 13-yd TD on 3rd & 3",
    "at": 1793668800.0,
-   "kind": "td"
+   "kind": "td",
+   "reason": "TD on 3rd down, lead change"
   }
  ],
  "log": [

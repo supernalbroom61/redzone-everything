@@ -66,6 +66,8 @@ class Engine:
         self._bet_score: dict[str, tuple] = {}   # game -> (away, home) at the last poll, to tell who scored
         self.popins: list[dict] = []             # big plays elsewhere, shown on the phone while your game finishes
         self._popped: set[str] = set()
+        self._clips: dict[str, object] = {}     # play id -> its found highlight clip (TVs that can't rewind)
+        self._clip_hunts: set[str] = set()      # play ids being looked for now
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
@@ -843,8 +845,10 @@ class Engine:
         before = self.decider.current
         self.decider.user.off_channel = off
         rz = self._redzone_target(st, dry)
+        self.decider.clip_mode = not self._rewinds()   # a Samsung replays found clips, not live TV rewound
         d = self.decider.decide(cands, rz if rz and self.channel_ok(rz) else None)
         self.last_decision = d
+        self._prefetch_clips()
         changed = d.reason != self._last_logged_reason or d.action != "stay"
         if changed:
             self.store.decision(d)
@@ -1019,10 +1023,7 @@ class Engine:
         if g is None:
             item["state"] = "none"
             return
-        teams = []
-        for t in (g.home, g.away):
-            name = getattr(t, "name", "") or ""
-            teams += [x for x in (name, name.split()[-1] if name else "", getattr(t, "abbr", "")) if x]
+        teams = self._team_names(g)
 
         async def run():
             for _ in range(12):
@@ -1044,6 +1045,53 @@ class Engine:
         except RuntimeError:     # no event loop (tests calling decide() directly)
             pass
 
+    @staticmethod
+    def _team_names(g) -> list[str]:
+        teams = []
+        for t in (g.home, g.away):
+            name = getattr(t, "name", "") or ""
+            teams += [x for x in (name, name.split()[-1] if name else "", getattr(t, "abbr", "")) if x]
+        return teams
+
+    def _prefetch_clips(self) -> None:
+        """A TV that can't rewind: look for each missed play's clip as soon as it's queued, and every
+        minute after (the leagues post them a few minutes late), so a break only plays clips that are
+        ready and doesn't spend its time looking."""
+        dec = self.decider
+        dec.clip_mode = not self._rewinds()
+        if not dec.clip_mode:
+            return
+        for m in list(dec.queue):
+            g = self.merger.games.get(m.game_id)
+            if m.pid in dec.clips_ready or m.pid in self._clip_hunts or g is None:
+                continue
+            self._clip_hunts.add(m.pid)
+            teams = self._team_names(g)
+
+            async def hunt(m=m, league=g.league.value, teams=teams):
+                try:
+                    while m in dec.queue and not m.replayed:
+                        try:
+                            clip = await self.highlights.find(m.pid, league, m.label, teams, m.t)
+                        except Exception:
+                            clip = None
+                        if clip is not None:
+                            self._clips[m.pid] = clip
+                            dec.clips_ready.add(m.pid)
+                            return
+                        await asyncio.sleep(60)
+                finally:
+                    self._clip_hunts.discard(m.pid)
+            try:
+                asyncio.get_running_loop().create_task(hunt())
+            except RuntimeError:     # no event loop (tests calling decide() directly)
+                self._clip_hunts.discard(m.pid)
+        # forget clips for plays that have left the queue
+        queued = {m.pid for m in dec.queue} | ({dec.replaying.pid} if dec.replaying else set())
+        for pid in [p for p in self._clips if p not in queued]:
+            self._clips.pop(pid, None)
+            dec.clips_ready.discard(pid)
+
     def _rewinds(self) -> bool:
         c = self.control
         st = c.main or (c.sticks[0] if c.sticks else None)
@@ -1054,13 +1102,12 @@ class Engine:
         g = self.merger.games.get(m.game_id)
         if g is None:
             return
-        teams = []
-        for t in (g.home, g.away):
-            name = getattr(t, "name", "") or ""
-            teams += [x for x in (name, name.split()[-1] if name else "", getattr(t, "abbr", "")) if x]
+        teams = self._team_names(g)
 
         async def run():
-            clip = await self.highlights.find(m.pid, g.league.value, m.label, teams, m.t)
+            # Found ahead of the break (see _prefetch_clips), or look now.
+            clip = self._clips.pop(m.pid, None) or await self.highlights.find(m.pid, g.league.value, m.label, teams, m.t)
+            self.decider.clips_ready.discard(m.pid)
             dec = self.decider
             if clip is None:
                 m.replayed = True
