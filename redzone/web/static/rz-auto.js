@@ -5,7 +5,7 @@
    These replace the old Must watch / Auto / Skip buttons. The Auto list sheet (home screen) shows every game
    with its switch, plus "Every game" and "None" to start over. */
 
-import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=45";
+import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate, LEAGUE_NAME } from "./rz-core.js?v=45";
 import { icon, logo, leagueImg } from "./rz-ui.js?v=45";
 import { openSheet, sheetById, toast } from "./rz-sheet.js?v=45";
 import { api } from "./rz-api.js?v=45";
@@ -90,36 +90,151 @@ export function autoMode(S) {
 const MODES = [
   ["mine", "star", "My stuff", "Your teams, fantasy players and bets"],
   ["all", "autopilot", "Every game", "The best moment anywhere, like RedZone"],
-  ["picked", "check", "Only games I pick", "Switch on the games below"],
+  ["picked", "check", "Only games I pick", "Starts with nothing on: pick groups, players or games below"],
 ];
+
+/* ---------- the sheet: what the TV follows ----------
+   "Only games I pick" starts from zero. Then turn on whole groups at once (all your bet slips, your fantasy
+   teams, your teams), or pick fantasy teams, single players on them, whole leagues or single games. */
+const LG_GROUP = { ncaam: "ncaa", ncaaw: "ncaa" };
+const LG_ORDER = ["nfl", "ncaaf", "nba", "ncaam", "ncaaw", "nhl", "mlb", "soccer", "golf"];
+const groupsOf = () => new Set(((app.S && app.S.autopilot) || {}).groups || []);
+const openBets = (S) => (S.bets || []).filter((b) => !["won", "lost", "push", "void"].includes(b.status));
+
+function sw(change, data, on, label, extra = "") {
+  return `<label class="switch switch--sm" data-act="stop"><input type="checkbox" data-change="${change}" ${data} ${on ? "checked" : ""} aria-label="${attr(label)}" ${extra}><span></span></label>`;
+}
+function grpRow(k, ic, title, sub, { open = null, expand = "" } = {}) {
+  const on = groupsOf().has(k);
+  return `<div class="ag-row ${on ? "on" : ""}" data-key="ag:${k}">
+    ${open === null ? `<span class="ag-ic">${icon(ic)}</span>` : `<button class="ag-ic ag-exp" data-act="${expand}" aria-expanded="${open}" aria-label="Show ${attr(title)}">${icon(open ? "chevron-down" : "chevron-right")}</button>`}
+    <div class="grow"><b>${esc(title)}</b><small>${sub}</small></div>
+    ${sw("al-grp", `data-g="${k}"`, on, title)}</div>`;
+}
+function fantasyBlock(S) {
+  const F = S.follow || {}, teams = (F.teams || []).filter((t) => t.sport !== "soccer");
+  const grpOn = groupsOf().has("fantasy"), open = !!app.ui.alFan;
+  const onTeams = grpOn ? teams.filter((t) => t.on) : [];
+  const sub = !teams.length ? "Connect Sleeper or ESPN in Setup" : grpOn ? `${onTeams.length} of ${teams.length} team${teams.length === 1 ? "" : "s"}` : `${teams.length} team${teams.length === 1 ? "" : "s"} · off`;
+  let out = grpRow("fantasy", "star", "My fantasy teams", esc(sub), { open: teams.length ? open : null, expand: "al-fan" });
+  if (!open || !teams.length) return out;
+  const roster = F.roster || [];
+  out += `<div class="ag-sub">${teams.map((t) => {
+    const on = grpOn && t.on, tOpen = app.ui.alTeam === t.key;
+    const mine = roster.filter((p) => p.team_key ? p.team_key === t.key : p.league === t.league);
+    const pOn = mine.filter((p) => p.on).length;
+    const tsub = `${esc(t.league || "")}${t.provider ? ` · ${t.provider === "espn" ? "ESPN" : "Sleeper"}` : ""}${on && mine.length ? ` · ${pOn === mine.length ? "all" : `${pOn} of ${mine.length}`} players` : ""}`;
+    const players = tOpen ? (on && mine.length ? `<div class="ag-pl">${mine.map((p) => `<div class="ag-row ag-row--p ${p.on ? "on" : ""}" data-key="ap:${attr(t.key)}:${attr(p.key)}">
+        <div class="grow"><b>${esc(p.name)}</b><small>${esc(p.pos || "")}${p.team ? ` · ${esc(p.team)}` : ""}</small></div>
+        ${sw("al-fpl", `data-key="${attr(p.key)}"`, p.on, `Follow ${p.name}`)}</div>`).join("")}</div>`
+      : `<p class="ag-note">${on ? "No starters listed yet." : "Turn this team on to pick its players."}</p>`) : "";
+    return `<div class="ag-row ag-row--t ${on ? "on" : ""}" data-key="at:${attr(t.key)}">
+      <button class="ag-ic ag-exp" data-act="al-team" data-key="${attr(t.key)}" aria-expanded="${tOpen}" aria-label="Players on ${attr(t.me || t.league)}">${icon(tOpen ? "chevron-down" : "chevron-right")}</button>
+      <div class="grow"><b>${esc(t.me || t.league)}</b><small>${tsub}</small></div>
+      ${sw("al-fteam", `data-key="${attr(t.key)}"`, on, `Follow ${t.me || t.league}`)}</div>${players}`;
+  }).join("")}</div>`;
+  return out;
+}
+function leagueBlock(lg, list) {
+  const k = LG_GROUP[lg] || lg, on = list.filter(isOn).length, gOn = groupsOf().has(k);
+  const live = list.filter((g) => phase(g) === "live").sort((a, b) => (b.on_now - a.on_now) || num(b.score) - num(a.score));
+  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time, 9e12) - num(b.start_time, 9e12));
+  return `<div class="al-lg-h" data-key="alh:${lg}"><span class="al-lg">${leagueImg(lg)}</span>
+      <div class="grow"><b>${esc(LEAGUE_NAME[lg] || lg.toUpperCase())}</b><small>${on} of ${list.length} on${live.length ? ` · ${live.length} live` : ""}</small></div>
+      <span class="al-all">All</span>${sw("al-grp", `data-g="${k}"`, gOn, `Every ${LEAGUE_NAME[lg] || lg} game`)}</div>
+    <div class="al-list">${[...live, ...later.slice(0, 12)].map(row).join("")}</div>`;
+}
 
 function autoSheet() {
   const S = app.S || {};
   const mode = autoMode(S);
   const list = games().filter((g) => phase(g) !== "post");
-  const live = list.filter((g) => phase(g) === "live").sort((a, b) => (b.on_now - a.on_now) || num(b.score) - num(a.score));
-  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time, 9e12) - num(b.start_time, 9e12));
-  const showLater = !!app.ui.alLater;
-  const on = live.filter(isOn).length;
+  const by = {};
+  for (const g of list) (by[g.league] = by[g.league] || []).push(g);
+  const lgs = Object.keys(by).sort((a, b) => ((by[b].some((g) => phase(g) === "live") - by[a].some((g) => phase(g) === "live"))
+    || (LG_ORDER.indexOf(a) + 99 * (LG_ORDER.indexOf(a) < 0)) - (LG_ORDER.indexOf(b) + 99 * (LG_ORDER.indexOf(b) < 0))));
+  const on = list.filter(isOn).length;
+  const nb = openBets(S), betGames = new Set(nb.map((b) => b.game_id || b.game)).size;
+  const zero = mode === "picked" && !on;
   return `<h3>What should the TV follow?</h3>
     <div class="am-list" role="radiogroup" aria-label="What Auto follows">${MODES.map(([k, ic, t, d]) => `<button class="am ${mode === k ? "on" : ""}" role="radio" aria-checked="${mode === k}" data-act="auto-mode" data-m="${k}">
       <span class="am-ic">${icon(ic)}</span><span class="grow"><b>${t}</b><small>${d}</small></span><span class="am-dot"></span></button>`).join("")}</div>
-    <div class="al-head"><h4>Live now</h4><small>${live.length ? `${on} of ${live.length} on` : "Nothing live"}</small></div>
-    <div class="al-list">${live.map(row).join("") || `<p class="muted al-empty">No games live right now.</p>`}</div>
-    ${later.length ? `<button class="al-more" data-act="al-later" aria-expanded="${showLater}">${icon(showLater ? "chevron-down" : "chevron-right")}Later today <span class="n">${later.length}</span></button>
-      ${showLater ? `<div class="al-list">${later.slice(0, 40).map(row).join("")}</div>` : ""}` : ""}
-    <p class="al-foot">Tap a game's channel to change where it's watched. Star a game on the Games tab to make it Must watch.</p>`;
+    ${zero ? `<p class="ag-zero">${icon("info")}Nothing picked yet, so the TV stays put. Turn on a group or a game below.</p>` : ""}
+    <div class="al-head"><h4>All at once</h4><small>${mode === "all" ? "Turning one on narrows it down" : "Whole groups"}</small></div>
+    <div class="ag card">
+      ${grpRow("bets", "ticket", "All my bet slips", nb.length ? `${nb.length} open bet${nb.length === 1 ? "" : "s"} · ${betGames} game${betGames === 1 ? "" : "s"}` : "No open bets yet")}
+      ${fantasyBlock(S)}
+      ${grpRow("myteams", "users", "My teams", "Teams and players you follow")}
+    </div>
+    <div class="al-head"><h4>Games by league</h4><small>${on} of ${list.length} on</small></div>
+    ${lgs.map((lg) => leagueBlock(lg, by[lg])).join("") || `<p class="muted al-empty">No games today.</p>`}
+    <p class="al-foot">Tap a game's channel to change where it's watched. Star a game on the Scores tab to make it Must watch.</p>`;
 }
+
+/* ---------- saving the groups, fantasy teams and players ---------- */
+async function saveChanges(changes, msg) {
+  try {
+    const r = await api("/api/settings", { body: { changes } });
+    if (!r || r.ok === false) { toast((r && r.message) || "Not saved", "warn"); return false; }
+    app.settings = null;
+    toast(msg, "ok");
+    return true;
+  } catch (e) { toast(e.message, "error"); return false; }
+}
+function setGroups(gs) {   // any group choice means "only what I pick" from now on
+  const A = app.S ? (app.S.autopilot = app.S.autopilot || {}) : {};
+  Object.assign(A, { groups: [...gs], picked: true, everything: false });
+  return { groups: [...gs], picked: true };
+}
+CHANGES["al-grp"] = async (el) => {
+  const k = el.dataset.g, gs = groupsOf();
+  if (el.checked) gs.add(k); else gs.delete(k);
+  if (/^(nfl|ncaaf|nba|nhl|mlb|soccer|golf|ncaa)$/.test(k)) for (const g of games()) if ((LG_GROUP[g.league] || g.league) === k && el.checked) { g.auto_on = true; g.muted = false; }
+  vibrate(10); refresh();
+  const names = { bets: "your bet slips", fantasy: "your fantasy teams", myteams: "your teams" };
+  const nm = names[k] || `every ${LEAGUE_NAME[k] || (k === "ncaa" ? "NCAA" : k.toUpperCase())} game`;
+  await saveChanges({ autopilot: setGroups(gs) }, `${el.checked ? "Following" : "Not following"} ${nm}`);
+  refresh();
+};
+ACTIONS["al-fan"] = () => { app.ui.alFan = !app.ui.alFan; refresh(); };
+ACTIONS["al-team"] = (el) => { app.ui.alTeam = app.ui.alTeam === el.dataset.key ? null : el.dataset.key; refresh(); };
+CHANGES["al-fteam"] = async (el) => {
+  const F = (app.S && app.S.follow) || {}, teams = (F.teams || []).filter((t) => t.sport !== "soccer"), gs = groupsOf();
+  const was = gs.has("fantasy") ? teams.filter((t) => t.on).map((t) => t.key) : [];
+  let sel = el.checked ? [...new Set([...was, el.dataset.key])] : was.filter((k) => k !== el.dataset.key);
+  if (sel.length) gs.add("fantasy"); else { gs.delete("fantasy"); sel = teams.map((t) => t.key); }   // none left: the group goes off
+  for (const t of teams) t.on = sel.includes(t.key);
+  for (const b of (app.S.fantasy && app.S.fantasy.boards) || []) b.on = sel.includes(b.key);
+  if (el.checked) app.ui.alTeam = el.dataset.key;   // show its players right away
+  const t = teams.find((x) => x.key === el.dataset.key);
+  vibrate(10); refresh();
+  await saveChanges({ autopilot: setGroups(gs), fantasy: { follow: { teams: sel.length === teams.length ? [] : sel } } },
+    `${el.checked ? "Following" : "Not following"} ${(t && (t.me || t.league)) || "that team"}`);
+  refresh();
+};
+CHANGES["al-fpl"] = async (el) => {
+  const roster = ((app.S && app.S.follow) || {}).roster || [], gs = groupsOf();
+  let sel = roster.filter((p) => p.on).map((p) => p.key);
+  sel = el.checked ? [...new Set([...sel, el.dataset.key])] : sel.filter((k) => k !== el.dataset.key);
+  if (el.checked) gs.add("fantasy");
+  if (!sel.length) { gs.delete("fantasy"); sel = roster.map((p) => p.key); }   // nobody left: the group goes off
+  for (const p of roster) p.on = sel.includes(p.key);
+  const p = roster.find((x) => x.key === el.dataset.key);
+  vibrate(10); refresh();
+  await saveChanges({ autopilot: setGroups(gs), fantasy: { follow: { only: sel.length === roster.length ? [] : sel } } },
+    `${el.checked ? "Following" : "Not following"} ${(p && p.name) || "that player"}`);
+  refresh();
+};
 ACTIONS["al-later"] = () => { app.ui.alLater = !app.ui.alLater; refresh(); };
 ACTIONS["auto-all"] = async () => {
   for (const g of games()) { g.auto_on = true; g.muted = false; }
-  if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: true, groups: [], only: [] });
+  if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: true, groups: [], only: [], picked: false });
   vibrate(12); refresh();
   await send("auto_all");
 };
 ACTIONS["auto-none"] = async () => {
-  for (const g of games()) if (phase(g) !== "post") { g.auto_on = false; g.boosted = false; }
-  if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: false, groups: [], only: [], live_on: 0 });
+  for (const g of games()) if (phase(g) !== "post") { g.auto_on = false; g.boosted = false; g.muted = false; }
+  if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: false, groups: [], only: [], live_on: 0, picked: true });
   vibrate(12); refresh();
   await send("auto_none");
 };
@@ -129,7 +244,7 @@ ACTIONS["auto-mode"] = async (el) => {
   if (m === "all") return ACTIONS["auto-all"]();
   if (m === "picked") return ACTIONS["auto-none"]();
   const A = app.S ? (app.S.autopilot = app.S.autopilot || {}) : {};
-  Object.assign(A, { everything: false, groups: MINE.slice(), only: [] });
+  Object.assign(A, { everything: false, groups: MINE.slice(), only: [], picked: false });
   for (const g of games()) g.auto_on = !!g.mine || !!g.in_auto;
   refresh();
   return send("auto_mine");

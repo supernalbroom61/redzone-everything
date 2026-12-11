@@ -173,3 +173,35 @@ async def _test_ask(tmp_path):
     e.live_since[nba[0]] = _t.time() - 60
     e.action("auto", game_id=nba[0], value=True)
     assert e.snapshot()["suggest"] == []
+
+
+def test_only_games_i_pick_starts_at_zero(tmp_path):
+    asyncio.run(_test_zero(tmp_path))
+
+
+async def _test_zero(tmp_path):
+    e = _engine(tmp_path)
+    e.decide()
+    live = {gid: g for gid, g in e.merger.games.items() if g.phase == Phase.LIVE}
+    nba = [gid for gid, g in live.items() if g.league == League.NBA]
+    nfl = [gid for gid, g in e.merger.games.items() if g.league != League.NBA and g.phase != Phase.POST]   # games in other leagues
+    assert nba and nfl
+    item = lambda gid: next(g for g in e.snapshot()["games"] if g["id"] == gid)
+    e.action("auto_none")
+    v = e.snapshot()["autopilot"]
+    assert v["picked"] and not v["everything"] and v["live_on"] == 0
+    assert not any(e.auto_on(gid) for gid in e.merger.games)
+    e.decide()
+    assert e.decider.current is None or not e.auto_on(e.decider.current)
+    # a whole league at once (a group): just those games
+    e.cfg.update({"autopilot": {"groups": ["nba"], "picked": True}})
+    assert all(item(x)["auto_on"] for x in nba) and not any(item(x)["auto_on"] for x in nfl)
+    # the group goes off again: back to zero, not "every game"
+    e.cfg.update({"autopilot": {"groups": []}})
+    assert not any(e.auto_on(gid) for gid in live)
+    # one game picked by hand
+    e.action("auto", game_id=nfl[0], value=True)
+    assert item(nfl[0])["auto_on"] and not item(nba[0])["auto_on"]
+    # Every game: the flag goes away
+    e.action("auto_all")
+    assert e.cfg.get("autopilot.picked") is False and all(e.auto_on(gid) for gid in live)

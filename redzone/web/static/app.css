@@ -1443,6 +1443,31 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .al-more .ico { width: 16px; height: 16px; }
 .al-more .n { margin-left: auto; color: var(--text-3); }
 .al-foot { margin: 16px 2px 0; font-size: 12.5px; color: var(--text-3); line-height: 1.4; }
+/* "All at once": bet slips, fantasy teams (each with its players), my teams; then games by league */
+.ag { padding: 4px 14px; }
+.ag-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line-1); }
+.ag > .ag-row:last-child { border-bottom: 0; }
+.ag-row b { display: block; font: 700 15px/1.25 var(--font-ui); color: var(--text-1); }
+.ag-row small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
+.ag-row .grow { min-width: 0; }
+.ag-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); flex: none; border: 0; }
+.ag-ic .ico { width: 18px; height: 18px; }
+.ag-row.on > .ag-ic:not(.ag-exp) { background: var(--gold); color: #000; }
+.ag-exp { background: transparent; color: var(--text-2); }
+.ag-sub { margin: 0 0 4px 18px; padding-left: 12px; border-left: 2px solid var(--line-2); }
+.ag-row--t b { font-size: 14.5px; }
+.ag-row--t:not(.on) b, .ag-row--p:not(.on) b { color: var(--text-3); }
+.ag-pl { margin-left: 18px; padding-left: 12px; border-left: 2px dashed var(--line-2); }
+.ag-row--p { padding: 8px 0; }
+.ag-row--p b { font-size: 14px; }
+.ag-note { margin: 4px 0 10px 46px; font-size: 12.5px; color: var(--text-3); }
+.ag-zero { display: flex; gap: 8px; align-items: flex-start; margin: 14px 0 0; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--gold) 10%, var(--surface-1)); color: var(--text-2); font-size: 13.5px; line-height: 1.35; }
+.ag-zero .ico { width: 18px; height: 18px; flex: none; color: var(--gold); }
+.al-lg-h { display: flex; align-items: center; gap: 10px; margin: 16px 0 2px; padding: 10px 0 8px; border-bottom: 1px solid var(--line-2); }
+.al-lg-h .lg-logo { width: 24px; height: 24px; }
+.al-lg-h b { display: block; font: 800 15px/1.1 var(--font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--text-1); }
+.al-lg-h small { display: block; margin-top: 2px; font-size: 12px; color: var(--text-3); }
+.al-all { font: 700 11.5px/1 var(--font-ui); color: var(--text-3); text-transform: uppercase; letter-spacing: .08em; }
 
 /* ---------- TV setup ---------- */
 .tv-card { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: var(--sp-3); padding: 14px 16px; border-radius: 18px; text-align: left; color: var(--text-1);

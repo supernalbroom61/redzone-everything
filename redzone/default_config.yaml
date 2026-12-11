@@ -136,6 +136,7 @@ score:
 autopilot:                 # what Auto switches between (also set on the phone's home screen)
   groups: []               # only games in these groups (fantasy, myteams, bets, nfl, ncaaf, nba, nhl, ncaa, golf,
                            # soccer, mlb), plus any games you pick one by one; empty = every game
+  picked: false            # "Only games I pick": with no games or groups picked, Auto follows nothing (not everything)
   channels: []             # only these channels (espn, fox, cbs, redzone, sundayticket, peacock...); empty = any
 
 decider:

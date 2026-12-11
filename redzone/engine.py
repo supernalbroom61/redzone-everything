@@ -310,6 +310,7 @@ class Engine:
                 if st.mine and st.key not in seen:
                     seen.add(st.key)
                     out.append({"key": st.key, "name": st.name, "pos": st.pos, "team": st.team, "league": m.league, "sport": st.sport,
+                                "team_key": m.key,
                                 "on": not only or st.key in only})
         return out
 
@@ -813,7 +814,8 @@ class Engine:
         cands: dict[str, Candidate] = {}
         off: set[str] = set()
         groups = set(self.cfg.get("autopilot.groups") or [])
-        self.decider.user.pool_groups = bool(groups)
+        picked = bool(self.cfg.get("autopilot.picked", False))   # "Only games I pick": nothing picked = no game
+        self.decider.user.pool_groups = bool(groups) or picked
         dry = self.cfg.get("mode.dry_run", True)
         st = self.cfg.get("sunday_ticket", True)
         for gid, g in self.merger.games.items():
@@ -834,7 +836,7 @@ class Engine:
             target = w.target if (w.tunable or dry) else None
             if target and not self.channel_ok(target):
                 off.add(gid)   # not one of the channels you let Auto use: like muting it
-            elif groups and gid not in self.decider.user.only and not self.in_groups(g, groups):
+            elif (groups or picked) and gid not in self.decider.user.only and not (groups and self.in_groups(g, groups)):
                 off.add(gid)   # outside the groups you picked for Auto
             cands[gid] = Candidate(sc, target, stale=self.merger.is_stale(gid))
         self._garbage_focus()
@@ -895,7 +897,7 @@ class Engine:
             return False
         groups = set(self.cfg.get("autopilot.groups") or [])
         if not (u.only or groups):
-            return True   # nothing picked: every game
+            return not self.cfg.get("autopilot.picked", False)   # nothing picked: every game (or none, in "Only games I pick")
         return gid in u.only or bool(groups and self.in_groups(g, groups))
 
     SUGGEST_FOR_S = 900   # a game counts as "just started" for its first 15 minutes live
@@ -969,7 +971,8 @@ class Engine:
         on_live = [g.game_id for g in live if self.auto_on(g.game_id, g)]
         return {"only": sorted(u.only), "channels": allowed, "channels_today": chans,
                 "groups": groups, "group_live": counts, "live": len(live), "live_on": len(on_live),
-                "everything": not (u.only or groups or allowed or u.muted)}
+                "picked": bool(self.cfg.get("autopilot.picked", False)),
+                "everything": not (u.only or groups or allowed or u.muted or self.cfg.get("autopilot.picked", False))}
 
     def _redzone_target(self, sunday_ticket: bool, dry: bool) -> str | None:
         """NFL RedZone's tuner target while it's on the air (and you've pasted its link)."""
@@ -1239,21 +1242,20 @@ class Engine:
             u.only.clear()
             u.muted.clear()
             self.skipped.clear()
-            self.cfg.update({"autopilot": {"groups": []}})
+            self.cfg.update({"autopilot": {"groups": [], "picked": False}})
             return True, "Auto can switch to every game"
         if action == "auto_mine":  # only what's yours: fantasy players, teams/players you follow, your bets
             u.only.clear()
             u.muted.clear()
             self.skipped.clear()
-            self.cfg.update({"autopilot": {"groups": ["fantasy", "myteams", "bets"]}})
+            self.cfg.update({"autopilot": {"groups": ["fantasy", "myteams", "bets"], "picked": False}})
             return True, "Auto follows your teams, fantasy players and bets"
-        if action == "auto_none":  # switch everything off, then turn on just the ones you want
+        if action == "auto_none":  # "Only games I pick": start from zero, then turn on just the ones you want
             u.only.clear()
-            for xid, g in self.merger.games.items():
-                if g.phase != Phase.POST:
-                    u.muted.add(xid)
+            u.muted.clear()
+            self.skipped.clear()
             self.boosted.clear()
-            self.cfg.update({"autopilot": {"groups": []}})
+            self.cfg.update({"autopilot": {"groups": [], "picked": True}})
             return True, "Auto is off for every game: turn on the ones you want"
         if action == "only_clear":
             u.only.clear()

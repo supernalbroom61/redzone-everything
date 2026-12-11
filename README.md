@@ -135,8 +135,9 @@ nothing is live it lets the Mac sleep normally.
     dry-run reminder);
   - **Mode** (Autopilot / Focus) with the **Auto** button, **TV view** and **Remote**;
   - **Auto**: three choices — **My stuff** (your fantasy players, teams and bets), **Every game**, or
-    **Only games I pick** — then today's live games, each with its channel and an Auto switch
-    ("Later today" folds the rest away);
+    **Only games I pick** (starts with nothing on). Under **All at once**: all your bet slips, your fantasy
+    teams (open one to pick single players on it) and your teams. Then today's games **by league**, with an
+    "All" switch per league and an Auto switch and channel per game;
   - **"Just started: add to Auto?"** cards when a game with your team, players or bet goes live;
   - the game on your TV and why (a highlight clip shows its title), with Go back · Skip · Pause · More
     (Lock, Mute, Boost, 👍/👎, "I just saw it");
