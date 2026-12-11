@@ -2,11 +2,11 @@
    big plays, live games, top players, Fantasy Premier League and your sports. The full Bets and Games
    screens open from here (with a Back button). */
 
-import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=46";
-import { patch } from "./rz-dom.js?v=46";
-import { sec, screenHead, skel, logo, icon } from "./rz-ui.js?v=46";
-import { fantasyCard, fplCard } from "./rz-cards.js?v=46";
-import { homeSports, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=46";
+import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=47";
+import { patch } from "./rz-dom.js?v=47";
+import { sec, screenHead, skel, logo, icon } from "./rz-ui.js?v=47";
+import { fantasyCard, fplCard } from "./rz-cards.js?v=47";
+import { homeSports, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=47";
 
 export function renderLive(root) {
   const S = app.S;

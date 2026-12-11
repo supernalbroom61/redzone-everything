@@ -3,10 +3,10 @@
 import {
   app, attr, esc, num, get, arr, status, phase, teamVars, pairInks, ink, isDark, whereLabel, whereUnknown,
   leaderLabel, winner, teamBy, fmtDur, nowS, fmtCountdown, imgSrc, games,
-} from "./rz-core.js?v=46";
-import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=46";
-import { situation, wpBar } from "./rz-viz.js?v=46";
-import { autoCtl } from "./rz-auto.js?v=46";
+} from "./rz-core.js?v=47";
+import { icon, logo, leagueImg, avatar, odo, meter, heat, stateBadge } from "./rz-ui.js?v=47";
+import { situation, wpBar } from "./rz-viz.js?v=47";
+import { autoCtl } from "./rz-auto.js?v=47";
 
 /* ---------- chips ---------- */
 export function whereChip(g, { onDark = false } = {}) {
@@ -208,15 +208,16 @@ export function heroCard(n, g, S) {
   const reason = clip ? `Highlight on YouTube: ${clip} — back to live right after.` : rp && rp.fromReason ? (rp.prefix === "instant replay" ? "Instant replay while the game is on a break." : "Catch-up replay of a play you missed — back to live right after.") : cleanReason(rawReason);
   const sitHtml = situation(game);
   const hold = rawReason.match(/letting the last play finish[^()]*\((\d+)\s*s\)/i);
-  const tags = arr(game.tags);
+  // Kept basic: which channel it's on (tap to fix a wrong one), plus a warning only when one applies.
+  // The reason line above already says why this game is on, so no score or tag chips here.
+  const where = typeof n.where === "string" && n.where ? n.where : whereLabel(game);
+  const [ch, app] = String(where || "").split(" · ");
+  const whereTxt = !where ? "Set the channel" : app ? `On ${ch} in ${app}` : `On ${ch}`;
   const chips = [
-    `<button class="chip chip--btn where" data-act="set-channel" data-gid="${attr(n.game_id)}">${icon("tv")}<span>${esc(typeof n.where === "string" && n.where ? n.where : whereLabel(game) || "Set channel")}</span></button>`,
-    `<span class="chip chip--hot">${icon("flame")}<span>Heat ${Math.round(num(n.score ?? game.score))}</span></span>`,
-    hold ? `<span class="chip chip--break">${icon("hourglass")}<span>Finishing play · ${esc(hold[1])}s</span></span>` : "",
-    isComeback(game) ? `<span class="chip chip--hot">${icon("trend")}<span>Comeback</span></span>` : "",
-    game.lock ? `<span class="chip chip--locked">${icon("lock")}<span>${esc(game.lock)}</span></span>` : "",
+    `<button class="chip chip--btn where" data-act="set-channel" data-gid="${attr(n.game_id)}" aria-label="${attr(whereTxt)}: tap to change the channel">${icon("tv")}<span>${esc(whereTxt)}</span></button>`,
+    hold ? `<span class="chip chip--break">${icon("hourglass")}<span>Finishing the play · ${esc(hold[1])}s</span></span>` : "",
+    game.lock ? `<span class="chip chip--locked">${icon("lock")}<span>Staying through the ${esc(game.lock)}</span></span>` : "",
     game.pre_moment && !sitHtml ? `<span class="chip">${icon("zap")}<span>${esc(game.pre_moment)}</span></span>` : "",
-    tags.length ? tagChips(game, { max: 3 }) : "",
   ].join("");
   const since = num(n.since, 0);
   return `<article class="hero on-dark ${kind === "replay" ? "is-replay" : ""}" data-key="hero:${attr(n.game_id)}" data-gid="${attr(n.game_id)}" data-act="open-game" style="${teamVars(game.away, game.home, true)}">
