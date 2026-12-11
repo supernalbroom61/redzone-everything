@@ -262,3 +262,19 @@ def test_youtube_gets_a_second_ok_prime_does_not():
         await tv.view("https://app.primevideo.com", PRIME)
         assert tv.sent[-2:] == [("rest_open", PRIME), ("key", "KEY_ENTER")]
     run(go())
+
+
+def test_an_idle_websocket_is_replaced_before_a_key():
+    async def go():
+        tv = FakeSamsung()
+        closed = []
+
+        class Stale:
+            def close(self):
+                closed.append(True)
+        tv._ws = Stale()
+        tv._ws_last = 0.0                                   # idle for ages
+        await tv.key("KEY_ENTER")
+        assert closed == [True]
+        assert tv.sent[-1] == ("key", "KEY_ENTER")
+    run(go())

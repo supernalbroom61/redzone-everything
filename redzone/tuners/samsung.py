@@ -100,7 +100,9 @@ class SamsungStick:
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
+    ws_idle_s: float = 3.0          # reconnect before sending if the websocket sat idle this long
     _ws: object = None
+    _ws_last: float = 0.0
     _next_retry: float = 0.0
     _backoff: float = 10.0
     _launched: dict[str, float] = field(default_factory=dict)  # app ID -> when we opened it
@@ -120,11 +122,24 @@ class SamsungStick:
                                    name="Pulse", timeout=8)
         return self._ws
 
+    def _drop_ws(self) -> None:
+        try:
+            if self._ws is not None:
+                self._ws.close()
+        except Exception:
+            pass
+        self._ws = None
+
     async def _ws_call(self, fn, timeout: float = 15.0):
-        """Run fn(client) on the websocket. The TV drops idle connections, so one retry on a fresh one."""
+        """Run fn(client) on the websocket. The TV drops idle connections, and a key sent on a dropped one
+        can vanish without an error, so a connection idle for more than a few seconds is replaced first."""
+        if self._ws is not None and time.monotonic() - self._ws_last > self.ws_idle_s:
+            self._drop_ws()
         for attempt in (1, 2):
             try:
-                return await asyncio.wait_for(asyncio.to_thread(fn, self._remote()), timeout)
+                out = await asyncio.wait_for(asyncio.to_thread(fn, self._remote()), timeout)
+                self._ws_last = time.monotonic()
+                return out
             except Exception as e:
                 log.debug("samsung %s websocket failed: %s", self.host, e)
                 try:
