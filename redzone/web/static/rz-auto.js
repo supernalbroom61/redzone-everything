@@ -69,23 +69,68 @@ function row(g) {
       <div class="t2 muted ell">${live ? `<i class="live-dot"></i> ${esc(st.text || "Live")}` : esc(fmtStart(g.start_time) || st.text)}${g.where && g.where.label && g.where.label !== "unknown" ? ` · ${esc(g.where.label)}` : ""}</div></div>
     ${autoCtl(g, { label: false })}</div>`;
 }
+/* Sections by league, in the home screen's order. Soccer splits by competition when the game says which. */
+const LG_ORDER = ["nfl", "ncaaf", "nba", "ncaam", "ncaaw", "nhl", "mlb", "soccer", "golf"];
+const LG_ABBR = { nfl: "NFL", ncaaf: "NCAAF", nba: "NBA", ncaam: "NCAAM", ncaaw: "NCAAW", nhl: "NHL", mlb: "MLB", soccer: "Soccer", golf: "PGA" };
+const SOCCER_ABBR = [[/premier league/i, "EPL"], [/champions league/i, "UCL"], [/major league soccer|\bmls\b/i, "MLS"],
+  [/la ?liga/i, "LALIGA"], [/serie a/i, "SERIE A"], [/bundesliga/i, "BUND"], [/europa/i, "UEL"]];
+function lgKey(g) {
+  if (g.league === "soccer") {
+    const t = `${g.tournament || ""} ${g.event || ""}`;
+    const hit = SOCCER_ABBR.find(([re]) => re.test(t));
+    if (hit) return `soccer:${hit[1]}`;
+  }
+  return g.league;
+}
+const lgLabel = (k) => (k.startsWith("soccer:") ? k.slice(7) : LG_ABBR[k] || String(k).toUpperCase());
+const lgRank = (k) => { const i = LG_ORDER.indexOf(k.split(":")[0]); return (i < 0 ? 99 : i) * 10 + (k.includes(":") ? 1 : 0); };
+
+function section(k, list) {
+  const live = list.filter((g) => phase(g) === "live").sort((a, b) => num(b.score) - num(a.score));
+  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time) - num(b.start_time));
+  const on = list.filter(isOn).length, all = on === list.length, lg = k.split(":")[0];
+  return `<div class="al-lg-sec" data-key="alsec:${attr(k)}">
+    <div class="al-lghead">
+      <span class="al-lg">${leagueImg(lg)}</span>
+      <h4>${esc(lgLabel(k))}</h4>
+      <small>${live.length ? `${live.length} live · ` : ""}${on} of ${list.length} on</small>
+      <label class="ac-sw" title="All ${attr(lgLabel(k))} games"><span class="switch switch--sm"><input type="checkbox" data-change="lg-auto" data-lg="${attr(k)}" ${all ? "checked" : ""} aria-label="Auto can switch to every ${attr(lgLabel(k))} game"><span></span></span></label>
+    </div>
+    <div class="al-list">${live.concat(later).slice(0, 40).map(row).join("")}</div></div>`;
+}
+
 function autoSheet() {
   const S = app.S || {}, A = S.autopilot || {};
   const list = games().filter((g) => phase(g) !== "post");
-  const live = list.filter((g) => phase(g) === "live").sort((a, b) => num(b.score) - num(a.score));
-  const later = list.filter((g) => phase(g) !== "live").sort((a, b) => num(a.start_time) - num(b.start_time));
+  const by = new Map();
+  for (const g of list) { const k = lgKey(g); if (!by.has(k)) by.set(k, []); by.get(k).push(g); }
+  const keys = [...by.keys()].sort((a, b) => lgRank(a) - lgRank(b) || a.localeCompare(b));
   const groups = (A.groups || []).length;
   return `<h3>Auto list</h3>
-    <p class="lead">Switch on the games Auto may switch between. ${icon("star", "ico--fill ico--xs")} = Must watch: it goes there whenever the game is close.</p>
+    <p class="lead">Switch on the leagues and games Auto may switch between. ${icon("star", "ico--fill ico--xs")} = Must watch: it goes there whenever the game is close.</p>
     <div class="al-quick">
       <button class="btn btn--sm ${A.everything ? "btn--primary" : ""}" data-act="auto-all">${icon("check")}Every game</button>
       <button class="btn btn--sm" data-act="auto-none">${icon("x")}None</button>
       <button class="btn btn--sm btn--ghost" data-act="auto-groups">Groups &amp; channels${groups ? ` · ${groups}` : ""}</button>
     </div>
-    ${live.length ? `<div class="sheet-sec"><h4>Live now</h4><small>${live.filter(isOn).length} of ${live.length} on</small></div><div class="al-list">${live.map(row).join("")}</div>` : ""}
-    ${later.length ? `<div class="sheet-sec"><h4>Later today</h4></div><div class="al-list">${later.slice(0, 30).map(row).join("")}</div>` : ""}
+    ${keys.length > 1 ? `<div class="al-jump">${keys.map((k) => `<button class="chip" data-act="al-jump" data-lg="${attr(k)}">${esc(lgLabel(k))}</button>`).join("")}</div>` : ""}
+    ${keys.map((k) => section(k, by.get(k))).join("")}
     ${!list.length ? `<p class="muted">No games left today.</p>` : ""}`;
 }
+ACTIONS["al-jump"] = (el) => {
+  const sec = document.querySelector(`[data-key="alsec:${CSS.escape(el.dataset.lg)}"]`);
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+CHANGES["lg-auto"] = async (el) => {
+  const k = el.dataset.lg, on = el.checked;
+  const list = games().filter((g) => phase(g) !== "post" && lgKey(g) === k);
+  for (const g of list) { g.auto_on = on; if (on) g.muted = false; else g.boosted = false; }
+  vibrate(12); refresh();
+  try {
+    await Promise.all(list.map((g) => api("/api/action", { body: { action: "auto", game_id: g.id, value: on } })));
+    toast(`${on ? "Auto on" : "Auto off"} for ${list.length} ${lgLabel(k)} ${list.length === 1 ? "game" : "games"}`, "ok");
+  } catch (e) { toast(e.message, "error"); }
+};
 ACTIONS["auto-all"] = async () => {
   for (const g of games()) { g.auto_on = true; g.muted = false; }
   if (app.S && app.S.autopilot) Object.assign(app.S.autopilot, { everything: true, groups: [], only: [] });

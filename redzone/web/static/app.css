@@ -1376,3 +1376,12 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .sg-btns { display: flex; gap: 6px; margin-left: auto; }
 .sg-alerts { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--info-ink); font: 600 13px/1 var(--font-ui); padding: 4px 2px; }
 .sg-alerts .ico { width: 15px; height: 15px; }
+
+/* Auto list by league */
+.al-jump { display: flex; gap: 6px; overflow-x: auto; margin: 10px -2px 2px; padding: 2px; scrollbar-width: none; }
+.al-jump .chip { flex: none; font: 800 13px/1 var(--font-display); letter-spacing: .08em; }
+.al-lg-sec { scroll-margin-top: 12px; }
+.al-lghead { display: flex; align-items: center; gap: 10px; margin: var(--sp-6) 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line-2); }
+.al-lghead h4 { margin: 0; font: italic 800 20px/1 var(--font-display); letter-spacing: .06em; color: var(--text-1); }
+.al-lghead small { flex: 1; font-size: 12px; color: var(--text-3); }
+.al-lghead .lg-logo { width: 24px; height: 24px; }
