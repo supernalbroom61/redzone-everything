@@ -290,3 +290,101 @@ def test_samsung_that_opens_prime_bare_makes_prime_games_tunable_without_a_link(
     c = Controller(cfg, ch, devices_path=dev)
     c.load_devices()
     assert ch.prime_bare and ch._tunable("prime:prime") and ch._tunable("prime:leaguepass")
+
+
+class FakeMultiTasking(FakeSamsung):
+    """A TV that keeps apps open behind each other (Tizen's recent apps)."""
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.running = set()
+
+    async def _rest(self, method, path, timeout=4.0):
+        out = await super()._rest(method, path, timeout)
+        app = path.rsplit("/", 1)[-1]
+        if method == "POST" and out == {}:
+            self.running.add(app)
+        if method == "DELETE":
+            self.running.discard(app)
+        if method == "GET" and isinstance(out, dict) and "running" in out:
+            out["running"] = app in self.running
+        return out
+
+
+def _multi(resume):
+    tv = FakeMultiTasking(deeplink={"youtubetv": "v+dial:YouTubeTV", "prime": "none+rest"},
+                          picker_ok_s=0.01, prime_ok_s=0.01, picker_extra_s=0.01, resume=resume,
+                          close_wait_s=0)
+
+    async def dial(name, body="", origin=None):
+        tv.sent.append(("dial", body))
+        tv.screen = YTTV
+        tv.running.add(YTTV)
+        return 201
+    tv.dial = dial
+    return tv
+
+
+def test_quick_switching_keeps_youtube_tv_open_behind_prime_and_brings_it_back():
+    async def go():
+        tv = _multi(resume=True)
+        await tv.connect()
+        await tv.identify()
+        espn = "https://tv.youtube.com/watch/AbCdEfGhIjK"
+        await tv.view(espn, YTTV)
+        await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
+        assert YTTV in tv.running and ("rest_close", YTTV) not in tv.sent      # left open behind
+        tv.sent.clear()
+        r = await tv.view(espn, YTTV)
+        assert r.ok and "resumed" in r.out and tv.sent == [("rest_open", YTTV)]  # no restart, no OK press
+        assert tv.last_resumed > 0
+        # A different channel still needs the fresh start.
+        tv.sent.clear()
+        await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)
+        assert ("rest_close", YTTV) in tv.sent and ("dial", "v=ZyXwVuTsRqP") in tv.sent
+    run(go())
+
+
+def test_without_quick_switching_every_switch_starts_fresh_and_a_closed_app_is_not_resumed():
+    async def go():
+        tv = _multi(resume=False)
+        await tv.connect()
+        await tv.identify()
+        espn = "https://tv.youtube.com/watch/AbCdEfGhIjK"
+        await tv.view(espn, YTTV)
+        await tv.view("https://app.primevideo.com/detail?gti=x", PRIME)
+        assert ("rest_close", YTTV) in tv.sent                                 # closed, as before
+        tv.sent.clear()
+        await tv.view(espn, YTTV)
+        assert ("dial", "v=AbCdEfGhIjK") in tv.sent and ("key", "KEY_ENTER") in tv.sent
+        # Quick switching on, but the TV closed YouTube TV by itself: start fresh.
+        tv2 = _multi(resume=True)
+        await tv2.connect()
+        await tv2.identify()
+        await tv2.view(espn, YTTV)
+        tv2.running.discard(YTTV)
+        tv2.sent.clear()
+        r = await tv2.view(espn, YTTV)
+        assert r.ok and "resumed" not in r.out and ("dial", "v=AbCdEfGhIjK") in tv2.sent
+    run(go())
+
+
+def test_phone_test_tries_quick_switching_and_saves_the_answer(tmp_path):
+    from fastapi.testclient import TestClient
+    from redzone.web.server import build_app
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"kind": "samsung", "host": "192.168.1.50", "name": "TV"}]}))
+    cfg = Config(user_path=tmp_path / "config.yaml", history_dir=tmp_path / "hist")
+    e = Engine(cfg, Store(tmp_path / "rz.db"))
+    e.control.devices_path = dev
+    tv = _multi(resume=False)
+    run(tv.connect())
+    run(tv.identify())
+    e.control.sticks = [tv]
+    e.channels.codes["espn"] = "AbCdEfGhIjK"
+    c = TestClient(build_app(e))
+    assert c.post("/api/tv/test", json={"target": "youtubetv:espn", "resume": True}).json()["ok"]
+    assert c.post("/api/tv/test", json={"target": "prime:prime", "resume": True}).json()["ok"]
+    r = c.post("/api/tv/test", json={"target": "youtubetv:espn", "resume": True}).json()
+    assert r["ok"] and r["resumed"] and tv.resume is False      # only for the test
+    assert c.post("/api/tv/resume", json={"on": True}).json()["ok"]
+    assert tv.resume is True and json.loads(dev.read_text())["sticks"][0]["resume"] is True

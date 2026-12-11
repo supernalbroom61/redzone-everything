@@ -106,6 +106,12 @@ class SamsungStick:
     picker_youtube: bool = False    # the plain YouTube app shows "Who's watching?" too: press OK after it starts
     can_rewind: bool = False        # no reliable rewind on live TV: catch-up replays become highlight clips
     dial_origins_ok: dict = field(default_factory=dict)
+    resume: bool = False            # keep other apps open behind, and going back to what an app was showing just
+                                    # brings it to the front (about 3 s instead of a 15-20 s restart). Turned on by the
+                                    # phone's "Faster switching" test once you've seen it work on your TV.
+    _showing: dict[str, str] = field(default_factory=dict)  # app ID -> the link it was last opened on
+    close_wait_s: float = 1.5       # after asking an app to close, wait this long before checking it did
+    last_resumed: float = 0.0       # when the last switch was a quick resume (for the phone's test)
     ws_idle_s: float = 3.0          # reconnect before sending if the websocket sat idle this long
     _ws: object = None
     _ws_last: float = 0.0
@@ -317,7 +323,8 @@ class SamsungStick:
     async def close_app(self, app_id: str) -> bool:
         """Ask the TV to close an app (so the next deep link starts it fresh). False if it's still running."""
         await self._rest("DELETE", f"/api/v2/applications/{app_id}", timeout=6)
-        await asyncio.sleep(1.5)
+        self._showing.pop(app_id, None)
+        await asyncio.sleep(self.close_wait_s)
         st = await self.app_status(app_id)
         return not (st or {}).get("running")
 
@@ -329,6 +336,10 @@ class SamsungStick:
         style = style or self.deeplink.get(role) or ROLE_STYLE.get(role, "url")
         tokens = style.split("+")
         picker = (role in PICKER_ROLES or (role == "youtube" and self.picker_youtube)) and self.picker_ok_s > 0
+        if self.resume and self._showing.get(package) == url:
+            r = await self._resume(package)
+            if r is not None:
+                return r
         was_open = False
         if "close" not in tokens and (picker or self.dial_restart):
             was_open = bool((await self.app_status(package) or {}).get("running"))
@@ -337,7 +348,13 @@ class SamsungStick:
             if await self.close_app(package):
                 was_open = False
         others_closed = 0
-        if picker and not was_open:
+        if picker and not was_open and self.resume:
+            # Leave the other apps open behind (that's what makes going back quick), and give the slower
+            # start the extra wait instead.
+            others = [p for p in dict.fromkeys(self.packages.values()) if p and p != package]
+            statuses = await asyncio.gather(*(self.app_status(p) for p in others))
+            others_closed = sum(1 for st in statuses if (st or {}).get("running"))
+        elif picker and not was_open:
             # Coming from another app (say Prime), YouTube TV loads slower and the OK can land before the
             # account page is up. Close our other apps first so it starts the same way every time.
             others = [p for p in dict.fromkeys(self.packages.values()) if p and p != package]
@@ -347,6 +364,8 @@ class SamsungStick:
                     await self.close_app(p)
                     others_closed += 1
         r = await self._open(url, package, style)
+        if r.ok:
+            self._showing[package] = url
         if r.ok and picker and not was_open:
             base = self.prime_ok_s if role == "prime" else self.picker_ok_s
             wait = base + (self.picker_extra_s if others_closed else 0.0)
@@ -358,6 +377,20 @@ class SamsungStick:
                 wait += self.picker_ok_again_s
             r = RunResult(True, r.out + "; picked the last-used account", r.took + wait)
         return r
+
+    async def _resume(self, package: str) -> RunResult | None:
+        """Bring an app that's still open behind back to the front, on what it was showing. None = it isn't open."""
+        t0 = time.monotonic()
+        st = await self.app_status(package)
+        if not (st or {}).get("running"):
+            self._showing.pop(package, None)
+            return None
+        d = await self._rest("POST", f"/api/v2/applications/{package}", timeout=6)
+        if d is None or "_status" in d:
+            return None
+        self._launched[package] = time.time()
+        self.last_resumed = time.time()
+        return RunResult(True, "resumed (it was still open behind)", time.monotonic() - t0)
 
     async def _open(self, url: str, package: str, style: str | None = None) -> RunResult:
         """Open the app on this link. style is what the probe found works on this TV, tokens joined by "+":

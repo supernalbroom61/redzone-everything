@@ -53,6 +53,8 @@ To stop it, double-click `pulse-stop.bat` (it asks whether to stop it starting w
    **Thursday Night Football and other Prime games** need no link: pick Prime on the game's channel chip.
 4. **Test switching.** Step 3: Pulse switches the TV four times (a channel, another channel, Prime, back) and asks
    after each one whether it worked. When it's done, tap **Turn on TV control**.
+   Then tap **Try faster switching**: if your TV keeps YouTube TV open behind Prime, going back to a game
+   (or back from a highlight) takes about 3 seconds instead of 15–20.
 5. **Settings → Fantasy:** your **Sleeper username**. Save.
 6. **Auto** (on Now): pick **My stuff** (your fantasy players, teams and bets), **Every game**, or
    **Only games I pick**.
@@ -70,9 +72,13 @@ To stop it, double-click `pulse-stop.bat` (it asks whether to stop it starting w
 4. **Bets:** Bets tab → **Scan a bet slip**. Open the slip's screenshot in Photos (or point the Camera at a
    casino ticket), tap the **Live Text** button, **Select All → Copy**, then paste it in Pulse and tap **Read it**.
    Check the bets it found and tap **Add**. Close games you have money on get a big boost.
-5. **Taking the TV back:** **Pause** on the phone. Opening Netflix or the TV's home screen also pauses Auto
+   Each bet shows whether it's covering and its **chance to cash**; a parlay shows its legs and the chance it
+   all cashes, and its **last leg** gets an extra boost. Props: tap **Hit** or **Miss** when the game ends.
+5. **Fantasy:** the Live tab shows your **chance to win** this week, the projected final for both teams, and
+   which players will decide it. A close matchup boosts the games those players are in.
+6. **Taking the TV back:** **Pause** on the phone. Opening Netflix or the TV's home screen also pauses Auto
    by itself. The **Remote** button on Now works the TV from the phone.
-6. Pulse learns how long each app takes to switch on your TV and weighs that when choosing.
+7. Pulse learns how long each app takes to switch on your TV and weighs that when choosing.
 
 ### What a Samsung can't do (a Fire TV stick can)
 - Show banners on the TV, or let the TV remote's Back button cancel a switch. Use the phone's **Stay** instead.

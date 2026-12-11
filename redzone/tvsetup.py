@@ -94,3 +94,21 @@ def save_samsung(devices_path: Path, ip: str, name: str, model: str, packages: d
     tmp.write_text(json.dumps(d, indent=1))
     tmp.replace(devices_path)
     return entry
+
+
+def set_option(devices_path: Path, ip: str, key: str, value) -> bool:
+    """Save one setting for this TV in devices.json (what a phone test found). False if the TV isn't there."""
+    if not devices_path.exists():
+        return False
+    try:
+        d = json.loads(devices_path.read_text())
+    except ValueError:
+        return False
+    entry = next((x for x in d.get("sticks", []) if x.get("host") == ip), None)
+    if entry is None:
+        return False
+    entry[key] = value
+    tmp = devices_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1))
+    tmp.replace(devices_path)
+    return True

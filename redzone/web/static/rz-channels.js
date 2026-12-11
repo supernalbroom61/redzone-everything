@@ -1,10 +1,10 @@
 /* Pulse — YouTube TV channels: what tonight's games need, grab every link at once from a computer,
    add a channel that isn't listed; and the phone remote (to pick the game inside Prime Video). */
 
-import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=42";
-import { icon, sec } from "./rz-ui.js?v=42";
-import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=42";
-import { api } from "./rz-api.js?v=42";
+import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=43";
+import { icon, sec } from "./rz-ui.js?v=43";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=43";
+import { api } from "./rz-api.js?v=43";
 
 const ui = app.ui;
 const PRIME_KEYS = ["prime", "leaguepass", "monumental"];

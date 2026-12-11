@@ -20,7 +20,9 @@ Prime Video apps over your Wi-Fi. Follow **[WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.
 `pulse-stop.bat` stops it). Everything else is on the phone: **Connect your TV** finds and pairs the TV, links
 channels and runs a switch test (`redzone/tvsetup.py`, `/api/tv/*`). A Samsung can't rewind live TV, so missed
 big plays come back as the league's **highlight clip** in the TV's YouTube app (`redzone/highlights.py`).
-No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay.
+No banners on the TV and no remote shortcuts; the phone does the heads-up and Stay. **Quick resume**
+(`"resume": true`, turned on by the phone's "Try faster switching" test) keeps apps open behind each other,
+so going back to a game takes seconds. Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
 
 ## 0. First night checklist (stick arrives → games tonight)
 
@@ -142,7 +144,13 @@ nothing is live it lets the Mac sleep normally.
   Select All → Copy), from any sportsbook app or a casino ticket. Spreads, moneylines, totals, props, ladder
   props ("50+ yards") and parlays (one bet per leg), with stake and to-win (`redzone/betslip.py`,
   `/api/bets/scan`, `/api/bets/slip`). A picture also works if the PC has the optional OCR package
-  (`pip install rapidocr onnxruntime`). Or **Type it in** in ~20 seconds. Games where your bet is sweating get boosted.
+  (`pip install rapidocr onnxruntime`). Or **Type it in** in ~20 seconds. Games where your bet is sweating get boosted. Each bet shows covering /
+  behind / hit / missed and its **chance to cash** (score, clock and the pre-game line; ESPN's win probability
+  for moneylines). Parlays stay together: legs hit, chance it all cashes, today's fair price; the last leg
+  sweats extra and a dead parlay stops boosting. Props: Hit / Miss once final.
+- **Fantasy outlook** (Live tab) — Sleeper/ESPN projections per starter: projected finals, **chance to win**,
+  what you need and the players who'll swing it. A close matchup boosts those players' games
+  (`score.personal.fantasy_swing`, default 6; `redzone/fantasy/outlook.py`).
 - **Lab** (Settings → Lab) — backtest report cards, the auto-tuner, the Screen Lab buttons, and the log of recent switches.
 
 ## 4. How it decides (plain English)

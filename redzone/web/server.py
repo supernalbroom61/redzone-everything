@@ -322,9 +322,34 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         if app_ not in TUNERS or not ref:
             return {"ok": False, "message": "That channel has no link yet"}
         t0 = _t.monotonic()
-        res = await TUNERS[app_].tune(tv, ref, target)
+        trying = bool(body.get("resume")) and hasattr(tv, "resume")
+        prev = getattr(tv, "resume", False)
+        if trying:
+            tv.resume = True       # the "Faster switching" test: try it just for this switch
+        try:
+            res = await TUNERS[app_].tune(tv, ref, target)
+        finally:
+            if trying:
+                tv.resume = prev
         took = round(_t.monotonic() - t0)
-        return {"ok": res.ok, "took": took, "message": f"Sent in {took}s" if res.ok else (res.error or "Didn't work")}
+        resumed = getattr(tv, "last_resumed", 0) >= _t.time() - took - 1 if res.ok else False
+        if res.ok:
+            engine.control.on_target, engine.control.on_app = target, app_
+        return {"ok": res.ok, "took": took, "resumed": bool(resumed),
+                "message": (f"Back in {took}s (it was still open)" if resumed else f"Sent in {took}s") if res.ok
+                else (res.error or "Didn't work")}
+
+    @app.post("/api/tv/resume")
+    async def tv_resume(body: dict, engine: Engine = Depends(current)):
+        """The phone's answer to the Faster switching test: keep apps open behind and resume them, or not."""
+        from redzone import tvsetup
+        tv = engine.control.main
+        if tv is None or not hasattr(tv, "resume"):
+            return {"ok": False, "message": "No Samsung TV connected"}
+        on = bool(body.get("on"))
+        tv.resume = on
+        tvsetup.set_option(engine.control.devices_path, tv.host, "resume", on)
+        return {"ok": True, "message": "Quick switching is on" if on else "Quick switching is off: every switch starts the app fresh"}
 
     @app.post("/api/remote")
     async def remote(body: dict, engine: Engine = Depends(current)):

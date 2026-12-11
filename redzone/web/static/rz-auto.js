@@ -5,10 +5,10 @@
    These replace the old Must watch / Auto / Skip buttons. The Auto list sheet (home screen) shows every game
    with its switch, plus "Every game" and "None" to start over. */
 
-import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=42";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=42";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=42";
-import { api } from "./rz-api.js?v=42";
+import { app, ACTIONS, CHANGES, hooks, attr, esc, num, games, status, phase, fmtStart, vibrate } from "./rz-core.js?v=43";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=43";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=43";
+import { api } from "./rz-api.js?v=43";
 
 const isOn = (g) => (g.auto_on === undefined ? !g.muted : !!g.auto_on);
 

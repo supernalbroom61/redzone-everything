@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=42";
+import { Q, num, nowS } from "./rz-core.js?v=43";
 
-const J = (p) => fetch(`/static/${p}?v=42`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=43`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -304,7 +304,13 @@ export async function mockApi(path, { method, body } = {}) {
   if (path === "/api/remote") return { ok: true, message: "" };
   if (path === "/api/tv/find") { await new Promise((r) => setTimeout(r, 600)); return { ok: true, found: [{ ip: "192.168.1.60", name: "Living room TV", model: "QN55S90C", power: "on", paired: false }] }; }
   if (path === "/api/tv/pair") { await new Promise((r) => setTimeout(r, 800)); return { ok: true, name: "Living room TV", apps: ["youtubetv", "prime"], message: "Paired with Living room TV" }; }
-  if (path === "/api/tv/test") { await new Promise((r) => setTimeout(r, 500)); return { ok: true, took: 14, message: "Sent in 14s" }; }
+  if (path === "/api/tv/test") {
+    await new Promise((r) => setTimeout(r, 500));
+    const back = b.resume && STATE._mockPrimeOpen && String(b.target).startsWith("youtubetv");
+    STATE._mockPrimeOpen = String(b.target).startsWith("prime");
+    return back ? { ok: true, took: 3, resumed: true, message: "Back in 3s (it was still open)" } : { ok: true, took: 14, message: "Sent in 14s" };
+  }
+  if (path === "/api/tv/resume") return { ok: true, message: b.on ? "Quick switching is on" : "Quick switching is off" };
   if (path === "/api/channels/remove") { const c = CHANNELS.find((c) => c.key === b.channel); if (c) c.code = null; return { ok: true, message: "Link removed" }; }
   if (path === "/api/channels/custom") { CHANNELS.push({ key: "c-x" + CHANNELS.length, label: b.name, code: "Cust0m00001", custom: true }); return { ok: true, message: "Channel saved" }; }
   if (path === "/api/channels/import") return b.save ? { ok: true, message: `Saved ${(b.keys || []).length} channels` } : { ok: true, found: [{ key: "espn2", label: "ESPN2", code: "Espn2000001", had: null }, { key: "tnt", label: "TNT", code: "Tnt00000001", had: null }], missed: ["Hallmark"] };

@@ -1,12 +1,12 @@
 /* Pulse — set up the TV from the phone: find it, pair it, test switching, turn control on.
    Replaces the samsung-*.bat console tests for the usual case. */
 
-import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=42";
-import { icon } from "./rz-ui.js?v=42";
-import { openSheet, sheetById, toast } from "./rz-sheet.js?v=42";
-import { api, act } from "./rz-api.js?v=42";
+import { app, ACTIONS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=43";
+import { icon } from "./rz-ui.js?v=43";
+import { openSheet, sheetById, toast } from "./rz-sheet.js?v=43";
+import { api, act } from "./rz-api.js?v=43";
 
-const st = { step: "start", found: null, busy: "", msg: "", results: [], plan: [], i: 0, asked: false };
+const st = { step: "start", found: null, busy: "", msg: "", results: [], plan: [], i: 0, asked: false, fast: false };
 const upd = () => { const s = sheetById("tvsetup"); if (s) s.update(); };
 
 export function tvsOf(S) { return arr(get(S, "health.sticks")); }
@@ -27,6 +27,16 @@ function plan() {
   return steps;
 }
 
+function fastPlan() {
+  const chs = arr(get(app.channels, "channels")).filter((c) => c.code);
+  if (!chs[0]) return [];
+  const ch = chs[0];
+  return [{ target: `youtubetv:${ch.key}`, label: `YouTube TV on ${ch.label}`, resume: true },
+    { target: "prime:prime", label: "Prime Video (YouTube TV stays open behind it)", resume: true },
+    { target: `youtubetv:${ch.key}`, label: `Back to YouTube TV on ${ch.label}`, resume: true, fast: true,
+      ask: `Is the TV back on ${ch.label}, playing live (not paused, not behind)?` }];
+}
+
 function body() {
   const S = app.S || {};
   const tvs = tvsOf(S);
@@ -39,13 +49,22 @@ function body() {
     const done = st.results.map((r) => `<div class="tvs-res">${r.ok ? "✅" : "❌"} <span class="grow">${esc(r.label)}</span><small>${r.took}s</small></div>`).join("");
     const finished = st.i >= st.plan.length;
     const allOk = finished && st.results.every((r) => r.ok);
-    return `<h3>Test switching</h3><p class="lead">Pulse changes the TV the way Auto does. Watch the TV and answer each one. A YouTube TV change takes about 15 seconds.</p>
+    if (st.fast && finished) {
+      const last = st.results[st.results.length - 1] || {};
+      const good = allOk && last.resumed;
+      return `<h3>Faster switching</h3><div class="tvs-results">${done}</div>${msg}
+        ${good ? `<div class="tvs-done">${icon("zap")}<b>Quick switching is on.</b><span>Going back to a game that's still open now takes about ${esc(last.took)} seconds instead of 15–20. Highlights come back to the game the same way.</span></div>`
+          : `<div class="tvs-done tvs-done--warn"><b>Quick switching stays off.</b><span>${last.ok && !last.resumed ? "The TV had closed YouTube TV behind Prime, so it started fresh." : "Every switch will start the app fresh, as before."}</span></div>`}
+        <button class="btn btn--block" data-act="tvs-back">Done</button>`;
+    }
+    return `<h3>${st.fast ? "Faster switching" : "Test switching"}</h3><p class="lead">${st.fast ? "Keeps YouTube TV open behind Prime, then brings it straight back. If your TV allows it, going back takes seconds." : "Pulse changes the TV the way Auto does. Watch the TV and answer each one. A YouTube TV change takes about 15 seconds."}</p>
       <div class="tvs-results">${done}</div>${busy}${msg}
-      ${!finished && !st.busy && st.asked ? `<div class="tvs-ask"><b>Is the TV showing ${esc(cur.label.replace(/ \(.*\)$/, "").replace(/^Back to /, ""))}?</b>
+      ${!finished && !st.busy && st.asked ? `<div class="tvs-ask"><b>${cur.ask ? esc(cur.ask) : `Is the TV showing ${esc(cur.label.replace(/ \(.*\)$/, "").replace(/^Back to /, ""))}?`}</b>
         <div class="tvs-yn"><button class="btn btn--good" data-act="tvs-answer" data-v="1">${icon("check")}Yes</button><button class="btn" data-act="tvs-answer" data-v="0">${icon("x")}No</button></div></div>` : ""}
       ${!finished && !st.busy && !st.asked ? `<button class="btn btn--primary btn--block" data-act="tvs-next">${icon("play")}${st.i ? "Next" : "Start"}: ${esc(cur.label)}</button>` : ""}
       ${finished ? (allOk ? `<div class="tvs-done">${icon("check")}<b>Everything switched.</b><span>Turn on TV control and Auto takes it from here.</span></div>
-          <button class="btn btn--primary btn--block" data-act="tvs-live">${icon("power")}Turn on TV control</button>`
+          <button class="btn btn--primary btn--block" data-act="tvs-live">${icon("power")}Turn on TV control</button>
+          ${fastPlan().length ? `<button class="btn btn--block" style="margin-top:8px" data-act="tvs-fast">${icon("zap")}Try faster switching (1 min)</button>` : ""}`
         : `<div class="tvs-done tvs-done--warn"><b>Some switches didn't land.</b><span>Check that channel's link in Settings → Channels and try again, or send Claude the results.</span></div>
           <button class="btn btn--block" data-act="tvs-test">${icon("replay")}Test again</button>`) : ""}
       <button class="btn btn--ghost btn--block" style="margin-top:10px" data-act="tvs-back">Back</button>`;
@@ -78,7 +97,7 @@ export async function openTvSetup() {
   if (!app.channels) { try { app.channels = await api("/api/channels"); } catch (e) { /* step 2 just shows none */ } upd(); }
 }
 ACTIONS["tvs-open"] = (el, e) => { e && e.stopPropagation(); openTvSetup(); };
-ACTIONS["tvs-back"] = () => { st.step = "start"; st.msg = ""; upd(); };
+ACTIONS["tvs-back"] = () => { st.step = "start"; st.msg = ""; st.fast = false; upd(); };
 ACTIONS["tvs-find"] = async () => {
   st.busy = "Looking for the TV on your Wi-Fi (about 15 seconds)…"; st.msg = ""; st.found = null; upd();
   try {
@@ -103,7 +122,12 @@ ACTIONS["tvs-pair-ip"] = () => {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { toast("Type the TV's IP address, like 192.168.1.50", "warn"); return; }
   pair(ip);
 };
+ACTIONS["tvs-fast"] = () => {
+  st.plan = fastPlan(); st.i = 0; st.results = []; st.asked = false; st.msg = ""; st.step = "test"; st.fast = true;
+  upd();
+};
 ACTIONS["tvs-test"] = () => {
+  st.fast = false;
   st.plan = plan(); st.i = 0; st.results = []; st.asked = false; st.msg = ""; st.step = "test";
   if (st.plan.length < 2) st.msg = "Link at least one YouTube TV channel first (Settings → Channels) to test channel changes.";
   upd();
@@ -112,8 +136,9 @@ ACTIONS["tvs-next"] = async () => {
   const cur = st.plan[st.i];
   st.busy = `Switching to ${cur.label}…`; st.msg = ""; upd();
   try {
-    const r = await api("/api/tv/test", { body: { target: cur.target } });
+    const r = await api("/api/tv/test", { body: { target: cur.target, resume: !!cur.resume } });
     cur.took = r && r.took || 0;
+    cur.resumed = !!(r && r.resumed);
     if (r && r.ok === false) { st.results.push({ label: cur.label, ok: false, took: cur.took }); st.i++; st.msg = r.message || ""; }
     else st.asked = true;
   } catch (e) { st.msg = e.message; }
@@ -121,8 +146,14 @@ ACTIONS["tvs-next"] = async () => {
 };
 ACTIONS["tvs-answer"] = (el) => {
   const cur = st.plan[st.i];
-  st.results.push({ label: cur.label, ok: el.dataset.v === "1", took: cur.took || 0 });
-  st.i++; st.asked = false; vibrate(10); upd();
+  st.results.push({ label: cur.label, ok: el.dataset.v === "1", took: cur.took || 0, resumed: cur.resumed });
+  st.i++; st.asked = false; vibrate(10);
+  if (st.fast && st.i >= st.plan.length) {
+    const last = st.results[st.results.length - 1];
+    const on = st.results.every((r) => r.ok) && !!last.resumed;
+    api("/api/tv/resume", { body: { on } }).catch(() => {});
+  }
+  upd();
 };
 ACTIONS["tvs-live"] = async (el) => {
   await act("dry_run", { value: false }, el);
