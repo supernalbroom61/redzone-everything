@@ -103,6 +103,9 @@ class Controller:
             if s.get("hdmi"):
                 self.hdmi[st.host] = s["hdmi"]
         self.tv = SamsungTV.from_devices()
+        # A Samsung that opens Prime with no link can go to any Prime game: don't wait for the game's link.
+        self.channels.prime_bare = any(getattr(s, "kind", "") == "samsung"
+                                       and str(s.deeplink.get("prime", "")).startswith("none") for s in self.sticks)
 
     async def start(self) -> None:
         self.adb_ok = await adb_available()

@@ -278,3 +278,15 @@ def test_an_idle_websocket_is_replaced_before_a_key():
         assert closed == [True]
         assert tv.sent[-1] == ("key", "KEY_ENTER")
     run(go())
+
+
+def test_samsung_that_opens_prime_bare_makes_prime_games_tunable_without_a_link(tmp_path):
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"kind": "samsung", "host": "192.168.1.50", "name": "TV",
+                                           "packages": {"prime": PRIME}, "deeplink": {"prime": "none+rest"}}]}))
+    cfg = Config(user_path=tmp_path / "config.yaml", history_dir=tmp_path / "hist")
+    ch = ChannelMap(tmp_path / "channels.json")
+    assert not ch._tunable("prime:prime")
+    c = Controller(cfg, ch, devices_path=dev)
+    c.load_devices()
+    assert ch.prime_bare and ch._tunable("prime:prime") and ch._tunable("prime:leaguepass")

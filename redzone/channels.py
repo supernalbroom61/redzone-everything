@@ -80,6 +80,7 @@ class ChannelMap:
         self.overrides: dict[str, str] = {}    # game_id -> target
         self.team_rules: dict[str, str] = {}   # "nfl:WSH" -> target (sticky preferences)
         self.prime_gti: dict[str, str] = {}    # game_id -> Prime GTI
+        self.prime_bare = False                # the TV opens Prime without a link (Samsung): no GTI needed
         self.st_slots: dict[str, str] = {}     # game_id -> Sunday Ticket slot code
         self.espn_ids: dict[str, str] = {}     # game_id -> ESPN watch id (ESPN+ events)
         self.st_codes: list[str] = []          # YouTube TV codes of "NFL Sunday Ticket 1..16" (fixed)
@@ -239,6 +240,8 @@ class ChannelMap:
             return Where(f"prime:{gti}", f"{label} — {note}" if note else label, "likely" if note else "sure", True)
         if note:
             return Where(None, f"{label} — {note}", "likely", False)
+        if self.prime_bare:
+            return Where(f"prime:{ch}", label + " (opens Prime: pick the game with the remote)", conf, True)
         return Where(f"prime:{ch}", label + " (event link not found yet)", conf, False)
 
     def _tunable(self, target: str) -> bool:
@@ -248,7 +251,7 @@ class ChannelMap:
                 return True
             return rest in self.codes
         if app == "prime":
-            return rest.startswith("amzn1.")
+            return rest.startswith("amzn1.") or (self.prime_bare and bool(rest))
         if app == "espn" or app in STREAM_APPS:
             return bool(rest)
         return False
