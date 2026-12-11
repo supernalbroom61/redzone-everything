@@ -22,6 +22,7 @@ import { loadTeams } from "./rz-detail.js?v=41";
 import { openTV, renderTV } from "./rz-tv.js?v=41";
 import { notifyNew } from "./rz-alerts.js?v=41";
 import { checkImport, refreshChannels } from "./rz-channels.js?v=41";
+import "./rz-tvsetup.js?v=41";
 
 const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];   // lab: opened from Settings, not in the tab bar
 const SCREENS = { now: renderNow, live: renderLive, follow: renderFollow, games: renderGames, bets: renderBets, lab: renderLab, settings: renderSettings };

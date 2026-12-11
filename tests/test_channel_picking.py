@@ -56,3 +56,28 @@ def test_import_matches_guide_links_and_saves_only_the_ones_you_keep(tmp_path):
     assert "prime" in v and any(x["key"] == "espn2" and x["code"] for x in v["channels"])
     assert c.post("/api/remote", json={"key": "ok"}).json() == {"ok": False, "message": "No TV connected"}
     assert c.post("/api/remote", json={"key": "rm -rf"}).json()["ok"] is False
+
+
+def test_save_samsung_from_the_phone_keeps_what_earlier_tests_found(tmp_path):
+    import json
+    from redzone.tvsetup import save_samsung
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"kind": "samsung", "host": "10.0.0.5", "deeplink": {"youtubetv": "path"},
+                                           "dial_origin": "x"}]}))
+    e = save_samsung(dev, "10.0.0.5", "TV", "QN55", {"youtubetv": "PvWgqxV3Xa.YouTubeTV"})
+    assert e["deeplink"] == {"youtubetv": "path", "prime": "none+rest"} and e["dial_origin"] == "x"
+    e2 = save_samsung(dev, "10.0.0.9", "Den TV", "QN65", {})
+    assert e2["deeplink"]["youtubetv"] == "v+dial:YouTubeTV" and e2["dial_origin"] == "https://tv.youtube.com"
+    assert len(json.loads(dev.read_text())["sticks"]) == 2
+
+
+def test_tv_test_endpoint_needs_a_tv(tmp_path):
+    from redzone.config import Config
+    from redzone.engine import Engine
+    from redzone.store import Store
+    from redzone.web.server import build_app
+    e = Engine(Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h"), Store(tmp_path / "rz.db"))
+    c = TestClient(build_app(e))
+    assert c.post("/api/tv/test", json={"target": "prime:prime"}).json()["ok"] is False
+    assert c.post("/api/tv/pair", json={"ip": "8.8.8.8"}).json()["ok"] is False
+    assert c.get("/api/tv").json()["ok"] is True

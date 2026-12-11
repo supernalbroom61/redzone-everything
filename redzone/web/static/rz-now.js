@@ -13,6 +13,7 @@ import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=
 import { act } from "./rz-api.js?v=41";
 import { autoListButton } from "./rz-auto.js?v=41";
 import { suggestCards } from "./rz-alerts.js?v=41";
+import { tvLine, tvsOf } from "./rz-tvsetup.js?v=41";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };
@@ -32,6 +33,7 @@ export function renderNow(root) {
   const before = root.querySelector(".hero");
   const ghost = before && n && before.dataset.gid !== n.game_id ? before.cloneNode(true) : null;
   const html = [
+    tvCard(S),
     modeRow(S),
     suggestCards(S),
     n ? `<div class="hero-wrap" data-key="hero-wrap">${heroCard(n, g, S)}</div>` : idle(S),
@@ -44,6 +46,16 @@ export function renderNow(root) {
   patch(root, html);
   if (ghost) heroSwitch(root, ghost);
 }
+
+function tvCard(S) {
+  const l = tvLine(S);
+  const dry = (S.mode || {}).dry_run !== false;
+  if (l.ok && !dry) return "";
+  const t = !l.ok ? (tvsOf(S).length ? "Your TV isn't answering" : "Connect your TV") : "Pulse isn't changing the TV yet";
+  const d = !l.ok ? (tvsOf(S).length ? "Turn it on, then tap here to check." : "Find it, pair it and test it from this phone. About 3 minutes.") : "Dry run: it only shows what it would do. Turn on TV control when you're ready.";
+  return `<button class="tv-card ${l.ok ? "tv-card--dry" : ""}" data-act="${l.ok ? "tv-golive" : "tvs-open"}" data-key="tv-card">${icon(l.ok ? "power" : "tv")}<span class="grow"><b>${t}</b><small>${d}</small></span>${icon("chevron-right")}</button>`;
+}
+ACTIONS["tv-golive"] = () => hooks.go("settings");
 
 function moreLink(S) {
   const pts = S.fantasy && S.fantasy.me ? Number(S.fantasy.me.points) : NaN;

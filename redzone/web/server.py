@@ -263,6 +263,68 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
                                        "had": engine.channels.codes.get(k)} for k, v in found.items()],
                 "missed": missed}
 
+    # ---- TV setup from the phone (Samsung) -------------------------------------------------------
+    @app.get("/api/tv")
+    async def tv_status(engine: Engine = Depends(current)):
+        from redzone.tvsetup import lan_ip
+        return {"ok": True, "tvs": engine.control.status(), "pc": lan_ip(),
+                "dry_run": bool(engine.cfg.get("mode.dry_run", True))}
+
+    @app.post("/api/tv/find")
+    async def tv_find(engine: Engine = Depends(current)):
+        from redzone.tvsetup import find_tvs
+        tvs = await find_tvs()
+        known = {s.host for s in engine.control.sticks}
+        for t in tvs:
+            t["paired"] = t["ip"] in known
+        return {"ok": True, "found": tvs,
+                "message": "" if tvs else "No Samsung TV answered. Is it on, and on the same Wi-Fi as the PC?"}
+
+    @app.post("/api/tv/pair")
+    async def tv_pair(body: dict, engine: Engine = Depends(current)):
+        """Pair with the TV (it asks you to Allow "Pulse" on screen), find its apps, save it, and start using it."""
+        import ipaddress as _ip
+        from redzone.tuners.samsung import SamsungStick
+        from redzone.tvsetup import save_samsung, tv_info
+        ip = str(body.get("ip", "")).strip()
+        try:
+            if not _ip.ip_address(ip).is_private:
+                raise ValueError
+        except ValueError:
+            return {"ok": False, "message": "That isn't a TV on your home network"}
+        info = await tv_info(ip)
+        if not info:
+            return {"ok": False, "message": "The TV didn't answer. Turn it on and try again."}
+        st = SamsungStick(ip, name=info["name"], model=info["model"])
+        if not await st.pair(wait_s=45):
+            return {"ok": False, "message": "The TV didn't allow Pulse. Choose Allow on the TV when it asks, then try again."}
+        await st.identify()
+        save_samsung(engine.control.devices_path, ip, info["name"], info["model"], st.packages)
+        engine.control.load_devices()
+        await engine.control.keepalive()
+        apps = [k for k in ("youtubetv", "prime") if st.packages.get(k)]
+        missing = [n for k, n in (("youtubetv", "YouTube TV"), ("prime", "Prime Video")) if k not in apps]
+        engine.broadcast()
+        return {"ok": True, "name": info["name"], "apps": apps,
+                "message": f"Paired with {info['name']}" + (f". Install {' and '.join(missing)} on the TV." if missing else "")}
+
+    @app.post("/api/tv/test")
+    async def tv_test(body: dict, engine: Engine = Depends(current)):
+        """Switch the TV exactly the way Auto does, once (the phone asks you whether it landed)."""
+        import time as _t
+        from redzone.tuners.tuners import TUNERS
+        target = str(body.get("target", ""))
+        tv = engine.control.main
+        if tv is None:
+            return {"ok": False, "message": "No TV connected. Pair it first."}
+        app_, ref = engine.control._ref(target)
+        if app_ not in TUNERS or not ref:
+            return {"ok": False, "message": "That channel has no link yet"}
+        t0 = _t.monotonic()
+        res = await TUNERS[app_].tune(tv, ref, target)
+        took = round(_t.monotonic() - t0)
+        return {"ok": res.ok, "took": took, "message": f"Sent in {took}s" if res.ok else (res.error or "Didn't work")}
+
     @app.post("/api/remote")
     async def remote(body: dict, engine: Engine = Depends(current)):
         ok, msg = await engine.remote_key(str(body.get("key", "")))

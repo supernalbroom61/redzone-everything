@@ -12,6 +12,7 @@ import { loadTeams, teamList } from "./rz-detail.js?v=41";
 import { showTeams } from "./rz-games.js?v=41";
 import { alertsSupported, alertsOn } from "./rz-alerts.js?v=41";
 import { channelsCard, openRemote } from "./rz-channels.js?v=41";
+import { tvLine } from "./rz-tvsetup.js?v=41";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -54,8 +55,10 @@ export function renderSettings(root) {
     <div class="set-r"><span class="ic ic--red">${icon("power")}</span><div class="grow"><div class="t1">Control the TV</div>
       <div class="t2">${dry ? "Dry run: it shows what it <i>would</i> do. The TV isn't touched." : "Live: it changes channels on your TV by itself."}</div></div>
       <label class="switch switch--danger"><input type="checkbox" data-change="tv-control" ${dry ? "" : "checked"} aria-label="Control the TV"><span></span></label></div>
-    <div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Status</div><div class="t2">${m.two_stick ? "Two sticks: the hidden one pre-tunes the next game for instant flips." : "One stick."}${m.tv_control ? " Connected to the TV." : ""}</div></div>
-      <span class="tv-state ${dry ? "tv-state--off" : "tv-state--on"}"><i></i>${dry ? "Dry run" : "On air"}</span></div>
+    <div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Your TV</div><div class="t2">${esc(tvLine(S).text)}${m.two_stick ? " · two sticks" : ""}</div></div>
+      <button class="btn btn--sm ${tvLine(S).ok ? "btn--ghost" : "btn--primary"}" data-act="tvs-open">${tvLine(S).ok ? "Test" : "Set up"}</button></div>
+    <div class="set-r"><span class="ic">${icon("grid")}</span><div class="grow"><div class="t1">Remote</div><div class="t2">Arrows, OK, Back and volume for the TV, on this phone.</div></div>
+      <button class="btn btn--sm btn--ghost" data-act="remote-open">Open</button></div>
     <div class="set-r"><span class="ic ic--purple">${icon("mic")}</span><div class="grow"><div class="t1">Microphone calibration</div>
       <div class="t2">Listens for crowd roars to measure your delay; nothing is recorded.</div></div>
       <label class="switch"><input type="checkbox" data-change="mic" ${m.mic ? "checked" : ""} aria-label="Microphone calibration"><span></span></label></div>
@@ -513,7 +516,7 @@ const rerender = () => hooks.renderScreen("settings");
 CHANGES["tv-control"] = async (el) => {
   const wantTv = el.checked;
   if (wantTv) {
-    const ok = await confirmSheet({ title: "Let it control your TV?", body: "It will change channels on your Fire TV by itself — never mid-play. You can switch back to dry run any time.", ok: "Control my TV", ic: "power" });
+    const ok = await confirmSheet({ title: "Let it control your TV?", body: "It will change channels on your TV by itself — never mid-play. You can switch back to dry run any time.", ok: "Control my TV", ic: "power" });
     if (!ok) { el.checked = false; return; }
   }
   const r = await act("dry_run", { value: !wantTv });

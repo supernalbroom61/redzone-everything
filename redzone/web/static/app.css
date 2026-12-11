@@ -1443,3 +1443,42 @@ html.tv-on, html.tv-on body { overflow: hidden; }
 .al-more .ico { width: 16px; height: 16px; }
 .al-more .n { margin-left: auto; color: var(--text-3); }
 .al-foot { margin: 16px 2px 0; font-size: 12.5px; color: var(--text-3); line-height: 1.4; }
+
+/* ---------- TV setup ---------- */
+.tv-card { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: var(--sp-3); padding: 14px 16px; border-radius: 18px; text-align: left; color: var(--text-1);
+  border: 1px solid color-mix(in srgb, var(--brand) 55%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 22%, var(--surface-1)), var(--surface-1)); }
+.tv-card--dry { border-color: color-mix(in srgb, var(--gold) 55%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 14%, var(--surface-1)), var(--surface-1)); }
+.tv-card > .ico:first-child { width: 26px; height: 26px; flex: none; color: var(--gold); }
+.tv-card b { display: block; font: 750 16px/1.2 var(--font-ui); }
+.tv-card small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--text-2); line-height: 1.35; }
+.tv-card > .ico:last-child { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+.tvs-now { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line-1); }
+.tvs-now .ico { width: 22px; height: 22px; color: var(--text-3); }
+.tvs-now.ok .ico { color: var(--success-ink); }
+.tvs-now b { display: block; font: 700 15px/1.2 var(--font-ui); }
+.tvs-now small { color: var(--text-3); font-size: 12px; }
+.tvs-steps { display: grid; gap: 10px; margin: 16px 0 4px; }
+.tvs-step { display: flex; gap: 12px; align-items: flex-start; }
+.tvs-step i { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; font: 800 13px/1 var(--font-ui); font-style: normal; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); }
+.tvs-step.done i { background: var(--success); color: #000; border-color: transparent; }
+.tvs-step b { display: block; font: 700 14.5px/1.25 var(--font-ui); }
+.tvs-step small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-3); line-height: 1.35; }
+.tvs-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.tvs-busy { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--gold) 10%, var(--surface-2)); font-size: 14px; }
+.tvs-msg { margin: 12px 2px 0; font-size: 13.5px; color: var(--text-2); line-height: 1.4; }
+.tvs-tv { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--surface-1); }
+.tvs-tv b { display: block; font: 700 15px/1.2 var(--font-ui); }
+.tvs-tv small { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.tvs-manual { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 16px; }
+.tvs-manual .input { height: 42px; font-size: 14px; }
+.tvs-results { display: grid; gap: 6px; margin-top: 12px; }
+.tvs-res { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.tvs-res small { color: var(--text-3); }
+.tvs-ask { margin-top: 14px; padding: 14px; border-radius: 16px; border: 1px solid var(--gold); background: color-mix(in srgb, var(--gold) 8%, var(--surface-1)); }
+.tvs-ask b { display: block; font: 700 16px/1.3 var(--font-ui); }
+.tvs-yn { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.tvs-done { display: grid; gap: 4px; margin: 14px 0 12px; padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--success) 12%, var(--surface-1)); }
+.tvs-done .ico { width: 22px; height: 22px; color: var(--success-ink); }
+.tvs-done span { font-size: 13px; color: var(--text-2); }
+.tvs-done--warn { background: color-mix(in srgb, var(--gold) 12%, var(--surface-1)); }
+.tvs-step small b { display: inline; font: inherit; font-weight: 700; color: var(--text-2); }

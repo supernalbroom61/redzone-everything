@@ -280,6 +280,9 @@ export async function mockApi(path, { method, body } = {}) {
       prime: { tonight: (STATE.games || []).filter((g) => String((g.where && g.where.target) || "").startsWith("prime:")).map((g) => g.matchup), bare: true }, other_tonight: {} };
   }
   if (path === "/api/remote") return { ok: true, message: "" };
+  if (path === "/api/tv/find") { await new Promise((r) => setTimeout(r, 600)); return { ok: true, found: [{ ip: "192.168.1.60", name: "Living room TV", model: "QN55S90C", power: "on", paired: false }] }; }
+  if (path === "/api/tv/pair") { await new Promise((r) => setTimeout(r, 800)); return { ok: true, name: "Living room TV", apps: ["youtubetv", "prime"], message: "Paired with Living room TV" }; }
+  if (path === "/api/tv/test") { await new Promise((r) => setTimeout(r, 500)); return { ok: true, took: 14, message: "Sent in 14s" }; }
   if (path === "/api/channels/remove") { const c = CHANNELS.find((c) => c.key === b.channel); if (c) c.code = null; return { ok: true, message: "Link removed" }; }
   if (path === "/api/channels/custom") { CHANNELS.push({ key: "c-x" + CHANNELS.length, label: b.name, code: "Cust0m00001", custom: true }); return { ok: true, message: "Channel saved" }; }
   if (path === "/api/channels/import") return b.save ? { ok: true, message: `Saved ${(b.keys || []).length} channels` } : { ok: true, found: [{ key: "espn2", label: "ESPN2", code: "Espn2000001", had: null }, { key: "tnt", label: "TNT", code: "Tnt00000001", had: null }], missed: ["Hallmark"] };
