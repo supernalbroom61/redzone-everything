@@ -57,6 +57,7 @@ class Controller:
         self.blocked_note = "Your Pulse subscription isn't active"
         self.sticks: list[Stick | AgentStick] = []
         self.hdmi: dict[str, str] = {}          # stick host -> "HDMI1"
+        self.tune_s: dict[tuple[str, str], float] = {}   # (TV kind, app) -> seconds a switch really takes
         self.tv = SamsungTV()
         self.on_target: str | None = None
         self.active = 0                          # index of the stick on screen
@@ -92,7 +93,8 @@ class Controller:
                                   prime_ok_s=float(s.get("prime_ok_s", 11.0)),
                                   picker_extra_s=float(s.get("picker_extra_s", 3.0)),
                                   picker_ok_again_s=float(s.get("picker_ok_again_s", 0.0)),
-                                  dial_restart=bool(s.get("dial_restart", True)))
+                                  dial_restart=bool(s.get("dial_restart", True)),
+                                  picker_youtube=bool(s.get("picker_youtube", False)))
             elif s.get("kind") == "agent":
                 st = AgentStick(s["host"], token=s.get("token", ""), name=s.get("name", ""),
                                 model=s.get("model", ""), os=s.get("os", ""))
@@ -183,6 +185,24 @@ class Controller:
             if on_done:
                 on_done(out)
 
+    # Typical seconds from "switch" to the new game on screen, by TV kind, until real switches teach us.
+    TUNE_GUESS = {"samsung": {"youtubetv": 17.0, "prime": 13.0, "youtube": 13.0}, "agent": {}, "adb": {}}
+
+    def _learn(self, stick, app: str, took: float) -> None:
+        if took <= 0 or took > 90:
+            return
+        key = (getattr(stick, "kind", ""), app)
+        old = self.tune_s.get(key)
+        self.tune_s[key] = took if old is None else old * 0.7 + took * 0.3
+
+    def tune_cost(self, app: str) -> float | None:
+        """Measured (or, for a Samsung, typical) switch time to this app on the TV in use; None = use the config."""
+        st = self.main
+        if st is None:
+            return None
+        kind = getattr(st, "kind", "")
+        return self.tune_s.get((kind, app)) or self.TUNE_GUESS.get(kind, {}).get(app)
+
     def _ref(self, target: str) -> tuple[str, str]:
         app, _, ref = target.partition(":")
         if app == "youtubetv":
@@ -195,6 +215,8 @@ class Controller:
         if tuner is None or not ref:
             return TuneResult(False, target, 0.0, [], "channel link not set up yet" if tuner else f"no tuner for {app}")
         res = await tuner.tune(stick, ref, target)
+        if res.ok:
+            self._learn(stick, app, res.took)
         if res.ok and replay_back_s:
             await self._rewind(stick, replay_back_s)
         return res

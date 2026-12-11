@@ -204,7 +204,8 @@ export function heroCard(n, g, S) {
   const venue = get(game, "venue.image");
   const rawReason = String(n.reason || game.reason || "");
   const rp = replayInfo(n, rawReason);
-  const reason = rp && rp.fromReason ? (rp.prefix === "instant replay" ? "Instant replay while the game is on a break." : "Catch-up replay of a play you missed — back to live right after.") : cleanReason(rawReason);
+  const clip = n.replay && n.replay.clip;
+  const reason = clip ? `Highlight on YouTube: ${clip} — back to live right after.` : rp && rp.fromReason ? (rp.prefix === "instant replay" ? "Instant replay while the game is on a break." : "Catch-up replay of a play you missed — back to live right after.") : cleanReason(rawReason);
   const sitHtml = situation(game);
   const hold = rawReason.match(/letting the last play finish[^()]*\((\d+)\s*s\)/i);
   const tags = arr(game.tags);

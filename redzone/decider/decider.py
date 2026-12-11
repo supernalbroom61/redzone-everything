@@ -24,6 +24,8 @@ are never counted as "seen": we can't tell which ones it showed.
 """
 from __future__ import annotations
 
+from typing import Callable
+
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -144,6 +146,7 @@ class Decider:
         self.delays = delays
         self._clock = clock
         self.user = UserState()
+        self.learned_cost: Callable[[str], float | None] | None = None   # set by the engine: measured switch time
         self.current: str | None = None
         self.since: float = 0.0
         self.stack: deque[str] = deque(maxlen=3)   # where we came from, for "go back"
@@ -1003,8 +1006,12 @@ class Decider:
         return tl is not None and tl.league not in CONTINUOUS
 
     def _cost(self, target: str | None) -> float:
+        """Seconds a switch to this target leaves the screen useless. What this TV actually took (learned from
+        real switches, see Controller.tune_s) beats the configured guess: a Samsung that restarts YouTube TV
+        takes ~15 s, a Fire TV stick ~3 s, and the decider shouldn't chase a 10-second moment it can't reach."""
         app = (target or "").split(":", 1)[0]
-        return float(self.cfg.get(f"decider.switch_cost.{app}", 5))
+        learned = self.learned_cost(app) if self.learned_cost else None
+        return float(learned if learned else self.cfg.get(f"decider.switch_cost.{app}", 5))
 
     def _rate_ok(self, now: float) -> bool:
         if self.history and now - self.history[-1][0] < self.cfg.get("decider.min_gap_s"):

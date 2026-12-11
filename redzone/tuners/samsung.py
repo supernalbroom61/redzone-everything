@@ -48,7 +48,10 @@ OTHER_APPS: dict[str, str] = {   # apps that aren't games: opening one means you
     "3201601007625": "Hulu", "3202301029760": "Max", "3201601007230": "Max", "3201606009684": "Spotify",
     "3201512006963": "Plex", "org.tizen.browser": "the web browser",
 }
-PICKER_ROLES = {"youtubetv", "youtube", "prime"}   # apps that ask "Who's watching?" when started from closed
+# How to open each app when devices.json says nothing for it (the plain YouTube app takes "v=<id>" over DIAL).
+ROLE_STYLE = {"youtube": "v+dial:YouTube"}
+DIAL_ORIGINS = {"YouTube": ["https://www.youtube.com", "", "package:com.google.android.youtube"]}
+PICKER_ROLES = {"youtubetv", "prime"}   # ask "Who's watching?" from closed; "youtube" too if picker_youtube
 OK_AGAIN_ROLES = {"youtubetv", "youtube"}  # roles that may get a second OK (picker_ok_again_s, off by default)
 SAMSUNG_HOME = "samsung.home"    # what foreground() says when no known app is on screen
 
@@ -100,6 +103,9 @@ class SamsungStick:
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
     token_file: Path = TOKEN_FILE
+    picker_youtube: bool = False    # the plain YouTube app shows "Who's watching?" too: press OK after it starts
+    can_rewind: bool = False        # no reliable rewind on live TV: catch-up replays become highlight clips
+    dial_origins_ok: dict = field(default_factory=dict)
     ws_idle_s: float = 3.0          # reconnect before sending if the websocket sat idle this long
     _ws: object = None
     _ws_last: float = 0.0
@@ -320,9 +326,9 @@ class SamsungStick:
         on the TV it shows whenever the app starts from closed, with the last-used account highlighted, so
         pressing OK picks that one. If the app was already open there's no such page, and nothing is pressed."""
         role = next((r for r, p in self.packages.items() if p == package), "")
-        style = style or self.deeplink.get(role, "url")
+        style = style or self.deeplink.get(role) or ROLE_STYLE.get(role, "url")
         tokens = style.split("+")
-        picker = role in PICKER_ROLES and self.picker_ok_s > 0
+        picker = (role in PICKER_ROLES or (role == "youtube" and self.picker_youtube)) and self.picker_ok_s > 0
         was_open = False
         if "close" not in tokens and (picker or self.dial_restart):
             was_open = bool((await self.app_status(package) or {}).get("running"))
@@ -360,7 +366,7 @@ class SamsungStick:
         open the app: rest | deep | native."""
         t0 = time.monotonic()
         role = next((r for r, p in self.packages.items() if p == package), "")
-        style = style or self.deeplink.get(role, "url")
+        style = style or self.deeplink.get(role) or ROLE_STYLE.get(role, "url")
         tokens = style.split("+")
         meta = deep_link_meta(tokens[0], url)
         if meta is None and role == "youtubetv" and not any(t.startswith("dial:") for t in tokens):
@@ -375,9 +381,21 @@ class SamsungStick:
         opener = next((t for t in tokens[1:] if t in ("rest", "deep", "native", "start") or t.startswith("dial:")), "rest")
         if opener.startswith("dial:"):
             # DIAL: the app's own launch link; for YouTube-style apps the body "v=<code>" picks the video
-            code = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
-            body = (self.dial_body or "v={code}").format(code=code) if tokens[0] != "none" else ""
-            status = await self.dial(opener[5:], body)
+            u = urlparse(url)
+            code = u.query.split("v=", 1)[1].split("&", 1)[0] if "v=" in u.query else u.path.rstrip("/").rsplit("/", 1)[-1]
+            name = opener[5:]
+            tmpl = self.dial_body if (self.dial_body and name == "YouTubeTV") else "v={code}"
+            body = tmpl.format(code=code) if tokens[0] != "none" else ""
+            if name in DIAL_ORIGINS:
+                origins = ([self.dial_origins_ok[name]] if name in self.dial_origins_ok else []) + DIAL_ORIGINS[name]
+                status = None
+                for o in dict.fromkeys(origins):
+                    status = await self.dial(name, body, origin=o)
+                    if status in (200, 201):
+                        self.dial_origins_ok[name] = o
+                        break
+            else:
+                status = await self.dial(name, body)
             if status not in (200, 201):
                 return RunResult(False, f"DIAL {opener[5:]} answered {status}", time.monotonic() - t0)
             self._launched[package] = time.time()

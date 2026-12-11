@@ -20,6 +20,7 @@ from redzone import views
 from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channel_key, channel_label, describe,
                               redzone_on)
 from redzone.config import Config
+from redzone.highlights import HighlightFinder
 from redzone.control import Controller
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
@@ -59,6 +60,9 @@ class Engine:
         self.delays = DelayBook(self.cfg.get("delay.default"), self.cfg.get("delay.sigma_default"))
         self.decider = Decider(self.cfg, self.delays)
         self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
+        self.decider.learned_cost = self.control.tune_cost
+        self.highlights = HighlightFinder(self.cfg)
+        self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
@@ -943,7 +947,53 @@ class Engine:
             return None
         return REDZONE_TARGET if dry or self.channels.yttv_code(REDZONE_TARGET) else None
 
+    def _rewinds(self) -> bool:
+        c = self.control
+        st = c.main or (c.sticks[0] if c.sticks else None)
+        return st is None or getattr(st, "can_rewind", True)
+
+    def _play_highlight(self, m: Missed, on_done=None) -> None:
+        """A TV that can't rewind (Samsung): play the missed play's clip in YouTube instead, then go back."""
+        g = self.merger.games.get(m.game_id)
+        if g is None:
+            return
+        teams = []
+        for t in (g.home, g.away):
+            name = getattr(t, "name", "") or ""
+            teams += [x for x in (name, name.split()[-1] if name else "", getattr(t, "abbr", "")) if x]
+
+        async def run():
+            clip = await self.highlights.find(m.pid, g.league.value, m.label, teams, m.t)
+            dec = self.decider
+            if clip is None:
+                m.replayed = True
+                if dec.replaying is m:      # no clip: stay where we are instead of "replaying" nothing
+                    dec.replaying = None
+                    dec.replay_until = 0.0
+                log.info("highlight: no clip yet for %s", m.label)
+                self.broadcast()
+                return
+            self.highlight_now = {"title": clip.title, "label": m.label, "game_id": m.game_id, "video": clip.video_id}
+            tune = self.control.tune_cost("youtube") or 12.0
+            dec.replay_until = max(getattr(dec, "replay_until", 0.0) or 0.0,
+                                   time.time() + tune + float(self.cfg.get("highlights.clip_s", 35)))
+
+            def done(out):
+                if not out.ok and not out.dry_run:
+                    self.highlight_now = None
+                if on_done:
+                    on_done(out)
+                self.broadcast()
+            self.control.submit(clip.target, None, done)
+            self.broadcast()
+        asyncio.create_task(run())
+
     def _act(self, d, before, cands) -> None:
+        if d.action == "replay" and d.replay and not self._rewinds():
+            self._play_highlight(d.replay)
+            return
+        if d.action == "switch":
+            self.highlight_now = None
         # A catch-up replay can be of a game that just ended (no longer a live candidate).
         target = cands[d.target].target if d.target in cands else self.decider.target_of(d.target)
         back = None
@@ -1189,6 +1239,10 @@ class Engine:
         w = self.where.get(gid)
         target = getattr(w, "target", None)
         back = None
+        if replay and not self._rewinds():
+            self._play_highlight(replay)
+            return
+        self.highlight_now = None
         if replay:
             d = self.delays.get(target or "unknown")
             back = replay.back_s(time.time(), d.mu, PLAY_LEN_S.get(self.merger.games[gid].league, 8))
@@ -1295,7 +1349,10 @@ class Engine:
                    "reason": (d.reason if d and d.action != "stay" else (s.reason if s else "")) or "",
                    "since": dec.since, "kind": "replay" if dec.replaying else "live",
                    "replay": {"label": dec.replaying.label, "game_id": dec.replaying.game_id,
-                              "play_id": dec.replaying.pid} if dec.replaying else None}
+                              "play_id": dec.replaying.pid,
+                              "clip": (self.highlight_now or {}).get("title")
+                              if (self.highlight_now or {}).get("label") == dec.replaying.label else None}
+                   if dec.replaying else None}
         if dec.current == REDZONE:
             now = {"game_id": REDZONE, "id": REDZONE, "matchup": "NFL RedZone", "league": "nfl",
                    "league_logo": views.LEAGUE_LOGO.format("nfl"), "where": describe(REDZONE_TARGET),

@@ -139,7 +139,22 @@ class LinkTuner(Tuner):
         return ref if ref.startswith("http") else f"{self.base}/{ref.lstrip('/')}"
 
 
-TUNERS: dict[str, Tuner] = {"youtubetv": YouTubeTVTuner(), "prime": PrimeTuner(), "espn": EspnTuner(),
+class YouTubeTuner(Tuner):
+    """A highlight clip in the regular YouTube app (ref = the video ID)."""
+    app = "youtube"
+    role = "youtube"
+    confirm_timeout = 12.0
+
+    def url(self, ref: str) -> str:
+        return f"https://www.youtube.com/watch?v={ref}"
+
+    async def tune(self, stick: Stick, ref: str, target: str) -> TuneResult:
+        if not stick.packages.get(self.role) and hasattr(stick, "identify"):
+            await stick.identify()      # older setups saved only YouTube TV and Prime
+        return await super().tune(stick, ref, target)
+
+
+TUNERS: dict[str, Tuner] = {"youtubetv": YouTubeTVTuner(), "youtube": YouTubeTuner(), "prime": PrimeTuner(), "espn": EspnTuner(),
                             "peacock": LinkTuner("peacock", "https://www.peacocktv.com"),
                             "paramount": LinkTuner("paramount", "https://www.paramountplus.com"),
                             "appletv": LinkTuner("appletv", "https://tv.apple.com")}
