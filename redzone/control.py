@@ -106,6 +106,9 @@ class Controller:
             if s.get("hdmi"):
                 self.hdmi[st.host] = s["hdmi"]
         self.tv = SamsungTV.from_devices()
+        # The TV picked last on the phone's cast button (a TV that's gone falls back to the first one).
+        use = d.get("use")
+        self.active = next((i for i, st in enumerate(self.sticks) if st.host == use), 0)
         # A Samsung that opens Prime with no link can go to any Prime game: don't wait for the game's link.
         self.channels.prime_bare = any(getattr(s, "kind", "") == "samsung"
                                        and str(s.deeplink.get("prime", "")).startswith("none") for s in self.sticks)
@@ -155,6 +158,17 @@ class Controller:
     def attach(self, stick) -> None:
         """A stick that connected to us (cloud relay). Replaces an older connection from the same device."""
         self.sticks = [s for s in self.sticks if s.host != stick.host] + [stick]
+
+    def use(self, host: str) -> bool:
+        """Drive this TV from now on (the phone's cast button), and remember it. False if Pulse doesn't know it."""
+        i = next((i for i, st in enumerate(self.sticks) if st.host == host), None)
+        if i is None:
+            return False
+        self.active = i
+        self.on_target = self.on_app = None      # this TV hasn't been tuned by us yet
+        from redzone.tvsetup import set_use
+        set_use(self.devices_path, host)
+        return True
 
     def detach(self, host: str) -> None:
         self.sticks = [s for s in self.sticks if s.host != host]
@@ -359,7 +373,7 @@ class Controller:
                 "standby" if self.two_stick and s is self.hidden else ("main" if s is self.main else "spare"))
             out.append({"host": s.host, "name": s.name or s.model or s.host, "os": s.os, "state": s.state,
                         "kind": s.kind, "perms": getattr(s, "perms", None),
-                        "role": role, "hdmi": self.hdmi.get(s.host),
+                        "role": role, "hdmi": self.hdmi.get(s.host), "in_use": s is self.main,
                         "standby_for": self.hidden_target if s is self.hidden else None,
                         "ready": self.hidden_ready if s is self.hidden else None})
         return out

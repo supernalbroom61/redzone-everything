@@ -55,7 +55,16 @@ their way, and must still be easy for the owner to find.
   ▶ 3 big plays you missed                  ›
                                      More ···
 ```
-- **Status pill** (top right) gives one sentence for the TV's state, in this order: "Connect your TV",
+- **Cast button** (top right, the usual cast icon, as in YouTube TV) opens "Which TV?":
+  - Every TV Pulse knows, with the one in use ticked and a dot for connected or not answering.
+  - Tap another TV to move Pulse there. That TV gets the current game and the old TV is left as it is.
+    The choice is saved, so after a restart Pulse comes back to the TV you last picked.
+  - "Add a TV" runs today's find-and-pair flow. On a first connect, the user presses Allow on the TV once.
+  - With no TV yet, the button reads "Connect a TV" and opens the same flow.
+  - Server: `POST /api/tv/use {host}` sets the main TV (`Controller.active`). It is saved as `"use"` in
+    `devices.json` and re-tunes the current game on the new TV. TVs in different rooms must never be treated
+    as the two-stick standby pair; that pair still needs `hdmi` set on both sticks, as today.
+- **Status pill** (next to the cast button) gives one sentence for the TV's state, in this order: "Connect your TV",
   "TV isn't answering", "Practice mode: the TV isn't touched", "Paused", "Changing the TV". Tapping it goes to
   the matching fix: a TV problem or practice mode → Setup; Paused → resume. It replaces the big dry-run banner,
   the Mode row and the state text.
@@ -120,6 +129,12 @@ row. The tab badge carries today's Bets badge.
    - health
    - Lab
 
+## Later, a separate project: TVs at other people's places
+The user chose the **pocket stick**. It is a Fire TV or Google TV stick with the Pulse agent app and YouTube TV
+on it. At a friend's place it is plugged into their TV and joins their Wi-Fi, and the TV shows a code that the
+phone enters once. This runs through the hosted cloud server (`redzone/cloud`, already written, not yet
+online). Linked stick TVs then show up in the same "Which TV?" list. It is not part of this build.
+
 ## Where every old control goes
 | Today | New home |
 |---|---|
@@ -134,6 +149,7 @@ row. The tab badge carries today's Bets badge.
 | Live tab, Games tab, Bets tab | Scores |
 | Follow tab | Setup → Your teams and players |
 | Settings cards | Setup: checklist, Everyday or Advanced |
+| (new) Pick which TV | Watch → cast button |
 | Dry-run banner | Watch status pill, Setup → Changing the TV |
 
 ## Constraints

@@ -339,6 +339,25 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
                 "message": (f"Back in {took}s (it was still open)" if resumed else f"Sent in {took}s") if res.ok
                 else (res.error or "Didn't work")}
 
+    @app.post("/api/tv/use")
+    async def tv_use(body: dict, engine: Engine = Depends(current)):
+        """The phone's cast button: drive this TV from now on, and put the game that's on onto it."""
+        host = str(body.get("host", ""))
+        ctl = engine.control
+        if not ctl.use(host):
+            return {"ok": False, "message": "Pulse doesn't know that TV. Add it first."}
+        st = ctl.main
+        name = (st.name or st.model or st.host) if st else host
+        if st is None or st.host != host:
+            msg = f"{name} isn't answering. Turn it on: Pulse will use it once it does."
+        else:
+            gid = engine.decider.current
+            if gid and ctl.live_control:
+                engine._act_manual(gid)
+            msg = f"Now on {name}" if ctl.live_control or not gid else f"Now on {name} (practice mode: the TV isn't touched)"
+        engine.broadcast()
+        return {"ok": True, "message": msg, "tvs": ctl.status()}
+
     @app.post("/api/tv/resume")
     async def tv_resume(body: dict, engine: Engine = Depends(current)):
         """The phone's answer to the Faster switching test: keep apps open behind and resume them, or not."""

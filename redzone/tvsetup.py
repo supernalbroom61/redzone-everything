@@ -112,3 +112,18 @@ def set_option(devices_path: Path, ip: str, key: str, value) -> bool:
     tmp.write_text(json.dumps(d, indent=1))
     tmp.replace(devices_path)
     return True
+
+
+def set_use(devices_path: Path, host: str) -> None:
+    """Remember which TV the phone picked, so a restart comes back to it."""
+    d = {}
+    if devices_path.exists():
+        try:
+            d = json.loads(devices_path.read_text())
+        except ValueError:
+            d = {}
+    d["use"] = host
+    devices_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = devices_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1))
+    tmp.replace(devices_path)
