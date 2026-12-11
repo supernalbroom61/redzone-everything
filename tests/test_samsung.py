@@ -34,7 +34,8 @@ class FakeWS:
 class FakeSamsung(SamsungStick):
     """A SamsungStick whose TV is in memory: REST and websocket answered here."""
     def __init__(self, visible_works=True, **kw):
-        kw.setdefault("picker_ok_s", 0)   # tests that want the account page set it themselves
+        kw.setdefault("picker_ok_s", 0)
+        kw.setdefault("picker_ok_again_s", 0)   # tests that want the account page set it themselves
         super().__init__("192.168.1.50", name="Living room TV", **kw)
         self.screen = None
         self.sent = []
@@ -209,8 +210,8 @@ def test_presses_ok_on_the_account_page_only_after_a_cold_start():
         n = len(tv.sent)
         await tv.view("https://tv.youtube.com/watch/ZyXwVuTsRqP", YTTV)       # already open: no picker
         assert tv.sent[n:] == [("run_app", YTTV, "DEEP_LINK", "watch/ZyXwVuTsRqP")]
-        await tv.view("https://app.primevideo.com", PRIME)                     # Prime has no picker
-        assert tv.sent[-1] == ("rest_open", PRIME)
+        await tv.view("https://app.primevideo.com", PRIME)                     # Prime's profile page: one OK
+        assert tv.sent[-3:] == [("rest_close", YTTV), ("rest_open", PRIME), ("key", "KEY_ENTER")]
     run(go())
 
 
@@ -247,4 +248,16 @@ def test_from_prime_closes_prime_and_waits_longer_before_ok():
         r = await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
         assert r.ok
         assert tv.sent[-3:] == [("rest_close", PRIME), ("dial", "v=AbCdEfGhIjK"), ("key", "KEY_ENTER")]
+    run(go())
+
+
+def test_youtube_gets_a_second_ok_prime_does_not():
+    async def go():
+        tv = FakeSamsung(deeplink={"youtubetv": "path", "prime": "none+rest"}, picker_ok_s=0.01, picker_ok_again_s=0.01)
+        await tv.connect()
+        await tv.identify()
+        await tv.view("https://tv.youtube.com/watch/AbCdEfGhIjK", YTTV)
+        assert tv.sent[-2:] == [("key", "KEY_ENTER"), ("key", "KEY_ENTER")]
+        await tv.view("https://app.primevideo.com", PRIME)
+        assert tv.sent[-2:] == [("rest_open", PRIME), ("key", "KEY_ENTER")]
     run(go())

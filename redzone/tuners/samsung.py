@@ -48,7 +48,8 @@ OTHER_APPS: dict[str, str] = {   # apps that aren't games: opening one means you
     "3201601007625": "Hulu", "3202301029760": "Max", "3201601007230": "Max", "3201606009684": "Spotify",
     "3201512006963": "Plex", "org.tizen.browser": "the web browser",
 }
-PICKER_ROLES = {"youtubetv", "youtube"}   # apps that ask "Who's watching?" when several accounts are on the TV
+PICKER_ROLES = {"youtubetv", "youtube", "prime"}   # apps that ask "Who's watching?" when started from closed
+OK_AGAIN_ROLES = {"youtubetv", "youtube"}  # a second OK is safe here (on a playing video it only shows the controls)
 SAMSUNG_HOME = "samsung.home"    # what foreground() says when no known app is on screen
 
 # Fire TV key names (what the tuners and the phone send) -> Samsung remote keys.
@@ -92,6 +93,7 @@ class SamsungStick:
     perms: dict = field(default_factory=dict)
     picker_ok_s: float = 6.0        # after opening YouTube TV from closed, wait this long then press OK (0 = never)
     picker_extra_s: float = 3.0     # ...and this much longer when another app (Prime) had to be closed first
+    picker_ok_again_s: float = 5.0  # YouTube: press OK once more this long after (in case the first was too early)
     dial_restart: bool = True       # DIAL channel jumps: close the app first if it's open (an open app ignores them)
     dial_body: str = ""             # DIAL body template, "{code}" = the channel code (default "v={code}")
     dial_origin: str = ""           # the Origin header this TV's DIAL accepts (found by samsung_keys_test.py)
@@ -326,6 +328,10 @@ class SamsungStick:
             wait = self.picker_ok_s + (self.picker_extra_s if others_closed else 0.0)
             await asyncio.sleep(wait)
             await self.key("KEY_ENTER")
+            if role in OK_AGAIN_ROLES and self.picker_ok_again_s > 0:
+                await asyncio.sleep(self.picker_ok_again_s)
+                await self.key("KEY_ENTER")
+                wait += self.picker_ok_again_s
             r = RunResult(True, r.out + "; picked the last-used account", r.took + wait)
         return r
 
