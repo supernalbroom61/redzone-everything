@@ -67,6 +67,9 @@ class Controller:
         self.on_target: str | None = None
         self.active = 0                          # index of the stick on screen
         self.hidden_target: str | None = None    # what the hidden stick is playing
+        # A Prime target with no link ("prime:prime") is the same for every such game: which game it was.
+        self.on_game: str | None = None
+        self.hidden_game: str | None = None
         self.hidden_ready = False
         self.two_stick_ok = True                 # flips to False if an input flip ever fails
         self._lock = asyncio.Lock()
@@ -124,8 +127,10 @@ class Controller:
         use = d.get("use")
         self.active = next((i for i, st in enumerate(self.sticks) if st.host == use), 0)
         # A Samsung that opens Prime with no link can go to any Prime game: don't wait for the game's link.
-        self.channels.prime_bare = any(getattr(s, "kind", "") == "samsung"
-                                       and str(s.deeplink.get("prime", "")).startswith("none") for s in self.sticks)
+        # Neither does a Fire TV stick over adb: it finds the game on Prime's screen (tuners/prime_nav.py).
+        self.channels.prime_bare = any((getattr(s, "kind", "") == "samsung"
+                                        and str(s.deeplink.get("prime", "")).startswith("none"))
+                                       or getattr(s, "kind", "") == "adb" for s in self.sticks)
 
     async def start(self) -> None:
         self.adb_ok = await adb_available()
@@ -179,7 +184,7 @@ class Controller:
         if i is None:
             return False
         self.active = i
-        self.on_target = self.on_app = None      # this TV hasn't been tuned by us yet
+        self.on_target = self.on_app = self.on_game = None      # this TV hasn't been tuned by us yet
         from redzone.tvsetup import set_use
         set_use(self.devices_path, host)
         return True
@@ -191,17 +196,18 @@ class Controller:
     # --- actions -----------------------------------------------------------------
 
     def submit(self, target: str | None, replay_back_s: float | None = None, on_done=None,
-               may_cut: Callable[[], bool] | None = None, show: dict | None = None) -> None:
-        """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut)."""
+               may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> None:
+        """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut).
+        game (the GameState) lets a Prime game with no link be found on screen."""
         if self._task and not self._task.done():
             self._task.cancel()
         self.busy_until = float("inf")
-        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show))
+        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game))
 
-    async def _run(self, target, replay_back_s, on_done, may_cut, show=None) -> None:
+    async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None) -> None:
         async with self._lock:
             try:
-                out = await self.execute(target, replay_back_s, may_cut, show=show)
+                out = await self.execute(target, replay_back_s, may_cut, show=show, game=game)
             except asyncio.CancelledError:
                 # A newer command took over: it brings its own bumper, but never leave this one held up.
                 if show and self._held is not None:
@@ -252,12 +258,28 @@ class Controller:
             ref = self.channels.yttv_code(target) or ""
         return app, ref
 
-    async def _tune(self, stick: Stick, target: str, replay_back_s: float | None) -> TuneResult:
+    @staticmethod
+    def _gid(target: str | None, game) -> str | None:
+        """Which game a linkless Prime target is for (None for every other target: the target says it all)."""
+        if game is None or not target or not target.startswith("prime:") or target.startswith("prime:amzn1."):
+            return None
+        return getattr(game, "game_id", None)
+
+    async def _tune(self, stick: Stick, target: str, replay_back_s: float | None, game=None) -> TuneResult:
         app, ref = self._ref(target)
         tuner = TUNERS.get(app)
         if tuner is None or not ref:
             return TuneResult(False, target, 0.0, [], "channel link not set up yet" if tuner else f"no tuner for {app}")
-        res = await tuner.tune(stick, ref, target)
+        if app == "prime" and game is not None:
+            res = await tuner.tune(stick, ref, target, game=game)
+        else:
+            res = await tuner.tune(stick, ref, target)
+        if res.ok and app == "prime" and game is not None and getattr(res, "gti", ""):
+            # Found on screen and the stick showed its link: next time, open it straight away.
+            gid = getattr(game, "game_id", None)
+            if gid and self.channels.prime_gti.get(gid) != res.gti:
+                self.channels.prime_gti[gid] = res.gti
+                self.channels.save()
         if res.ok:
             self._learn(stick, app, res.took)
             if app == "youtubetv":
@@ -271,42 +293,46 @@ class Controller:
                               float(self.cfg.get("replay.seek_step_s", 10)))
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
-                      may_cut: Callable[[], bool] | None = None, show: dict | None = None) -> Outcome:
+                      may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> Outcome:
         t0 = time.time()
         if not target:
             return Outcome(False, None, 0.0, "no channel for this game", True)
         if not self.live_control:
             why = ("dry run" if self.cfg.get("mode.dry_run", True) else
                    self.blocked_note if not self.allowed() else "no stick connected")
-            self.on_target = target
+            self.on_target, self.on_game = target, self._gid(target, game)
             return Outcome(True, target, 0.0, why, True, time.time())
         if self.two_stick:
-            out = await self._execute_two(target, replay_back_s, may_cut, t0, show)
+            out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
             if out is not None:
                 return out
-        return await self._execute_one(target, replay_back_s, t0, show)
+        return await self._execute_one(target, replay_back_s, t0, show, game)
 
-    async def _execute_one(self, target, replay_back_s, t0, show=None) -> Outcome:
-        if self.on_target == target and replay_back_s is None:
+    async def _execute_one(self, target, replay_back_s, t0, show=None, game=None) -> Outcome:
+        gid = self._gid(target, game)
+        if self.on_target == target and self.on_game == gid and replay_back_s is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
         st = self.main
         await self._show_cut(st, show)
-        res = await self._tune(st, target, replay_back_s)
+        res = await self._tune(st, target, replay_back_s, game)
         if not res.ok:
             await self._cut_failed(st, show)
             self._blackout_check(target, res)
             return Outcome(False, target, time.time() - t0, res.error + " | " + "; ".join(res.steps[-3:]), False)
         await self._cut_landed(st, show, replay_back_s)
         self.on_target = None if replay_back_s else target
+        self.on_game = gid
         return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time())
 
-    async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None) -> Outcome | None:
+    async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None) -> Outcome | None:
         hid = self.hidden
         if hid is None:
             return None
-        if not (self.hidden_target == target and self.hidden_ready and replay_back_s is None):
-            self.hidden_target, self.hidden_ready = target, False
-            res = await self._tune(hid, target, replay_back_s)
+        gid = self._gid(target, game)
+        if not (self.hidden_target == target and self.hidden_game == gid and self.hidden_ready
+                and replay_back_s is None):
+            self.hidden_target, self.hidden_game, self.hidden_ready = target, gid, False
+            res = await self._tune(hid, target, replay_back_s, game)
             if not res.ok:
                 self._blackout_check(target, res)
                 return Outcome(False, target, time.time() - t0, res.error, False)
@@ -330,10 +356,11 @@ class Controller:
         await self._cut_landed(hid, show, replay_back_s)
         if show and old is not None and old is not hid:
             await self._graphic(old, "clear", what="all")   # it goes on standby: nothing left over for next time
-        old_target = self.on_target
+        old_target, old_game = self.on_target, self.on_game
         self.active = self.sticks.index(hid)
         self.on_target = None if replay_back_s else target
-        self.hidden_target, self.hidden_ready = old_target, old_target is not None
+        self.on_game = gid
+        self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
         return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time())
 
     async def _flip_to(self, stick: Stick) -> bool:
@@ -398,24 +425,25 @@ class Controller:
             return
         asyncio.get_running_loop().create_task(st.overlay(text, seconds))
 
-    def preload(self, target: str | None) -> None:
+    def preload(self, target: str | None, game=None) -> None:
         """Keep the hidden stick on the most likely next game (at most every 30s)."""
-        if not (self.live_control and self.two_stick and target) or target == self.on_target:
+        gid = self._gid(target, game)
+        if not (self.live_control and self.two_stick and target) or (target == self.on_target and gid == self.on_game):
             return
-        if target == self.hidden_target or time.time() - self._last_preload < 30:
+        if (target == self.hidden_target and gid == self.hidden_game) or time.time() - self._last_preload < 30:
             return
         if (self._task and not self._task.done()) or (self._preload_task and not self._preload_task.done()):
             return
         self._last_preload = time.time()
-        self._preload_task = asyncio.create_task(self._preload(target))
+        self._preload_task = asyncio.create_task(self._preload(target, game))
 
-    async def _preload(self, target: str) -> None:
+    async def _preload(self, target: str, game=None) -> None:
         async with self._lock:
             hid = self.hidden
             if hid is None:
                 return
-            self.hidden_target, self.hidden_ready = target, False
-            res = await self._tune(hid, target, None)
+            self.hidden_target, self.hidden_game, self.hidden_ready = target, self._gid(target, game), False
+            res = await self._tune(hid, target, None, game)
             self.hidden_ready = res.ok
 
     async def scan_sunday_ticket(self, codes: list[str], games: list, on_found=None) -> dict[str, str]:
@@ -444,7 +472,7 @@ class Controller:
                         break
                 log.info("ST scan %s -> %s (%s)", code, found and list(found)[-1], "ok" if res.ok else res.error)
             if stick is self.hidden:
-                self.hidden_target, self.hidden_ready = None, False
+                self.hidden_target, self.hidden_game, self.hidden_ready = None, None, False
             else:
                 self.on_target = None
         return found

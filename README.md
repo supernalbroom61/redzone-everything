@@ -128,6 +128,28 @@ night, with dry run first, a test of each TV feature, and what to write down. Th
    hover a channel → right-click → Copy link → paste it in the phone page under Settings → Channels
    (or `scripts/rz.py link espn "<link>"`). Sunday Ticket games and Prime/ESPN+ events are found
    automatically each day.
+5b. **Prime games with no link (Fire TV over adb):** Prime opens a game only from its own link (a "gti").
+   Pulse looks those up online every 5 minutes (`redzone/sources/eventlinks.py`), but when it has none, a
+   Fire TV stick connected over adb finds the game on screen instead (`redzone/tuners/prime_nav.py`): it opens
+   Prime, picks your profile, reads the screen (`uiautomator dump`: each tile's text and position), finds the
+   tile naming both teams ("Packers at Lions", "GB @ DET" with a LIVE badge, or the one LIVE "Thursday Night
+   Football" tile), moves to it with the D-pad, presses select and then **Watch Live** (never "from
+   beginning"), and counts it done only when the stick reports Prime playing. Not on the home screen: it opens
+   the Sports / Live TV tab, then scrolls. A deep link that doesn't play falls back to the same search. If the
+   stick reveals the game's link while it plays, Pulse saves it, so the next switch to that game opens it
+   directly. **Only tested against hand-made screens so far** (tests/fixtures/prime_ui/); try it on your stick:
+   ```bash
+   .venv/bin/python scripts/rz.py prime-find Packers Lions nfl    # away team, home team: watch the TV
+   .venv/bin/python scripts/rz.py uidump                          # if it can't find the game: save the screen
+   ```
+   Tiles that are pictures with no text, or a screen that never stops animating (uiautomator can't dump it),
+   defeat it; it then says so and stays on Prime. The RedZone Agent app can't do this yet (it would need a
+   "screen with positions" call); a Samsung TV can't at all (below).
+   **Samsung TVs:** the TV gives other devices no way to read its screen, so Pulse can't see Prime's tiles,
+   where focus is, or whether the game started. It can open Prime (and press OK once for the profile page),
+   and open a game's own link where the TV takes one; with no link you pick the game on the phone's remote.
+   Pressing keys blind (e.g. "down, OK" for the first tile) would land on whatever Prime promotes that night,
+   so Pulse doesn't.
 6. **Optional — fantasy (follow your players):** Settings → Fantasy.
    - **Sleeper:** just your username (and optionally one league ID; empty = all your NFL leagues). No login.
    - **ESPN:** your league ID. Private league: copy the `espn_s2` and `SWID` cookies from fantasy.espn.com
@@ -471,7 +493,7 @@ redzone/
   scoring/engine.py   0–100 excitement + reasons
   decider/         switch brain (decider.py) and "what's on my screen" (screen.py)
   sources/         ESPN, league feeds, merge/race, event links, http
-  tuners/          adb Stick + per-app tuners (YouTube TV, Prime Video, ESPN)
+  tuners/          adb Stick + per-app tuners (YouTube TV, Prime Video, ESPN); prime_nav finds a game in Prime on screen
   control.py       single-stick and two-stick hot standby
   tv.py            Samsung input + volume
   channels.py      which channel/app each game is on (your market, Sunday Ticket, overrides)

@@ -10,6 +10,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from redzone.tuners import prime_nav
 from redzone.tuners.adb import Stick
 
 PROMPTS = {
@@ -31,6 +32,7 @@ class TuneResult:
     took: float
     steps: list[str] = field(default_factory=list)
     error: str = ""
+    gti: str = ""          # Prime: the game's link, when one was learned while finding it on screen
 
 
 class Tuner:
@@ -90,6 +92,41 @@ class PrimeTuner(Tuner):
 
     def url(self, ref: str) -> str:
         return f"https://app.primevideo.com/detail?gti={ref}"
+
+    async def tune(self, stick: Stick, ref: str, target: str, game=None) -> TuneResult:
+        """With the game's link (a gti): open it and press Watch Live. Without one, or if the link fails, a
+        stick that can read its screen finds the game inside Prime (prime_nav). Anything else (a Samsung TV)
+        just opens Prime, as before."""
+        has_link = ref.startswith("amzn1.")
+        reader = await prime_nav.reader_for(stick) if game is not None else None
+        if reader is not None and reader is not stick and reader.packages.get(self.role):
+            stick = reader     # the Pulse TV app drives the stick; adb on the same stick reads Prime's screen
+        nav = game is not None and prime_nav.can_navigate(stick) and bool(stick.packages.get(self.role))
+        if has_link or not nav:
+            res = await super().tune(stick, ref, target)
+            if res.ok or not nav or any("blackout" in s for s in res.steps):
+                return res
+            steps = res.steps + ["the game's link didn't play: looking for it on screen"]
+        else:
+            steps = ["no link for this game: looking for it on screen"]
+        return await self._navigate(stick, target, game, steps)
+
+    async def _navigate(self, stick: Stick, target: str, game, steps: list[str]) -> TuneResult:
+        t0 = time.monotonic()
+        pkg = stick.packages[self.role]
+        await stick.key("KEYCODE_WAKEUP")
+        nav = await prime_nav.find_live(stick, pkg, game)
+        steps = steps + nav.steps
+        if not nav.ok:
+            return TuneResult(False, target, time.monotonic() - t0, steps, nav.error)
+        gti = ""
+        try:
+            gti = await prime_nav.playing_gti(stick, pkg) or ""
+        except Exception:
+            pass
+        if gti:
+            steps.append(f"learned the game's link {gti}")
+        return TuneResult(True, target, time.monotonic() - t0, steps, gti=gti)
 
     async def _confirm(self, stick: Stick, pkg: str, steps: list[str]) -> bool:
         # Prime opens a detail page; press through profile picker and "Watch Live".
