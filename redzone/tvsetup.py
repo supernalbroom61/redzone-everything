@@ -266,7 +266,7 @@ def apk_path() -> Path | None:
     """The stick app this computer can hand to a Fire TV (Downloader: <this computer>:8777/tv), if it has one:
     the copy the Windows installer brings, one dropped in data/, or a local build."""
     from redzone.tv import ROOT
-    for p in (ROOT / "stick" / "Pulse-TV.apk", ROOT / "data" / "Pulse-TV.apk",
+    for p in (ROOT / "stick" / "Pulse-TV.apk", ROOT / "apk" / "pulse-tv.apk", ROOT / "data" / "Pulse-TV.apk",
               ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"):
         if p.exists():
             return p
