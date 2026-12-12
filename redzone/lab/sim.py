@@ -13,6 +13,7 @@ What it measures (per hour of the slate, summed over every Sunday):
   scores seen       ...live or in a catch-up replay
   on RedZone        scores that aired while we sat on the RedZone channel (it probably showed them)
   mid-play cuts     cut away while a play was on screen                    -> must be 0
+  cuts for a score  ...on purpose: a routine snap here, a touchdown about to air elsewhere
   dead air          time a commercial / timeout / review was on screen
   black             time the screen was black mid-switch (slow TVs pay a lot here)
   left red zone     cuts away from a red-zone drive while play was live (not for a score elsewhere)
@@ -74,6 +75,7 @@ class Grade:
     crunch: int = 0
     crunch_live: int = 0
     cuts: int = 0
+    score_cuts: int = 0
     dead_s: float = 0.0
     black_s: float = 0.0
     watched_s: float = 0.0
@@ -105,6 +107,7 @@ class Grade:
                 "your_team_seen": f"{self.mine_seen}/{self.mine}",
                 "crunch_live_pct": pct(self.crunch_live, self.crunch),
                 "mid_play_cuts": self.cuts,
+                "cuts_for_a_score": self.score_cuts,
                 "dead_air_pct": pct(self.dead_s, self.watched_s),
                 "black_pct": pct(self.black_s, self.watched_s),
                 "left_red_zone_per_hour": round(self.left_redzone / h, 2),
@@ -139,6 +142,7 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
               mine=rep.my_big_plays, mine_seen=rep.my_big_plays_live, crunch=rep.crunch,
               crunch_live=rep.crunch_live, replays=sum(1 for s in rep.switches if s.kind == "replay"))
     g.black_s = tv_s * len(rep.switches)
+    g.score_cuts = len(rep.score_cuts)
     events = []
     for r in replays:
         for w, p in zip(r.wall, r.plays):

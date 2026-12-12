@@ -10,7 +10,8 @@ States (shown on the phone):
   SAFE       repeated errors; holding still until you tap Resume
 
 Hard rules, in order:
-  1. Never cut away while a play is on screen (screen.leave_gate).
+  1. Never cut away while a play is on screen (screen.leave_gate). One exception (_score_cut): a
+     touchdown already in the data elsewhere would air before a routine snap here ends.
   2. Never leave a LOCKED moment except for a much bigger one, and only at a gate.
   3. Stay at least min_dwell_s; at most N switches per 5 minutes.
   4. Only switch for a clear margin that also pays for the switch's dead air.
@@ -585,6 +586,11 @@ class Decider:
         crunch = self._crunch_time(cands, watchable, s_cur, on_break, gate_ok, gate_txt, state, now)
         if crunch:
             return crunch
+        cut = self._score_cut(cur, gate, watchable, now) if not gate_ok else None
+        if cut:
+            gid, ev = cut
+            return Decision(now, "switch", gid, f"cutting in for a score — {ev.label} · {cands[gid].scored.reason}",
+                            state, gate_txt, kind="score_cut")
         chase = self._chase(watchable, s_cur, now) if gate_ok and not s_cur.lock and self._rate_ok(now) else None
         visit_home = self.current if s_cur.score >= c.get("decider.break_destination_min") else None
         if on_break:
@@ -693,6 +699,50 @@ class Decider:
             if ev and (best is None or x.scored.score > best[0]):
                 best = (x.scored.score, gid, ev)
         return (best[1], best[2]) if best else None
+
+    def _score_cut(self, cur: Candidate, gate: Gate | None, watchable, now: float) -> tuple[str, Event] | None:
+        """The one exception to "never cut away mid-play": a touchdown (or a big turnover) is already
+        in the data for another game and would air before this play ends, while what's on screen is
+        a routine snap in a game you have no stake in. A real producer cuts in for the score.
+
+        Never out of a locked moment (red-zone drive, crunch time), your team / bet / fantasy game,
+        or a play that's big itself; and only when we know it's an ordinary play on screen (the
+        delay is calibrated and the data is fresh: the gate's reason is exactly "a play is on screen")."""
+        c = self.cfg
+        s = cur.scored
+        if not c.get("decider.cut_for_score", True) or gate is None or gate.why != "a play is on screen" \
+                or s.lock or s.crunch or s.personal >= c.get("decider.crunch.hold_personal", 5) \
+                or not self._rate_ok(now) or now - self.since < c.get("decider.chase_min_dwell_s"):
+            return None
+        tl = self.timelines.get(self.current)
+        if tl is None:
+            return None
+        d = self.delays.get(cur.target or "unknown")
+        margin = 2 * d.current_sigma(now)
+        play_len = PLAY_LEN_S.get(tl.league, 8.0) or 8.0
+        wait = 0.0   # how long until the play on screen has surely ended (when the gate would open)
+        for e in tl.events:
+            if e.kind != "play":
+                continue
+            start_air, end_air = e.lo + d.mu - play_len, e.seen + d.mu
+            if start_air - margin - 1.0 <= now <= end_air + margin + AFTER_PLAY_BUFFER_S:
+                if e.wanted:
+                    return None   # this play is worth seeing too
+                wait = max(wait, end_air + margin + AFTER_PLAY_BUFFER_S - now)
+        best = None
+        for gid, x in watchable.items():
+            gtl = self.timelines.get(gid)
+            if gid in (self.current, REDZONE) or gtl is None:
+                continue
+            gd, tune = self.delays.get(x.target), self._cost(x.target) + 3
+            ev = catchable(gtl, gd, now, tune_s=tune)
+            if ev is None or not ev.big or ev.importance < c.get("decider.cut_for_score_at", 70):
+                continue
+            if catchable(gtl, gd, now + wait, tune_s=tune) is ev:
+                continue   # still catchable once this play ends: wait for the gap like always
+            if best is None or ev.importance > best[1].importance:
+                best = (gid, ev)
+        return best
 
     def _chase_decision(self, chase: tuple[str, Event], cands, state, gate_txt: str, now: float) -> Decision:
         gid, ev = chase

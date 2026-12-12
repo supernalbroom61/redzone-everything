@@ -519,3 +519,33 @@ def test_a_goal_line_snap_elsewhere_is_worth_going_early(dec, clock):
     assert dec.decide(cands(a=10, b=45, c=50)).action == "stay"
     d = dec.decide(cands(a=10, b=45, c=goal))
     assert d.action == "switch" and d.target == "c" and "3rd & goal coming up" in d.reason
+
+
+def _routine_snap_on_a_while_td_elsewhere(dec, clock, a_play_big=False, td_at=-12):
+    """A routine snap is mid-air on a; c's touchdown is in the data and airs before a's play ends."""
+    calibrate(dec, "youtubetv:a")
+    calibrate(dec, "youtubetv:c")
+    dec.timeline("c", League.NFL)
+    start_on(dec, clock, "a", {})
+    dec.timeline("a", League.NFL).events.append(Event(clock.t, "play", "pick six" if a_play_big else "run for 4",
+                                                      big=a_play_big, importance=80 if a_play_big else 10))
+    clock.t += 35   # a's play is on screen
+    dec.timeline("c", League.NFL).events.append(Event(clock.t + td_at, "play", "c TD", big=True, pid="td",
+                                                      play_kind="td", importance=75))
+
+
+def test_cuts_into_a_routine_snap_for_a_touchdown_elsewhere(dec, clock):
+    _routine_snap_on_a_while_td_elsewhere(dec, clock)
+    d = dec.decide(cands(a=40, c=30))
+    assert d.action == "switch" and d.target == "c" and d.kind == "score_cut"
+
+
+@pytest.mark.parametrize("why", ["your game", "locked", "big play here", "can wait"])
+def test_never_cuts_mid_play_otherwise(dec, clock, why):
+    _routine_snap_on_a_while_td_elsewhere(dec, clock, a_play_big=why == "big play here",
+                                          td_at=0 if why == "can wait" else -12)
+    a = sc("a", 40, lock="red zone drive" if why == "locked" else None)
+    if why == "your game":
+        a = Scored("a", League.NFL, 40, 40, 40, 1.0, 25.0, "reason a", ["WSH"], False, None, None, 1.0)
+    d = dec.decide({"a": Candidate(a, "youtubetv:a"), "c": Candidate(sc("c", 30), "youtubetv:c")})
+    assert d.action == "stay" and d.kind != "score_cut"

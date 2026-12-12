@@ -104,6 +104,7 @@ class Report:
     my_crunch: int = 0
     my_crunch_live: int = 0
     dead_causes: dict[str, float] = field(default_factory=dict)  # seconds of dead air by cause
+    score_cuts: list[tuple[float, str]] = field(default_factory=list)  # cut in mid-play on purpose, for a score
 
     @property
     def summary(self) -> dict:
@@ -332,7 +333,7 @@ def _on_screen_game(watching: list[tuple[float, str | None]], t: float, tune_s: 
 
 def _grade(replays, switches, watching, my_teams, lag_total, play_len, tune_s, t0, t1, replayed) -> Report:
     by_id = {r.gid: r for r in replays}
-    cuts = []
+    cuts, score_cuts = [], []
     prev_kind = None
     for s in switches:
         r = by_id.get(s.frm or "")
@@ -347,7 +348,9 @@ def _grade(replays, switches, watching, my_teams, lag_total, play_len, tune_s, t
                      "end of regulation", "end of game", "coin toss") or espn.stoppage_for(r.league, p) in REAL_BREAKS and not p.get("scoringPlay"):
                 continue
             if w - play_len <= screen_t <= w:
-                cuts.append((s.t, f"{r.matchup}: {(p.get('text') or '')[:70]}"))
+                # The decider's one deliberate exception: a score elsewhere beats a routine snap here.
+                (score_cuts if s.kind == "score_cut" else cuts).append(
+                    (s.t, f"{r.matchup}: {(p.get('text') or '')[:70]}"))
                 break
 
     big = live = mine = mine_live = caught = 0
@@ -417,6 +420,7 @@ def _grade(replays, switches, watching, my_teams, lag_total, play_len, tune_s, t
         t += 10
     rep = Report(switches, cuts, big, live, mine, mine_live, dead, watched, (t1 - t0) / 3600, missed)
     rep.dead_causes = causes
+    rep.score_cuts = score_cuts
     rep.big_plays_caught = caught
     rep.crunch, rep.crunch_live, rep.my_crunch, rep.my_crunch_live = crunch, crunch_live, my_crunch, my_crunch_live
     return rep

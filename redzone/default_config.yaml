@@ -151,6 +151,8 @@ decider:
   chase_min_dwell_s: 20
   pre_moment_bonus: 12     # a big snap about to happen (4th & goal, 4th down, power play) counts this much more
   chase_max_deficit: 15
+  cut_for_score: true      # cut into a routine snap (never your game or a locked moment) for a TD about to air elsewhere
+  cut_for_score_at: 70     # ...a play at least this important (0-100: a TD is ~75, a turnover ~65)
   must_see_score: 92
   must_see_lead: 20
   locked_override_lead: 20
