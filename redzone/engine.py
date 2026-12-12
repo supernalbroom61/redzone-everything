@@ -24,6 +24,7 @@ from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channe
                               redzone_on)
 from redzone.config import Config
 from redzone.sharing import ChannelSharing
+from redzone.clips import ClipBook
 from redzone.highlights import HighlightFinder
 from redzone.scoring import plays as highlight_rules
 from redzone.scoring import players as bigplayers
@@ -75,6 +76,8 @@ class Engine:
         self.sharing = ChannelSharing(self.cfg, self.channels)   # channel codes that link themselves
         self.decider.learned_cost = self.control.tune_cost
         self.highlights = HighlightFinder(self.cfg)
+        # Official highlight clips matched to their plays (clips.py): one book per feed, shared by subscribers.
+        self._clipbook = feed._clipbook if feed is not None else ClipBook(self.cfg, self.fetcher)
         self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
         self._bet_score: dict[str, tuple] = {}   # game -> (away, home) at the last poll, to tell who scored
         self._box: dict[str, tuple[dict, dict]] = {}  # game -> (the summary, its players' live stats)
@@ -131,6 +134,11 @@ class Engine:
         # First night on the stick: one line per switch in data/first_night_log.txt (only while it's on).
         self.night = firstnight.NightLog(self.cfg, home / firstnight.LOG_NAME if home else None)
         self._last_mic = 0.0
+
+    @property
+    def clips(self) -> ClipBook:
+        """Highlight clips matched to plays (read it: latest(), for_play(), recaps(); the poll feeds it)."""
+        return self._clipbook
 
     # ------------------------------------------------------------------ loop
 
@@ -613,6 +621,10 @@ class Engine:
                 self.merger.update("espn_summary", s)
         await asyncio.gather(*(one(g) for g in live))
         await self._league_feeds(live)
+        try:
+            await self._clipbook.refresh(list(self.merger.games.values()), self.summaries, hot)
+        except Exception:
+            log.exception("clips failed")
         self._source_health()
         self.recorder.race(self.merger)
         await self._archive_finished()
