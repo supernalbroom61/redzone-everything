@@ -23,6 +23,8 @@ from redzone.channels import (REDZONE_TARGET, SETUP_CHANNELS, ChannelMap, channe
 from redzone.config import Config
 from redzone.sharing import ChannelSharing
 from redzone.highlights import HighlightFinder
+from redzone.scoring import plays as highlight_rules
+from redzone.scoring import players as bigplayers
 from redzone.scoring.importance import close_late
 from redzone.control import Controller, Cue
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
@@ -53,6 +55,7 @@ class Engine:
     def __init__(self, cfg: Config | None = None, store: Store | None = None, feed: "Engine | None" = None,
                  home: Path | None = None, mac: bool = True):
         self.cfg = cfg or Config()
+        highlight_rules.use_config(self.cfg)   # highlight grades and regrades (highlights.* settings) for every judge
         self.store = store or Store()
         self.feed = feed
         self.home = home
@@ -70,6 +73,7 @@ class Engine:
         self.highlights = HighlightFinder(self.cfg)
         self.highlight_now: dict | None = None   # the clip on the TV right now (for the phone)
         self._bet_score: dict[str, tuple] = {}   # game -> (away, home) at the last poll, to tell who scored
+        self._box: dict[str, tuple[dict, dict]] = {}  # game -> (the summary, its players' live stats)
         self.popins: list[dict] = []             # big plays elsewhere, shown on the phone while your game finishes
         self._popped: set[str] = set()
         self._clips: dict[str, object] = {}     # play id -> its found highlight clip (TVs that can't rewind)
@@ -813,7 +817,51 @@ class Engine:
                     fan[gid] = (cur[0] + pts, f"{cur[1]} · {lab}") if cur else (pts, lab)
         golfers = self.personal_golfers()
         return Personal(my_teams=teams, bet_sweat=sweat, bet_labels=labels, fantasy=fan, boosted=set(self.boosted),
-                        golfers=golfers)
+                        golfers=golfers, stars=self._stars())
+
+    def _prop_leg(self, b: dict):
+        """A prop bet's player and stat, with his live box-score row: (leg, row) or (None, None)."""
+        if b.get("kind") != "prop":
+            return None, None
+        leg = bigplayers.parse_leg(b.get("note") or b.get("team") or "", b.get("line"), b.get("side"))
+        if leg is None:
+            return None, None
+        return leg, bigplayers.find(self._box_stats(b.get("game") or ""), leg.player)
+
+    def _box_stats(self, gid: str) -> dict:
+        """Players' live stats in a game (from its latest summary), parsed once per new summary."""
+        data = self.summaries.get(gid)
+        if data is None:
+            return {}
+        at = self._box.get(gid)
+        if at is None or at[0] is not data:
+            at = (data, bigplayers.player_stats(data))
+            self._box[gid] = at
+        return at[1]
+
+    def _stars(self) -> dict[str, tuple[float, str]]:
+        """The big players for your bets: game_id -> (points, label) while a player in one of your prop legs is in
+        the moment ("Your Kelce TD leg · goal-to-go"). See scoring/players.py."""
+        per: dict[str, list] = {}
+        for b in self.store.bets():
+            g = self.merger.games.get(b.get("game") or "")
+            if g is None or g.phase != Phase.LIVE or b.get("result"):
+                continue
+            leg, row = self._prop_leg(b)
+            if leg is None:
+                continue
+            last = False
+            if b.get("slip"):
+                others = [o for o in self._slip_mates(b) if o["id"] != b["id"]]
+                st = [betlib.result(self.merger.games.get(o["game"]), o) for o in others]
+                if "lost" in st:
+                    continue    # a dead parlay
+                last = bool(others) and all(x in ("won", "push") for x in st)
+            r = bigplayers.stake(leg, g, row, c=self.cfg, last_leg=last)
+            if r:
+                per.setdefault(g.game_id, []).append(r)
+        cap = float(self.cfg.get("score.personal_cap", 30))
+        return {gid: bigplayers.best(rs, cap) for gid, rs in per.items()}
 
     def decide(self) -> bool:
         now = time.time()
@@ -1252,7 +1300,8 @@ class Engine:
         g = self.merger.games.get(gid or "")
         show: dict = {}
         if self.cfg.get("agent.bumper", True):
-            b = production.bumper(g, kind, self._name(gid))
+            sc = self.scored.get(gid or "")
+            b = production.bumper(g, kind, self._name(gid), getattr(sc, "why", "") if kind != "replay" else "")
             if replay is not None:     # the cut itself: which play is coming
                 b.update(title="REPLAY", line=production._clip(replay.label), meta=g.matchup if g else "")
             show["bumper"] = b
@@ -1571,6 +1620,8 @@ class Engine:
             "score": s.display if s else 0, "moment": round(s.moment) if s else 0,
             "stakes": round(s.stakes, 2) if s else 1.0, "personal": round(s.personal) if s else 0,
             "reason": s.reason if s else "", "tags": s.tags if s else [],
+            "why": s.why if s else "",                 # "why we're here" for the lower third ("Your Kelce TD leg · goal-to-go")
+            "key_moment": s.key_moment if s and live else "",   # "goal-to-go", "crunch time", "6-on-5"...
             "is_break": bool(s and s.is_break and live),
             "lock": s.lock if s and live else None, "pre_moment": s.pre_moment if s and live else None,
             "hot": close_late(g),   # flame on the phone: "close" (late, one score) | "wire" (crunch time) | ""
@@ -1859,6 +1910,11 @@ class Engine:
     def _bet_sweat(self, g, b: dict) -> float:
         """A bet's sweat, knowing its parlay: a dead parlay doesn't sweat; the last leg sweats extra."""
         s = betlib.sweat(g, b) if g.league in betlib.UNIT else 0.0
+        if b.get("kind") == "prop":
+            leg, row = self._prop_leg(b)
+            ps = bigplayers.prop_sweat(leg, g, row) if leg else None
+            if ps is not None:
+                s = ps     # its live stat says how close it is (cashed or dead: no sweat)
         if not b.get("slip"):
             return s
         others = [o for o in self._slip_mates(b) if o["id"] != b["id"]]
