@@ -564,3 +564,14 @@ def test_slow_tv_replays_only_what_is_worth_the_black_screen(dec, clock, tune_s,
     dec.queue.append(Missed("b", "fg1", "48-yard field goal", "fg", clock.t - 30, value=60))
     d = dec.decide(cands(a=30, b=20))
     assert (d.action == "replay") is replays
+
+
+@pytest.mark.parametrize("league, pre", [(League.NBA, "final minute, one possession"), (League.NHL, "empty net"),
+                                         (League.SOCCER, "penalty kick"), (League.NCAAM, "upset brewing"),
+                                         (League.NFL, "4th & goal")])
+def test_big_moment_coming_up_counts_in_every_sport(dec, league, pre):
+    # Late, close moments flagged by each sport's model (scoring/engine.py) all pull the director.
+    hot = Scored("h", league, 50, 50, 50, 1.0, 0.0, "reason h", [], False, None, pre, 1.0)
+    cs = {"h": Candidate(hot, "youtubetv:h"), "o": Candidate(sc("o", 55), "youtubetv:o")}
+    assert dec._eff(cs["h"]) == 50 + dec.cfg.get("decider.pre_moment_bonus")
+    assert dec._best(cs, exclude=None) == "h"
