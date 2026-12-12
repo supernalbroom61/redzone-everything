@@ -11,8 +11,8 @@ android {
         applicationId = "com.redzone.agent"
         minSdk = 25          // Fire OS 6 (Android 7.1) and up; Vega OS sticks can't run Android apps
         targetSdk = 30       // Fire OS 8 is Android 11
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         // Your RedZone cloud server, e.g. ./gradlew assembleRelease -PrzCloudUrl=https://redzone.example.com
         // Empty = home mode only (the brain on your Mac talks to the TV over Wi-Fi).
         buildConfigField("String", "CLOUD_URL", "\"" + (project.findProperty("rzCloudUrl") ?: "") + "\"")

@@ -202,6 +202,19 @@ def test_heads_up_then_switch_or_stay(tmp_path):
     asyncio.run(go())
 
 
+def test_staying_put_calls_off_the_replay_it_announced(tmp_path):
+    from redzone.decider.decider import Missed
+
+    async def go():
+        e, st = _engine(tmp_path, heads_up_s=3)
+        m = Missed("b", "p1", "TD", "td", time.time() - 60, 90, replayed=True)
+        e.decider.current, e.decider.replaying, e.decider.replay_until = "b", m, time.time() + 40
+        assert e.tv.hold("b", "a", lambda: None)
+        ok, _ = e.action("stay")
+        assert ok and e.decider.current == "a" and e.decider.replaying is None
+    asyncio.run(go())
+
+
 def test_no_heads_up_without_the_agent_or_in_dry_run(tmp_path):
     async def go():
         e, st = _engine(tmp_path)

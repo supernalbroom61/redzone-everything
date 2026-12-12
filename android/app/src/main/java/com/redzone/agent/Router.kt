@@ -31,11 +31,30 @@ object Apps {
             "com.amazon.amazonvideo.livingroom", "com.amazon.avod"),
         "youtube" to listOf("com.amazon.firetv.youtube", "com.google.android.youtube.tv"),
         "espn" to listOf("com.espn.gtv", "com.espn.score_center", "com.espn.androidtv", "com.espn.espnplus"),
-        "peacock" to listOf("com.peacocktv.peacockandroid", "com.peacock.peacockfiretv"),
+        "peacock" to listOf("com.peacocktv.peacockandroid", "com.peacock.peacockfiretv", "com.peacock.firetv"),
         "paramount" to listOf("com.cbs.ott", "com.cbs.app", "com.cbs.tve"),
         "appletv" to listOf("com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"),
+        // Same as redzone/tuners/services.py: the other streaming apps Pulse lands on live games in.
+        "nflplus" to listOf("com.gotv.nflgamecenter.us.lite"),
+        "max" to listOf("com.wbd.stream", "com.hbo.hbonow"),
+        "netflix" to listOf("com.netflix.ninja", "com.netflix.mediaclient"),
+        "foxone" to listOf(),
     )
+
+    /** Apps whose package name isn't known yet: found on the stick by a piece of their name (services.py hints). */
+    val HINTS: Map<String, List<String>> = mapOf("foxone" to listOf("foxone", "fox.one"))
+
     val ALLOWED: Set<String> = ROLES.values.flatten().toSet()
+
+    /** A package the agent may open or seek: a known one, or one found by its name (Fox One). */
+    fun allowed(pkg: String): Boolean = pkg in ALLOWED || HINTS.values.flatten().any { pkg.lowercase().contains(it) }
+
+    /** role -> its package on this stick ("" when it isn't installed), from what's installed. */
+    fun resolve(installed: Set<String>): Map<String, String> = ROLES.mapValues { (role, cands) ->
+        cands.firstOrNull { it in installed }
+            ?: HINTS[role]?.let { hs -> installed.sorted().firstOrNull { p -> hs.any { p.lowercase().contains(it) } } }
+            ?: ""
+    }
 
     /**
      * How a link is sent: to the app that's already running (single top, and anything it opened on top of the
@@ -70,7 +89,7 @@ class Router(private val token: () -> String, private val device: Device) {
                 val url = body.optString("url")
                 val pkg = body.optString("package")
                 when {
-                    pkg !in Apps.ALLOWED -> Response.error(403, "not a streaming app this agent opens: $pkg")
+                    !Apps.allowed(pkg) -> Response.error(403, "not a streaming app this agent opens: $pkg")
                     !Apps.allowedUrl(url) -> Response.error(400, "bad link")
                     else -> device.view(url, pkg).let { (ok, out) -> ok(ok, out) }
                 }
@@ -100,7 +119,7 @@ class Router(private val token: () -> String, private val device: Device) {
     /** Seeking only ever touches one of the streaming apps (no package = whichever one is playing). */
     private fun seekPkg(body: JSONObject, go: (String?) -> Response): Response {
         val pkg = body.optString("package").ifEmpty { null }
-        if (pkg != null && pkg !in Apps.ALLOWED) return Response.error(403, "not a streaming app this agent seeks: $pkg")
+        if (pkg != null && !Apps.allowed(pkg)) return Response.error(403, "not a streaming app this agent seeks: $pkg")
         return go(pkg)
     }
 

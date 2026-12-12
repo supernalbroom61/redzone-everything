@@ -359,7 +359,13 @@ class ChannelLearner:
     def _idle(self) -> bool:
         """The TV is free: Pulse hasn't put a game on it, or Auto is paused."""
         c = self.e.control
-        return c.on_target is None or self.e.decider.user.paused
+        if self.e.decider.user.paused:
+            return True
+        # A replay leaves on_target empty too (the TV is rewound, not on live), and a switch on its way (heads-up
+        # counting down, or the tune itself) hasn't set it yet: neither is a free TV.
+        busy = c.replay_on is not None or (c._task is not None and not c._task.done()) \
+            or time.time() < c.busy_until or self.e.tv.pending is not None
+        return c.on_target is None and not busy
 
     async def _run(self, why: str, wait_idle: bool) -> None:
         s = self.state

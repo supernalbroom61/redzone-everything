@@ -55,12 +55,16 @@ def landed(before: dict | None, now: dict, since_s: float, saw_gap: bool, stale_
     report since then showed the app not playing (it stopped to load the new channel)."""
     if now.get("state") != "playing":
         return ""
-    if not before or before.get("state") != "playing" or before.get("pkg") != now.get("pkg"):
+    if not before or before.get("state") not in ("playing", "paused") or before.get("pkg") != now.get("pkg"):
         return "started"                 # the app wasn't already playing: this is the new stream
     if saw_gap:
         return "reloaded"
     if before.get("title") and now.get("title") and before["title"] != now["title"]:
         return "new title"
+    if before.get("state") == "paused":
+        # The app was in the background (another streaming app was on) with the old stream: brought back by the
+        # link, it plays that one again first, with a fresh playback state. Only a gap or a new title is the cut.
+        return "assumed" if since_s >= stale_s else ""
     b_age, n_age = before.get("age_ms"), now.get("age_ms")
     # The app set a fresh playback state after our link (and doesn't refresh it all the time on its own).
     if isinstance(b_age, (int, float)) and isinstance(n_age, (int, float)) and b_age > 3000 \
@@ -69,6 +73,14 @@ def landed(before: dict | None, now: dict, since_s: float, saw_gap: bool, stale_
     if since_s >= stale_s:
         return "assumed"                 # couldn't see the change; playing well after the link will do
     return ""
+
+
+def is_gap(before: dict | None, now: dict) -> bool:
+    """A report that shows the app stopped to load something new. Still paused, as it was in the background before
+    the link, isn't one: that's the old stream not resumed yet."""
+    if now.get("state") == "playing":
+        return False
+    return not (before and before.get("state") == "paused" and now.get("state") == "paused")
 
 
 class Tuner:
@@ -119,7 +131,7 @@ class Tuner:
                     seen["how"] = how
                     steps.append(f"playing ({how}, confirmed by stick) after {time.monotonic() - sent:.1f}s")
                     return True
-            else:
+            elif is_gap(before, pb):
                 saw_gap = True
             if next_text is not None and time.monotonic() >= next_text:
                 next_text = time.monotonic() + PROMPT_EVERY_S if fast else None
@@ -204,16 +216,23 @@ class NavTuner(Tuner):
         steps: list[str] = []
         await stick.key("KEYCODE_WAKEUP")
         if links and (self.has_link(ref) or not can_find):
-            if readable and (await stick.playback(pkg)).get("state") in ("playing", "paused", "buffering"):
+            before = await stick.playback(pkg) if readable or getattr(stick, "reports_media", False) else None
+            if readable and (before or {}).get("state") in ("playing", "paused", "buffering") \
+                    and not screen_nav.never_close(pkg):
                 await stick.shell(f"am force-stop {pkg}", timeout=6)   # never mistake the old game for this one
                 steps.append(f"closed {self.svc.name} (it was playing something else)")
+                before = None
+            # What the app was playing before the link (the Pulse TV app can't close it): the old game is never
+            # taken for the new one, the same rule as a YouTube TV channel change (landed()).
+            seen = {"before": before, "sent": time.monotonic(), "how": ""}
             tries = links[:2] if len(links) > 1 else links * 2
             for attempt, link in enumerate(tries, 1):
                 r = await stick.view(link, pkg)
                 steps.append(f"deep link #{attempt}: {('ok, ' + r.out[:80]) if r.ok else r.out[:80]}")
-                if await self._confirm(stick, pkg, steps, game=game):
+                if await self._confirm(stick, pkg, steps, seen, game=game):
                     self._remember(ref, link)
-                    return TuneResult(True, target, time.monotonic() - t0, steps, link=link)
+                    return TuneResult(True, target, time.monotonic() - t0, steps, link=link,
+                                      how=seen["how"] or "playing")
                 if any("blackout" in x for x in steps):
                     return TuneResult(False, target, time.monotonic() - t0, steps, "blacked out")
                 if can_find and any("not the game" in x for x in steps[-3:]):
@@ -314,7 +333,7 @@ class PrimeTuner(NavTuner):
                     seen["how"] = how
                     steps.append(f"playing ({how})" if watch else "playing")
                     return True
-            else:
+            elif is_gap(seen.get("before"), pb):
                 seen["gap"] = True
             text = (await stick.screen_text()).lower()
             if "regional restriction" in text or "not available in your location" in text or "blackout" in text:

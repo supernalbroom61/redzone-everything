@@ -456,6 +456,13 @@ async def reader_for(stick):
     return helper
 
 
+def never_close(pkg: str) -> bool:
+    """YouTube TV is never force-stopped: it's the app every switch and replay goes back to (and closing it
+    means a cold start, the profile picker and a lost rewind buffer). Only the app we're navigating gets closed."""
+    from redzone.tuners.adb import YTTV_PACKAGES
+    return not pkg or pkg in YTTV_PACKAGES
+
+
 def can_navigate(stick) -> bool:
     """Only an adb stick can read the screen with bounds (the agent app and a Samsung TV can't, yet)."""
     return getattr(stick, "kind", "") == "adb" and callable(getattr(stick, "ui_xml", None))
@@ -482,7 +489,7 @@ async def find_live(stick, pkg: str, game=None, *, svc=None, channel: tuple[str,
     steps = res.steps
     if not linked:
         pb = await stick.playback(pkg)
-        if pb.get("state") in ("playing", "paused", "buffering", "connecting"):
+        if pb.get("state") in ("playing", "paused", "buffering", "connecting") and not never_close(pkg):
             await stick.shell(f"am force-stop {pkg}", timeout=6)   # don't mistake the old game for the new one
             steps.append(f"closed {name} (it was playing something else)")
         if not await open_app(stick, pkg):

@@ -286,7 +286,35 @@ class RemoteKeysTest {
     }
 
     @Test fun appVersionIsTheOneTheBrainSees() {
-        assertEquals("0.5.0", BuildConfigVersion.NAME)
+        assertEquals("0.6.0", BuildConfigVersion.NAME)
         assertEquals(BuildConfig.VERSION_NAME, BuildConfigVersion.NAME)
+    }
+}
+
+class ServicesTest {
+    private val router = Router({ "TOKEN123" }, FakeDevice())
+
+    private fun req(method: String, path: String, body: String) =
+        Request(method, path, emptyMap(), mapOf("x-rz-token" to "TOKEN123"), body)
+
+    @Test fun reportsTheNewStreamingServicesLikeServicesPy() {
+        val got = Apps.resolve(setOf("com.amazon.firetv.youtube.tv", "com.netflix.ninja", "com.wbd.stream",
+            "com.gotv.nflgamecenter.us.lite", "com.peacock.peacockfiretv", "com.foxone.firetv", "com.spotify.tv.android"))
+        assertEquals("com.netflix.ninja", got["netflix"])
+        assertEquals("com.wbd.stream", got["max"])
+        assertEquals("com.gotv.nflgamecenter.us.lite", got["nflplus"])
+        assertEquals("com.peacock.peacockfiretv", got["peacock"])
+        assertEquals("com.foxone.firetv", got["foxone"])          // found by its name
+        assertEquals("", got["prime"])
+        assertFalse(got.values.contains("com.spotify.tv.android"))
+    }
+
+    @Test fun opensTheNewServicesButNothingElse() {
+        for (pkg in listOf("com.netflix.ninja", "com.wbd.stream", "com.gotv.nflgamecenter.us.lite", "com.foxone.firetv")) {
+            val r = router.handle(req("POST", "/view", """{"url":"https://example.com/watch/1","package":"$pkg"}"""))
+            assertEquals(pkg, 200, r.status)
+        }
+        val no = router.handle(req("POST", "/view", """{"url":"https://example.com/x","package":"com.spotify.tv.android"}"""))
+        assertEquals(403, no.status)
     }
 }
