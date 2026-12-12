@@ -869,6 +869,12 @@ class Decider:
         through its stoppages, and hop between overlapping crunches only at safe gaps.
         None = crunch time has nothing to say; the usual rules apply."""
         pick = self._crunch_pick(watchable, exclude=self.current)
+        if pick and pick == self.home_break_visit and cands[pick].scored.is_break:
+            # We left this crunch game for its stoppage. The trip home (_home_due) brings us back
+            # before its next snap; pulling back now only lands in the same ad, then leaves again
+            # (the simulator caught it flip-flopping with RedZone every poll).
+            return Decision(now, "stay", self.current, "crunch game on a break — back before its next snap",
+                            state, gate_txt, want=pick)
         if pick and self._crunch_go(cands, pick, s_cur, on_break, now):
             if gate_ok and self._gap_ok(now):
                 # Its stoppage has room: fill it with a replay on the way (no gap needed to leave one).

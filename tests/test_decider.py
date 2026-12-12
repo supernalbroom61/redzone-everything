@@ -467,3 +467,24 @@ def test_halftime_visit_plans_its_trip_back(dec, clock):
     d = dec.decide(cs)
     assert d.action == "switch" and d.target == "o" and d.kind == "break_visit"
     assert dec.home_return_at is not None and dec.home_return_at - clock.t > 400
+
+
+def test_break_visit_from_crunch_time_waits_out_the_stoppage(dec, clock):
+    # A neutral crunch game goes to a timeout: visit something live, and don't bounce straight
+    # back into the same ad (the simulator caught it flip-flopping with RedZone every poll).
+    calibrate(dec, "youtubetv:a")
+    calibrate(dec, "youtubetv:b")
+    dec.timeline("b", League.NFL)
+    start_on(dec, clock, "a", {})
+    on_break_now(dec, clock, "a", "timeout")
+    d = dec.decide(cands(a=csc("a", 60, is_break=True), b=50))
+    assert d.action == "switch" and d.target == "b" and d.kind == "break_visit"
+    clock.t += 20
+    d = dec.decide(cands(a=csc("a", 60, is_break=True), b=50))
+    assert d.action == "stay" and d.want == "a"
+    # The data shows the snap that ends it: head home before it airs.
+    tl = dec.timeline("a", League.NFL)
+    tl.events.append(Event(clock.t, "stop_end"))
+    tl.events.append(Event(clock.t + 5, "play", "pass for 9"))
+    d = dec.decide(cands(a=csc("a", 60), b=50))
+    assert d.action == "switch" and d.target == "a", d.reason
