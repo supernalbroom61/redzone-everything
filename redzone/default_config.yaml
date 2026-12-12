@@ -304,6 +304,19 @@ highlights:                # Pulse judges each play itself: score swing, late & 
     C: {floor: 40, replay_scale: 1.0}   # reel filler: shown on the phone, never worth leaving live action for
   regrade: {}              # regrade a play type or switch it off, e.g. {fight: "off", dunk: "B", sack: "off"}
 
+clips:                     # official highlight clips (ESPN, NHL, MLB; no DRM) matched to their plays (redzone/clips.py)
+  enabled: true            # collect them (the TV plays one only where the director asks; this alone shows nothing)
+  max_age_s: 1800          # a clip of a play older than this drops out (the replay window)
+  max_lag_s: 1200          # a clip out more than this long after a play is about some other play
+  typical_lag_s: 300       # clips usually come out about this long after the play (breaks ties between plays)
+  poll_s: 30               # MLB clip list: how often, for live games you care about
+  nhl: true                # NHL goal clips (Brightcove), when ESPN has none for a goal after nhl_wait_s
+  nhl_wait_s: 90
+  nhl_account: "6415718365001"   # the NHL's Brightcove account and player (unverified: change if NHL moves)
+  nhl_player: "EXtG1xJ7H"
+  mlb: true                # MLB clip list (statsapi game content)
+  recap_keep_s: 7200       # game recaps stay this long (halftime and the end of the game)
+
 bets:                      # games you bet on
   follow: helps            # chase single plays: helps (plays that help your bet) | big (every big play) | off
 

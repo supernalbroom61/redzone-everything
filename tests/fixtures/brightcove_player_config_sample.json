@@ -1,0 +1,12 @@
+{
+ "_note": "Recorded-style sample of players.brightcove.net/{account}/{player}_default/config.json (only the part Pulse reads); NOT a live capture.",
+ "account_id": "6415718365001",
+ "player": {
+  "template": {
+   "version": "7.x"
+  }
+ },
+ "video_cloud": {
+  "policy_key": "BCpkSAMPLEpolicyKeyForTests"
+ }
+}
