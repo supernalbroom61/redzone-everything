@@ -21,8 +21,9 @@ interface Device {
     fun overlay(text: String, seconds: Double, captureBack: Boolean = false): Boolean
     /** A TV graphic (bumper, REPLAY bug, score strip, countdown; see Graphics.kt). False = can't draw now. */
     fun graphic(g: Graphic): Boolean
-    /** Remote presses after `since` (ms since the epoch): {t, key, long, captured}. */
-    fun remoteEvents(since: Long): JSONArray
+    /** Remote presses after `since` (ms since the epoch): {t, key, long, captured}. waitMs > 0: when there are
+     *  none yet, wait up to that long for one (so the brain hears a press the moment it happens). */
+    fun remoteEvents(since: Long, waitMs: Long = 0L): JSONArray
 }
 
 object Apps {
@@ -122,8 +123,12 @@ class Router(private val token: () -> String, private val device: Device) {
             }
             "POST /seek_live" -> seekPkg(body) { pkg -> ok(device.seekLive(pkg), "") }
             "POST /overlay" -> overlay(body)
-            "GET /remote_events" -> Response.json(JSONObject().put("now", System.currentTimeMillis())
-                .put("events", device.remoteEvents(r.query["since"]?.toLongOrNull() ?: 0L)).toString())
+            "GET /remote_events" -> {
+                val events = device.remoteEvents(r.query["since"]?.toLongOrNull() ?: 0L,
+                    (r.query["wait_ms"]?.toLongOrNull() ?: 0L).coerceIn(0L, RemoteKeys.MAX_WAIT_MS))
+                // "now" is read after the wait, so the brain can tell how long ago each press was
+                Response.json(JSONObject().put("now", System.currentTimeMillis()).put("events", events).toString())
+            }
             "POST /cec_wake" -> ok(false, "apps can't send HDMI-CEC; use the TV's network remote")
             else -> Response.error(404, "no such endpoint: ${r.method} ${r.path}")
         }

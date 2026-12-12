@@ -222,7 +222,8 @@ class AndroidDevice(private val ctx: Context) : Device {
 
     // --- banner over the video -------------------------------------------------------
 
-    override fun remoteEvents(since: Long) = ControlService.remote.since(since)
+    override fun remoteEvents(since: Long, waitMs: Long) =
+        if (waitMs > 0) ControlService.remote.await(since, waitMs) else ControlService.remote.since(since)
 
     override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean {
         if (captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (seconds * 1000).toLong()

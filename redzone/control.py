@@ -195,6 +195,11 @@ class Controller:
         return u[1] if self.main is u[0] else u[0]
 
     @property
+    def tuning(self) -> bool:
+        """A switch is on its way to the TV right now (the phone shows "Switching...")."""
+        return bool(self._task and not self._task.done())
+
+    @property
     def live_control(self) -> bool:
         return not self.cfg.get("mode.dry_run", True) and self.main is not None and self.allowed()
 

@@ -10,7 +10,8 @@ import json
 import logging
 import subprocess
 import time
-from collections import deque
+import uuid
+from collections import OrderedDict, deque
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -96,6 +97,15 @@ class Engine:
         self.where: dict[str, object] = {}
         self.last_decision = None
         self.subscribers: set[asyncio.Queue] = set()
+        # Phone <-> TV: every pushed state has a number (rev) so a phone never goes back to an older one, and
+        # boot changes when Pulse restarts. Commands carry an id: a retry after a Wi-Fi blip is answered from
+        # here instead of being done twice.
+        self.rev = 0
+        self.boot = uuid.uuid4().hex[:8]
+        self._cmds: OrderedDict[str, dict] = OrderedDict()
+        self.last_cmd: dict | None = None        # {id, action, by, at, text, game_id}: the last thing someone did
+        self._shown: tuple[str | None, float] = (None, 0.0)   # (game, since) as the TV last showed it
+        self._last_payload: str | None = None    # the last pushed state (JSON)
         self.source_status: dict[str, dict] = feed.source_status if feed else {}
         self._caffeinate: subprocess.Popen | None = None
         self._last_logged_reason = ""
@@ -122,7 +132,7 @@ class Engine:
         if self.cfg.get("screen.mic_calibration", False):
             self.set_mic(True)
         loops = [self._decide_loop(), self._house_loop(), self._links_loop(), self._fantasy_loop(), self._tv_loop(),
-                 self.sharing.loop(lambda: self.fetcher._client)]
+                 self._remote_loop(), self._due_loop(), self.sharing.loop(lambda: self.fetcher._client)]
         if self.feed is None:
             loops.append(self._poll_loop())
         await asyncio.gather(*loops)
@@ -169,6 +179,28 @@ class Engine:
             except Exception:
                 log.exception("tv watch failed")
             await asyncio.sleep(1.0)
+
+    async def _remote_loop(self) -> None:
+        """The TV remote, read as soon as a key comes in (the Pulse app holds the request open), so the phone
+        mirrors a remote shortcut at once instead of up to a second later."""
+        self.tv.fast = True
+        while True:
+            try:
+                waited = await self.tv.remote_poll()
+            except Exception:
+                log.exception("remote read failed")
+                waited = False
+            if not waited:
+                await asyncio.sleep(0.25)
+
+    async def _due_loop(self) -> None:
+        """A heads-up ends on time (to a tenth of a second), so the TV card and the phone countdown agree."""
+        while True:
+            try:
+                self.tv.due()
+            except Exception:
+                log.exception("heads-up switch failed")
+            await asyncio.sleep(0.1)
 
     async def _links_loop(self) -> None:
         """Every 5 minutes: find exact Prime Video / ESPN+ event links for today's games."""
@@ -1408,6 +1440,50 @@ class Engine:
 
     # ------------------------------------------------------------------ user actions
 
+    # Phone actions that change what's on the TV: the bumper (or the heads-up card) already says so there.
+    SWITCHES = {"watch", "focus", "back", "replay"}
+    # Phone actions the room doesn't need to see on the TV.
+    QUIET = {"vote", "label", "saw_it", "popin_seen", "popin_close", "suggest_dismiss", "dry_run", "mic", "scan_st",
+             "stay", "boost", "unboost"}
+
+    def command(self, action: str, game_id: str | None = None, value=None, cmd_id: str | None = None,
+                by: str = "phone") -> dict:
+        """One tap on the phone, end to end: do it, show a short note on the TV, decide again and push the new
+        state to every phone. Sending the same cmd_id again (a retry after the phone lost Wi-Fi) gives the same
+        answer without doing it twice."""
+        cmd_id = str(cmd_id)[:64] if cmd_id else None
+        if cmd_id and cmd_id in self._cmds:
+            return {**self._cmds[cmd_id], "dup": True}
+        t0 = time.time()
+        try:
+            ok, msg = self.action(action, game_id, value)
+        except Exception as e:  # a bad tap never crashes the server
+            log.exception("action %s failed", action)
+            ok, msg = False, f"Something went wrong: {e}"
+        if ok:
+            self.last_cmd = {"id": cmd_id, "action": action, "by": by, "at": t0, "text": msg,
+                             "game_id": game_id or self.decider.current}
+            if by == "phone" and action not in self.QUIET:
+                if action not in self.SWITCHES or not self.control.graphics_on():
+                    self.tv.confirm(msg)
+        try:
+            self.decide()
+        except Exception:
+            log.exception("decide after %s failed", action)
+        self.broadcast(force=True)
+        res = {"ok": ok, "message": msg, "id": cmd_id, "rev": self.rev, "took_ms": round((time.time() - t0) * 1000, 1)}
+        if cmd_id:
+            self._cmds[cmd_id] = res
+            while len(self._cmds) > 128:
+                self._cmds.popitem(last=False)
+        return res
+
+    def note_remote(self, key: str) -> None:
+        """A remote shortcut on the TV: the phone says so ("Paused from the TV remote")."""
+        what = {"PLAY_PAUSE": "resume" if self.decider.user.paused else "pause", "FAST_FORWARD": "skip"}.get(key, key)
+        self.last_cmd = {"id": None, "action": what, "by": "remote", "at": time.time(), "text": "",
+                         "game_id": self.decider.current}
+
     def action(self, action: str, game_id: str | None = None, value=None) -> tuple[bool, str]:
         dec, u = self.decider, self.decider.user
         gid = game_id or dec.current
@@ -1481,14 +1557,18 @@ class Engine:
             return True, f"Staying on {self._name(gid)}"
         if action == "unlock":
             u.locked_game = None
-            return True, "Unlocked"
+            return True, "Pulse can move again"
         if action == "pause":
+            if not u.paused:
+                self.tv.changed["pause"] = time.time()
             u.paused = True
             self.tv.backed_off = None   # you paused it, not "you're using the TV"
             if self.tv.pending:
                 self.tv.stay()
             return True, "Auto-switching paused"
         if action == "resume":
+            if u.paused:
+                self.tv.changed["pause"] = time.time()
             dec.resume()
             self.tv.resumed()
             return True, "Back on autopilot"
@@ -1497,6 +1577,7 @@ class Engine:
         if action == "skip":
             if not dec.current:
                 return False, "Nothing to skip"
+            self.tv.changed["skip"] = time.time()
             self.skipped[dec.current] = time.time() + 300
             u.muted.add(dec.current)
             dec.user.manual_until = 0
@@ -1595,6 +1676,13 @@ class Engine:
         self.store.calibration(target, sample, d.mu, d.sigma)
         return True, f"Delay {d.mu:.0f}s (±{d.sigma:.0f}) for {describe(target)}"
 
+    def _picked_by(self, gid: str) -> str:
+        """Who put this game on: "phone" or "remote" when someone did it by hand, else "auto"."""
+        c = self.last_cmd
+        if c and c.get("game_id") == gid and c.get("action") in ("watch", "focus", "back", "replay", "stay"):
+            return c.get("by") or "phone"
+        return "auto"
+
     def _name(self, gid: str | None) -> str:
         if gid == REDZONE:
             return "NFL RedZone"
@@ -1627,7 +1715,7 @@ class Engine:
             "odds": g.odds_text, "mine": g.involves(set((self.cfg.get("teams") or {}).get(g.league.value, []))),
             "boosted": gid in self.boosted, "muted": gid in dec.user.muted, "focus": gid == dec.user.focus_game,
             "in_auto": gid in dec.user.only, "auto_on": self.auto_on(gid, g), "channel": channel_key(getattr(self.where.get(gid), "target", None)),
-            "stale": self.merger.is_stale(gid), "start_time": g.start_time, "on_now": gid == dec.current,
+            "stale": self.merger.is_stale(gid), "start_time": g.start_time, "on_now": gid == self.tv.tv_game(),
             "wp": g.home_win_prob, "situation": views.situation(g), "leaders": g.leaders,
             "spotlight": g.spotlight, "venue": g.venue_info,
             "round": g.round_name, "tournament": g.tournament, "event": g.event_name,
@@ -1668,26 +1756,43 @@ class Engine:
                  if g.league in self._leagues() and self.in_scope(g)]
         order = {"live": 0, "pre": 1, "unknown": 2, "post": 3}
         games.sort(key=lambda x: (order.get(x["phase"], 2), -x["score"], x["start_time"] or 0))
-        cur = self.merger.games.get(dec.current or "")
+        # What the TV shows: during a heads-up that's still the game we're about to leave.
+        pend = self.tv.pending
+        on_tv = pend["before"] if pend else dec.current
+        if pend:
+            since = self._shown[1] if self._shown[0] == on_tv else 0.0
+        else:
+            since = dec.since
+            self._shown = (on_tv, dec.since)
+        cur = self.merger.games.get(on_tv or "")
         now = None
         if cur:
             s = self.scored.get(cur.game_id)
+            replaying = dec.replaying if not pend else None
             now = {**self.game_item(cur.game_id), "game_id": cur.game_id,
                    "where": getattr(self.where.get(cur.game_id), "label", ""),
-                   "reason": (d.reason if d and d.action != "stay" else (s.reason if s else "")) or "",
-                   "since": dec.since, "kind": "replay" if dec.replaying else "live",
+                   "reason": (d.reason if d and d.action != "stay" and not pend else (s.reason if s else "")) or "",
+                   "since": since or None, "kind": "replay" if replaying else "live",
+                   "switching": self.control.tuning, "picked_by": self._picked_by(cur.game_id),
                    "replay": {"label": dec.replaying.label, "game_id": dec.replaying.game_id,
                               "play_id": dec.replaying.pid,
                               "clip": (self.highlight_now or {}).get("title")
                               if (self.highlight_now or {}).get("label") == dec.replaying.label else None}
-                   if dec.replaying else None}
-        if dec.current == REDZONE:
+                   if replaying else None}
+        if on_tv == REDZONE:
             now = {"game_id": REDZONE, "id": REDZONE, "matchup": "NFL RedZone", "league": "nfl",
                    "league_logo": views.LEAGUE_LOGO.format("nfl"), "where": describe(REDZONE_TARGET),
                    "reason": d.reason if d else "", "since": dec.since, "score": 0, "kind": "live",
-                   "replay": None, "home": None, "away": None, "status_text": "Every score, no commercials"}
+                   "replay": None, "home": None, "away": None, "status_text": "Every score, no commercials",
+                   "switching": self.control.tuning, "picked_by": self._picked_by(REDZONE)}
         nxt = None
-        if d and d.action == "stay" and getattr(d, "want", None):
+        if pend:   # the heads-up: where the TV goes when the countdown ends, unless someone taps Stay
+            wg = self.merger.games.get(pend["game_id"])
+            nxt = {"game_id": pend["game_id"], "matchup": pend["matchup"], "at": pend["at"], "headsup": True,
+                   "reason": (self.scored[pend["game_id"]].reason if pend["game_id"] in self.scored else ""),
+                   "why_waiting": "",
+                   "home": views.team(wg.home) if wg else None, "away": views.team(wg.away) if wg else None}
+        elif d and d.action == "stay" and getattr(d, "want", None):
             wg = self.merger.games.get(d.want)
             reason = d.reason.split(" — waiting")[0]
             reason = reason[5:] if reason.startswith("want ") else reason
@@ -1702,7 +1807,9 @@ class Engine:
                      "locked_game": dec.user.locked_game, "state": d.state.value if d else "idle",
                      "tv_control": self.control.live_control, "two_stick": self.control.two_stick,
                      "control_note": self.control.note, "mic": self.mic is not None, "announcer_hint": "",
-                     "backed_off": self.tv.view(), "pending_switch": self.tv.pending_view()},
+                     "backed_off": self.tv.view(), "pending_switch": self.tv.pending_view(),
+                     "last_cmd": self.last_cmd},
+            "rev": self.rev, "boot": self.boot,
             "now": now, "next": nxt, "standby": self._standby_view(), "games": games,
             "autopilot": self._autopilot_view(),
             "big_plays": self._big_plays_view(),
@@ -1967,14 +2074,26 @@ class Engine:
 
     # ------------------------------------------------------------------ push
 
-    def broadcast(self) -> None:
-        if not self.subscribers:
-            return
+    def broadcast(self, force: bool = False) -> str | None:
+        """Push the state to every phone. Each push gets the next rev. A phone that's behind (asleep, slow
+        Wi-Fi) gets only the newest state, never a pile of old ones. Returns the pushed JSON (force: even with
+        no phone listening, for a command's answer)."""
+        if not self.subscribers and not force:
+            return None
+        self.rev += 1
         payload = json.dumps(self.snapshot(), default=str)
         for q in list(self.subscribers):
-            if q.qsize() > 5:
-                continue  # slow phone: skip, it'll get the next one
+            if q.qsize() > 2:   # drop the older states still waiting; keep toasts
+                keep = []
+                while not q.empty():
+                    item = q.get_nowait()
+                    if item[0] != "state":
+                        keep.append(item)
+                for item in keep[-10:]:
+                    q.put_nowait(item)
             q.put_nowait(("state", payload))
+        self._last_payload = payload
+        return payload
 
     def toast(self, text: str, level: str = "info") -> None:
         for q in list(self.subscribers):

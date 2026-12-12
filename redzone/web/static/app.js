@@ -1,16 +1,16 @@
 /* RedZone Everything — phone UI entry point.
-   Vanilla ES modules, no build step. Live state arrives over SSE every ~10s; every screen renders an HTML
+   Vanilla ES modules, no build step. Live state arrives over SSE the moment it changes (rz-api.js); every screen renders an HTML
    string that rz-dom.js patch()es into the live DOM by key, so animations, scroll and open sheets survive.
    Cache-busting: index.html and every import carry the same ?v=N — bump them all together when shipping changes. */
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
-  installImages, reduceMotion, pairInks, markMine,
+  installImages, reduceMotion, pairInks, markMine, vibrate,
 } from "./rz-core.js?v=54";
 import { patch, flash } from "./rz-dom.js?v=54";
 import { icon } from "./rz-ui.js?v=54";
 import { startStream, act } from "./rz-api.js?v=54";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=54";
+import { updateSheets, topSheet, closeSheet, toast } from "./rz-sheet.js?v=54";
 import { renderNow, countdown } from "./rz-now.js?v=54";
 import { renderLive } from "./rz-live.js?v=54";
 import { renderGames } from "./rz-games.js?v=54";
@@ -71,12 +71,14 @@ function banners(S, m) {
   const b = (kind, ic, title, body, btn = "") => `<div class="banner banner--${kind}" data-key="b:${kind}">${icon(ic)}<div class="grow"><b>${esc(title)}</b>${body}</div>${btn}</div>`;
   const resume = `<button class="btn btn--sm" data-act="banner-resume">Resume</button>`;
   if (S) {
+    const watch = app.tab === "now";   // Watch shows Paused and the heads-up itself: the "Now on TV" line, the Auto switch, the heads-up card
     if (m.safe) out.push(b("safe", "shield", "Safe mode", "Too many errors in a row, so it stopped switching. Check Health in Settings.", resume));
     else if (m.frozen_until && num(m.frozen_until) > nowS()) out.push(b("frozen", "snow", "Holding still", `It caught itself flip-flopping. Back to normal in <span data-clockdown="${num(m.frozen_until)}" data-own>${esc(countdown(m.frozen_until))}</span>.`, resume));
+    else if (watch) { /* shown on the Watch screen itself */ }
     else if (m.paused && m.backed_off) out.push(b("paused", "tv", "Paused: you're using the TV",
       `${esc(cap(m.backed_off.why))}. ${m.backed_off.resume_after_min ? `Auto turns back on after ${num(m.backed_off.resume_after_min)} min on a game, or tap Resume.` : "Tap Resume, or hold ▶❚❚ on the remote, when you want Auto back."}`, resume));
     else if (m.paused) out.push(b("paused", "pause", "Auto-switching paused", "It'll stay right here until you resume.", resume));
-    if (m.pending_switch && num(m.pending_switch.at) > nowS()) out.push(b("switching", "skip", `Switching to ${m.pending_switch.matchup}`,
+    if (!watch && m.pending_switch && num(m.pending_switch.at) > nowS()) out.push(b("switching", "skip", `Switching to ${m.pending_switch.matchup}`,
       `in <span data-clockdown="${num(m.pending_switch.at)}" data-own>${esc(countdown(m.pending_switch.at))}</span>. Press Back on the remote or tap Stay.`,
       `<button class="btn btn--sm" data-act="banner-stay">Stay on ${esc(m.pending_switch.stay_on)}</button>`));
     if (m.control_note) out.push(b("paused", "alert", "Heads up", esc(m.control_note)));
@@ -85,7 +87,7 @@ function banners(S, m) {
 }
 
 /* ---------- state ---------- */
-function applyState(s) {
+function applyState(s, from = "") {
   if (!s || typeof s !== "object") return;
   s.games = arr(s.games);
   const prev = app.S;
@@ -96,8 +98,22 @@ function applyState(s) {
   const events = diff(prev, s);
   render();
   play(events);
+  if (from !== "local") mirror(prev, s);
   notifyNew(s);
   updatePopin(s);
+}
+
+/* What happened on the TV side, said on the phone: a buzz when Auto announces a switch, and a note when
+   someone used a shortcut on the TV remote. */
+function mirror(a, b) {
+  if (!a || !b) return;
+  const pa = get(a, "mode.pending_switch.game_id"), pb = get(b, "mode.pending_switch.game_id");
+  if (pb && pb !== pa) vibrate([18, 60, 18]);
+  const ca = get(a, "mode.last_cmd"), cb = get(b, "mode.last_cmd");
+  if (cb && cb.by === "remote" && app.tab !== "now" && (!ca || ca.at !== cb.at) && nowS() - num(cb.at) < 10) {   // Watch says it in its "Now on TV" line
+    const said = { pause: "Auto paused from the TV remote", resume: "Auto is back on (TV remote)", skip: "Skipped from the TV remote" }[cb.action];
+    if (said) toast(said, "info");
+  }
 }
 
 function diff(a, b) {
@@ -137,6 +153,7 @@ function go(tab, { initial = false } = {}) {
   if (!initial && from === tab) { window.scrollTo({ top: 0, behavior: reduceMotion() ? "auto" : "smooth" }); return; }
   scrollY[from] = window.scrollY;
   app.tab = tab;
+  document.body.dataset.tab = tab;   // Watch puts toasts at the top, clear of the Stay and Skip buttons
   store.set("tab", tab);
   if (location.hash.slice(1) !== tab) history.replaceState(null, "", `${location.pathname}${location.search}#${tab}`);
   const dir = PARENT[from] === tab || BAR.indexOf(PARENT[tab] || tab) < BAR.indexOf(PARENT[from] || from) ? "back" : "fwd";
@@ -157,6 +174,7 @@ function go(tab, { initial = false } = {}) {
   if (tab === "lab") loadLab();
   if (tab === "follow") loadFollow(true);
   renderScreen(tab);
+  if (app.S) chrome();   // the banners depend on the tab (Watch shows Paused and the heads-up itself)
   window.scrollTo({ top: initial ? 0 : scrollY[tab] || 0 });
 }
 
@@ -180,6 +198,7 @@ function tick() {
 /* ---------- connection pill ---------- */
 function conn(state) {
   const el = $("conn");
+  if (app.conn !== state) { app.conn = state; if (app.S && app.tab === "now") renderScreen("now"); }
   if (el.dataset.state === state) return;
   el.dataset.state = state;
   el.querySelector("span").textContent = { live: "Live", wait: "Reconnecting", mock: "Preview" }[state] || "Connecting";

@@ -96,7 +96,8 @@ object Http {
 
 class HttpServer(private val port: Int, private val handle: (Request) -> Response) {
     private var socket: ServerSocket? = null
-    private val pool = Executors.newFixedThreadPool(4)
+    // One thread may sit in a held /remote_events request; the rest answer the brain's other calls.
+    private val pool = Executors.newFixedThreadPool(6)
     @Volatile var running = false
         private set
 

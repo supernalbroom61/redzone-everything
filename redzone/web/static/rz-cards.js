@@ -154,6 +154,7 @@ function replayInfo(n, reason) {
   return { label: label || "Replaying a big play", prefix: m && /instant/i.test(m[1]) ? "instant replay" : "catch-up", fromReason: !!m };
 }
 export function heroKind(n, g, mode) {
+  if (n.switching) return "switching";
   if (n.kind === "replay" || /^(catch-up(?: replay)?|instant replay)\s*:/i.test(String(n.reason || ""))) return "replay";
   if (mode.paused) return "paused";
   if (mode.state === "break" || (g && g.is_break)) return "break";
@@ -226,11 +227,11 @@ export function heroCard(n, g, S) {
     <div class="hero-in">
       <div class="hero-top"><div class="left">${stateBadge(kind)}${leagueImg(game.league, { dark: true })}</div>
         <span class="on-for">${icon("clock")}on for <b data-since="${since}" data-own>${since ? fmtDur(nowS() - since) : "—"}</b></span></div>
+      <p class="hero-reason hero-reason--top">${esc(reason, "Watching the best game on.")}</p>
       ${board(game)}
       ${wpBar(game)}
       ${sitHtml}
       ${kind === "replay" && rp ? `<div class="hero-replay">${icon("replay")}<span class="grow"><b>${esc(rp.prefix === "instant replay" ? "Instant replay" : "Catch-up replay")}</b>${esc(rp.label)}</span></div>` : ""}
-      <p class="hero-reason">${esc(reason, "Watching the best game on.")}</p>
       <div class="hero-chips">${chips}</div>
       ${sp ? `<div class="spot">${avatar(sp, { size: 48, team: spTeam, dark: true })}<div class="grow"><div class="who">${esc(sp.short || sp.name)}<small>${esc(sp.team, "")} · Spotlight</small></div><div class="what clamp2">${esc(sp.text)}</div></div></div>` : `<div class="hero-pad"></div>`}
     </div>

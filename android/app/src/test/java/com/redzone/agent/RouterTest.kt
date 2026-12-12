@@ -31,7 +31,11 @@ class FakeDevice : Device {
     override fun seekLive(pkg: String?): Boolean { lived = pkg; return pkg != null }
     var captured = false
     override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; banners++; return true }
-    override fun remoteEvents(since: Long) = org.json.JSONArray().put(JSONObject().put("t", since + 1).put("key", "BACK"))
+    var waited = -1L
+    override fun remoteEvents(since: Long, waitMs: Long): org.json.JSONArray {
+        waited = waitMs
+        return org.json.JSONArray().put(JSONObject().put("t", since + 1).put("key", "BACK"))
+    }
     val drawn = mutableListOf<Graphic>()
     var banners = 0
     override fun graphic(g: Graphic): Boolean { drawn += g; return true }
@@ -115,6 +119,14 @@ class RouterTest {
         assertEquals(101L, r.getJSONArray("events").getJSONObject(0).getLong("t"))
         router.handle(req("POST", "/overlay", """{"text":"Switching in 5s","seconds":5,"capture_back":true}"""))
         assertTrue(dev.captured)
+        assertEquals(0L, dev.waited)                     // no wait asked: answer at once (as before)
+    }
+
+    @Test fun remoteEventsCanWaitForAPress() {
+        router.handle(req("GET", "/remote_events", query = mapOf("since" to "100", "wait_ms" to "1500")))
+        assertEquals(1500L, dev.waited)
+        router.handle(req("GET", "/remote_events", query = mapOf("since" to "100", "wait_ms" to "999999")))
+        assertEquals(RemoteKeys.MAX_WAIT_MS, dev.waited)  // never holds a thread for long
     }
 
     @Test fun overlayWithAKindIsATvGraphic() {
@@ -300,6 +312,27 @@ class RemoteKeysTest {
         assertEquals(listOf("DPAD_DOWN"), keys().map { it.getString("key") })
         now += 10
         assertEquals(0, k.since(now - 1).length())
+    }
+
+    @Test fun aHeldRequestAnswersTheMomentAKeyComesIn() {
+        val real = RemoteKeys()   // real clock: this one really waits
+        val t0 = System.currentTimeMillis()
+        Thread { Thread.sleep(120); real.handle(RemoteKeys.UP, 20, 0) }.start()
+        val got = real.await(t0 - 1, 2500)
+        val took = System.currentTimeMillis() - t0
+        assertEquals("DPAD_DOWN", got.getJSONObject(0).getString("key"))
+        assertTrue("answered after $took ms", took in 100..1500)
+    }
+
+    @Test fun aHeldRequestGivesUpAfterItsWaitAndOldPressesComeAtOnce() {
+        val real = RemoteKeys()
+        val t0 = System.currentTimeMillis()
+        assertEquals(0, real.await(t0, 150).length())
+        assertTrue(System.currentTimeMillis() - t0 >= 140)
+        real.handle(RemoteKeys.UP, 19, 0)
+        val t1 = System.currentTimeMillis()
+        assertEquals(1, real.await(t0 - 1, 2000).length())
+        assertTrue(System.currentTimeMillis() - t1 < 100)
     }
 
     @Test fun linksGoToTheRunningAppWithoutARestart() {
