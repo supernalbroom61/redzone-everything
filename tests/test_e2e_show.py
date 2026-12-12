@@ -144,7 +144,7 @@ def _engine(tmp_path, heads_up_s=5):
     return e
 
 
-def run_show(tmp_path, monkeypatch, heads_up_s=5):
+def run_show(tmp_path, monkeypatch, heads_up_s=5, plays=PLAYS):
     tv = PulseTV(streams={ESPN: "ESPN", NFLN: "NFL Network", "peacocktv.com/watch/playback/live/gb-chi":
                           "Packers at Bears"},
                  packages={"youtubetv": YTTV, "peacock": PEACOCK})
@@ -170,7 +170,7 @@ def run_show(tmp_path, monkeypatch, heads_up_s=5):
             e.yttv.first_pair("tv")                     # a freshly paired stick: learn the channels when free
 
             async def data():
-                for gid, t, ev in sorted(PLAYS, key=lambda p: p[1]):
+                for gid, t, ev in sorted(plays, key=lambda p: p[1]):
                     await asyncio.sleep(max(0.0, BASE + t - time.time()))
                     e.decider.timeline(gid, League.NFL).events.append(ev)
             loops = [asyncio.ensure_future(x) for x in (e._decide_loop(), e._tv_loop(), data())]
@@ -363,6 +363,21 @@ def test_the_score_strip_shows_the_game_on_screen_during_the_heads_up(show):
 
 
 # ---------------------------------------------------------------- the seams, one at a time
+
+def test_one_stick_waits_out_a_play_that_started_during_the_heads_up(tmp_path, monkeypatch):
+    """The decider judged 40 s a safe moment to leave DAL @ PHI, but by the time the 5 s countdown runs out a PHI
+    run is on screen (it airs 44-54 s). The cut waits for it to end, as two sticks wait before their flip."""
+    run_ = (*play("g1", 24, "phi-run", "Hurts 9-yd run", "other", 10)[:2],
+            Event(BASE + 24, "play", "Hurts 9-yd run", pid="phi-run"))
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, PLAYS + [run_])
+    cut = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC")
+    assert 54 <= cut <= 54 + 25, cut                       # after the run has aired, never in the middle
+    for t in (44.5, 49.0, 53.5):                           # you saw the whole run, uncovered
+        assert game_on(tv, t) == "g1" and not tv.frame_at(t).dim, t
+    head = next(at for at, b in tv.overlays if b.get("kind") == "headsup")
+    assert 40 <= head < 41                                 # the heads-up itself still came on time
+
+
 
 def test_a_replay_that_hasnt_landed_isnt_ended_by_the_deciders_own_timer(tmp_path):
     """A long heads-up or a slow tune: the decider's guess at the replay's end runs out before the replay is even

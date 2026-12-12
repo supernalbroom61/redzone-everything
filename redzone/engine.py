@@ -1212,7 +1212,7 @@ class Engine:
                 self._screen_was(decided, now, (now, None), (now + cost + TUNE_SLACK_S, label))
             self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before),
                                 show=self._show(d.target, d.kind, d.replay if d.action == "replay" else None),
-                                game=self.merger.games.get(d.target))
+                                game=self.merger.games.get(d.target), wait_safe=held)
             if due is not None:
                 due["task"] = self.control._task
         if due is not None:

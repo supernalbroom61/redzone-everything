@@ -220,18 +220,20 @@ class Controller:
     # --- actions -----------------------------------------------------------------
 
     def submit(self, target: str | None, replay_back_s: float | None = None, on_done=None,
-               may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> None:
+               may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
+               wait_safe: bool = False) -> None:
         """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut).
-        game (the GameState) lets a Prime game with no link be found on screen."""
+        game (the GameState) lets a Prime game with no link be found on screen. wait_safe: one stick too waits
+        for may_cut before the cut (a heads-up delayed it past the moment the decider judged safe)."""
         if self._task and not self._task.done():
             self._task.cancel()
         self.busy_until = float("inf")
-        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game))
+        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game, wait_safe))
 
-    async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None) -> None:
+    async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None, wait_safe=False) -> None:
         async with self._lock:
             try:
-                out = await self.execute(target, replay_back_s, may_cut, show=show, game=game)
+                out = await self.execute(target, replay_back_s, may_cut, show=show, game=game, wait_safe=wait_safe)
             except asyncio.CancelledError:
                 # A newer command took over: it brings its own bumper, but never leave this one held up.
                 if show and self._held is not None:
@@ -352,7 +354,8 @@ class Controller:
         return max(4.0, back.length + extra)
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
-                      may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> Outcome:
+                      may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
+                      wait_safe: bool = False) -> Outcome:
         t0 = time.time()
         if not target:
             return Outcome(False, None, 0.0, "no channel for this game", True)
@@ -369,13 +372,15 @@ class Controller:
             out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
             if out is not None:
                 return out
-        return await self._execute_one(target, replay_back_s, t0, show, game)
+        return await self._execute_one(target, replay_back_s, t0, show, game, may_cut if wait_safe else None)
 
-    async def _execute_one(self, target, replay_back_s, t0, show=None, game=None) -> Outcome:
+    async def _execute_one(self, target, replay_back_s, t0, show=None, game=None, may_cut=None) -> Outcome:
         gid = self._gid(target, game)
         if self.on_target == target and self.on_game == gid and replay_back_s is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
         st = self.main
+        if may_cut is not None:
+            await self._wait_safe(may_cut)
         await self._show_cut(st, show, target)
         if replay_back_s and self._showing(target, game):
             res = await self._replay_here(st, target, replay_back_s)
@@ -458,6 +463,19 @@ class Controller:
         self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
         return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw,
                        replay_s=self._replay_s if replay_back_s else None)
+
+    async def _wait_safe(self, may_cut: Callable[[], bool]) -> bool:
+        """One stick, after a heads-up: the decider judged the moment safe when it decided, but the countdown
+        has run since and a play may have started. Wait for it to end (as two sticks wait before their flip),
+        at most MAX_SAFE_WAIT_S; then cut anyway, as the heads-up promised. True = it was safe."""
+        waited = 0.0
+        while not may_cut() and waited < MAX_SAFE_WAIT_S:
+            await asyncio.sleep(0.5)
+            waited += 0.5
+        ok = may_cut()
+        if waited:
+            log.info("cut waited %.1fs for a safe moment%s", waited, "" if ok else " (none came: cutting anyway)")
+        return ok
 
     async def _flip_to(self, stick: Stick) -> bool:
         """Make the TV show this stick. CEC one-touch-play from the stick first (no tokens needed),
