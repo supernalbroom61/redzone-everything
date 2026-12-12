@@ -2,7 +2,7 @@
 
 import {
   attr, esc, num, clamp, hex, initials, imgTag, isDark, teamLogoUrl, leagueLogoUrl, LEAGUE_NAME, heatColor, ink,
-} from "./rz-core.js?v=53";
+} from "./rz-core.js?v=54";
 
 export const icon = (name, cls = "") => `<svg class="ico ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
@@ -60,7 +60,7 @@ export function skel(kind, n = 1, extra = "") {
   return Array.from({ length: n }, () => `<div class="skel skel--${kind}" ${extra}></div>`).join("");
 }
 export function stateBadge(kind, text) {
-  const label = text || { live: "Live", break: "Break", replay: "Replay", locked: "Staying", paused: "Paused", final: "Final", pre: "Upcoming" }[kind] || kind;
+  const label = text || { live: "Live", break: "Break", replay: "Replay", switching: "Switching", locked: "Staying", paused: "Paused", final: "Final", pre: "Upcoming" }[kind] || kind;
   return `<span class="badge badge--${kind}">${esc(label)}</span>`;
 }
 

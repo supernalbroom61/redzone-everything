@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=53";
+import { Q, num, nowS } from "./rz-core.js?v=54";
 
-const J = (p) => fetch(`/static/${p}?v=53`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=54`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -44,6 +44,9 @@ function shiftTimes(data) {
 }
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const emit = () => { autoFlags(); mockBets(); if (H) H.state(copy(STATE)); };
+/** Preview only: change the pretend brain's state from the console or a screenshot script, e.g.
+    (await import("/static/rz-mock.js?v=N")).poke((S) => { S.mode.paused = true; }) */
+export function poke(fn) { if (STATE) { fn(STATE, { byId, nowS }); emit(); } }
 /* the brain's bets_view()/slips_view(): status and chance to cash (preview: made up from the game) */
 function mockBets() {
   const fair = (p) => (p >= 0.5 ? `-${Math.round(100 * p / (1 - p))}` : `+${Math.round(100 * (1 - p) / p)}`);
@@ -182,11 +185,13 @@ function headsUp(g) {
   const s = Number((CONFIG.remote || {}).heads_up_s ?? 5);
   if (!s || !STATE.now) { switchTo(g.id, "better", g.reason || "best game on"); return; }
   STATE.mode.pending_switch = { game_id: g.id, matchup: g.matchup, at: nowS() + s, stay_on: STATE.now.matchup };
+  STATE.next = { game_id: g.id, matchup: g.matchup, at: nowS() + s, headsup: true, reason: g.reason || "", why_waiting: "" };
   lastSwitch = nowS();
   setTimeout(() => {
     const p = STATE.mode.pending_switch;
     if (!p || p.game_id !== g.id) return;
     STATE.mode.pending_switch = null;
+    STATE.next = null;
     switchTo(g.id, "better", g.reason || "best game on");
     emit();
   }, s * 1000);
@@ -457,7 +462,7 @@ function action(b) {
   const g = byId(gid);
   let msg = "Done";
   switch (a) {
-    case "stay": if (!M.pending_switch) { msg = "Nothing to call off"; break; } msg = `Staying on ${M.pending_switch.stay_on}`; M.pending_switch = null; lastSwitch = nowS(); break;
+    case "stay": if (!M.pending_switch) { msg = "Nothing to call off"; break; } msg = `Staying on ${M.pending_switch.stay_on}`; M.pending_switch = null; if (STATE.next && STATE.next.headsup) STATE.next = null; lastSwitch = nowS(); break;
     case "pause": M.pending_switch = null; M.paused = true; M.state = "paused"; msg = "Auto-switching paused"; break;
     case "resume": M.paused = false; M.safe = false; M.frozen_until = null; M.state = "watching"; msg = "Back on autopilot"; break;
     case "dry_run": M.dry_run = !!b.value; CONFIG.mode.dry_run = M.dry_run; msg = b.value ? "Dry run on: the TV won't be touched" : "TV control ON"; break;
