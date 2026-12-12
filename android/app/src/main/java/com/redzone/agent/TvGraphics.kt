@@ -24,33 +24,42 @@ import android.widget.TextView
  * The window is not focusable or touchable, so the remote keeps going to YouTube TV; it is hidden from
  * accessibility so the brain's screen reading never sees our own words (a bumper saying LIVE must not
  * look like a "Watch live" button). Everything runs on the main thread.
+ *
+ * A cut looks like this: the cover fades up over the old game with the card for the next one (before the
+ * channel changes), holds while the app loads, then wipes off sideways the moment the new stream plays.
+ * The card stays a beat as the lower third and slides out.
  */
 class TvGraphics(private val ctx: Context, private val main: Handler) {
     companion object {
         const val RED = 0xFFE10600.toInt()
         const val GOLD = 0xFFFFC400.toInt()
         const val INK = 0xF20B0B0D.toInt()
+        const val CELL = 0xFF141418.toInt()
         const val WHITE = 0xFFFFFFFF.toInt()
         const val GREY = 0xFFBDBDBD.toInt()
-        const val IN_MS = 260L
-        const val OUT_MS = 220L
-        const val DIM_ALPHA = 0.85f
+        const val IN_MS = 300L          // cards in
+        const val OUT_MS = 250L         // cards out
+        const val COVER_IN_MS = 250L    // the cover fades up before the switch
+        const val WIPE_MS = 320L        // ... and wipes away when the new stream plays
+        const val FADE_MS = 300L        // the cover fades instead when it times out (nothing landed)
     }
 
     val program = Program { SystemClock.uptimeMillis() }
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var root: FrameLayout? = null
-    private lateinit var dim: View
+    private lateinit var cover: FrameLayout
     private lateinit var bumper: Card
     private lateinit var replay: Card
     private lateinit var scorebug: Card
     private lateinit var headsup: Card
     private var unit = 1f            // px per 1080p pixel
+    private var width = 1920
     private var shown = Frame()
     private val tick = Runnable { render() }
 
     private val bold: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
     private val boldItalic: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+    private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     /** Must be called on the main thread. */
     fun show(g: Graphic) {
@@ -63,7 +72,10 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         val f = program.frame()
         if (f.empty && shown.empty) { removeSoon(); return }
         if (!ensureWindow()) return
-        fade(dim, shown.dim, f.dim, IN_MS, 320L, DIM_ALPHA)
+        if (f.dim != shown.dim) {
+            // Lifting while the card is still up = the new stream plays: wipe. Otherwise it timed out: fade.
+            if (f.dim) coverIn() else coverOut(wipe = f.bumper != null)
+        }
         bumper.update(shown.bumper, f.bumper) { b, g -> b.bumper(g) }
         replay.update(shown.replay, f.replay) { b, g -> b.replayBug(g) }
         scorebug.update(shown.scorebug, f.scorebug) { b, g -> b.scorebug(g) }
@@ -82,6 +94,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         val metrics = ctx.resources.displayMetrics
         val w = metrics.widthPixels
         val h = metrics.heightPixels
+        width = w
         unit = SafeArea.px(h, 1f)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else WindowManager.LayoutParams.TYPE_PHONE
@@ -93,8 +106,8 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         lp.gravity = Gravity.TOP or Gravity.START
         lp.title = "Pulse graphics"
         val r = FrameLayout(ctx).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
-        dim = View(ctx).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f; visibility = View.GONE }
-        r.addView(dim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        cover = buildCover()
+        r.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val safe = FrameLayout(ctx)
         val ins = SafeArea.insets(w, h)
         safe.setPadding(ins[0], ins[1], ins[2], ins[3])
@@ -112,6 +125,45 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         }
     }
 
+    /** Solid, so nothing of the app shows through while it loads: Pulse black, a red edge, a small mark. */
+    private fun buildCover() = FrameLayout(ctx).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF0B0B0D.toInt(), 0xFF121216.toInt(), 0xFF1E0608.toInt()))
+        alpha = 0f
+        visibility = View.GONE
+        // The red leading edge that sweeps across on the wipe.
+        addView(View(ctx).apply { setBackgroundColor(RED) },
+            FrameLayout.LayoutParams(px(12f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+        addView(TextView(ctx).apply {
+            text = "PULSE"
+            setTextColor(GOLD)
+            alpha = 0.5f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * unit)
+            typeface = boldItalic
+            letterSpacing = 0.5f
+            includeFontPadding = false
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    }
+
+    private fun coverIn() {
+        cover.animate().cancel()
+        cover.visibility = View.VISIBLE
+        cover.translationX = 0f
+        cover.animate().alpha(1f).setDuration(COVER_IN_MS).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun coverOut(wipe: Boolean) {
+        cover.animate().cancel()
+        val done = Runnable { cover.visibility = View.GONE; cover.alpha = 0f; cover.translationX = 0f }
+        if (wipe) {
+            cover.animate().translationX(-(width + px(12f)).toFloat()).setDuration(WIPE_MS)
+                .setInterpolator(AccelerateInterpolator(1.4f)).withEndAction(done).start()
+        } else {
+            cover.animate().alpha(0f).setDuration(FADE_MS).setInterpolator(AccelerateInterpolator())
+                .withEndAction(done).start()
+        }
+    }
+
     private val remover = Runnable {
         if (program.frame().empty) {
             root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
@@ -123,20 +175,10 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
     /** Take the window away once the out-animations have run, so nothing sits over the video for nothing. */
     private fun removeSoon() {
         main.removeCallbacks(remover)
-        if (root != null) main.postDelayed(remover, OUT_MS + 400)
+        if (root != null) main.postDelayed(remover, maxOf(OUT_MS, WIPE_MS) + 400)
     }
 
-    private fun fade(v: View, was: Boolean, now: Boolean, inMs: Long, outMs: Long, to: Float) {
-        if (was == now) return
-        v.animate().cancel()
-        if (now) {
-            v.visibility = View.VISIBLE
-            v.animate().alpha(to).setDuration(inMs).setInterpolator(DecelerateInterpolator()).start()
-        } else {
-            v.animate().alpha(0f).setDuration(outMs).setInterpolator(AccelerateInterpolator())
-                .withEndAction { v.visibility = View.GONE }.start()
-        }
-    }
+    private fun px(v: Float) = (v * unit).toInt().coerceAtLeast(1)
 
     // --- one graphic on screen --------------------------------------------------------------
 
@@ -184,37 +226,44 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
 
         private fun reset() = view.removeAllViews()
 
-        /** RED ZONE | WSH 1st & Goal at PHI 4 / Q4 2:11 · WSH 24 · PHI 27 — full-width lower third. */
+        /** RED ZONE | WSH 1st & Goal at PHI 4 / Q4 2:11 | [WSH• 24][PHI 27] — full-width lower third. */
         fun bumper(g: Graphic) {
             reset()
-            view.addView(tag(g.title.ifEmpty { "LIVE" }, 34f, RED, WHITE, padX = 30f, padY = 26f),
+            view.addView(tag(g.title.ifEmpty { "LIVE" }, 34f, RED, WHITE, padX = 32f, padY = 26f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val body = column(INK, padX = 30f, padY = 14f, gold = true)
+            val body = column(INK, padX = 30f, padY = 16f, gold = true)
             body.addView(text(g.line, 42f, WHITE, bold))
-            val meta = listOf(g.meta, g.score).filter { it.isNotEmpty() }.joinToString("   ·   ")
-            if (meta.isNotEmpty()) body.addView(text(meta, 26f, GOLD, bold, spacing = 0.04f))
+            val meta = if (g.hasTeams) g.meta else listOf(g.meta, g.score).filter { it.isNotEmpty() }.joinToString("   ·   ")
+            if (meta.isNotEmpty()) body.addView(text(meta.uppercase(), 24f, GOLD, bold, spacing = 0.08f))
             view.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            if (g.hasTeams) view.addView(chips(g, 34f, 22f),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
 
-        /** REPLAY | Daniels 35-yd TD to McLaurin / WSH @ PHI — corner bug. */
+        /** ● REPLAY | Daniels 35-yd TD to McLaurin / WSH @ PHI — corner bug. */
         fun replayBug(g: Graphic) {
             reset()
             view.addView(tag("● " + g.title.ifEmpty { "REPLAY" }, 26f, RED, WHITE, padX = 20f, padY = 16f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val body = column(INK, padX = 20f, padY = 8f)
+            val body = column(INK, padX = 20f, padY = 10f, gold = true)
             body.addView(text(g.line, 26f, WHITE, bold).apply { maxWidth = (760 * unit).toInt() })
-            val meta = listOf(g.meta, g.sub).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (meta.isNotEmpty()) body.addView(text(meta, 20f, GOLD, bold))
+            val meta = listOf(g.meta, g.sub).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (meta.isNotEmpty()) body.addView(text(meta.uppercase(), 18f, GOLD, bold, spacing = 0.08f))
             view.addView(body)
         }
 
-        /** WSH 24 · PHI 27 | Q4 2:11 / NEXT · KC @ BUF — small, top right. */
+        /** [WSH 24][PHI• 27] | Q4 2:11 / NEXT · KC @ BUF — small, top right. */
         fun scorebug(g: Graphic) {
             reset()
-            view.addView(tag(g.score, 28f, INK, WHITE, padX = 20f, padY = 12f, font = bold, edge = GOLD))
+            if (g.hasTeams) {
+                view.addView(chips(g, 26f, 14f),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            } else {
+                view.addView(tag(g.score, 28f, INK, WHITE, padX = 20f, padY = 12f, font = bold, edge = GOLD))
+            }
             val body = column(0xE6000000.toInt(), padX = 16f, padY = 6f)
             if (g.meta.isNotEmpty()) body.addView(text(g.meta, 22f, GOLD, bold))
-            if (g.sub.isNotEmpty()) body.addView(text(g.sub, 18f, GREY, bold, spacing = 0.05f))
+            if (g.sub.isNotEmpty()) body.addView(text(g.sub, 16f, GREY, medium, spacing = 0.06f))
             view.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
 
@@ -222,13 +271,60 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         fun headsup(g: Graphic, left: Int) {
             reset()
             val body = column(INK, padX = 26f, padY = 14f, gold = true)
-            body.addView(text("UP NEXT", 20f, GOLD, boldItalic, spacing = 0.12f))
+            body.addView(text("UP NEXT", 20f, GOLD, boldItalic, spacing = 0.14f))
             body.addView(text(g.title.ifEmpty { g.line }, 34f, WHITE, bold))
-            if (g.sub.isNotEmpty()) body.addView(text(g.sub, 20f, GREY, bold))
+            if (g.sub.isNotEmpty()) body.addView(text(g.sub, 18f, GREY, medium, spacing = 0.04f))
             view.addView(body)
             view.addView(tag(left.coerceAtLeast(0).toString(), 56f, RED, WHITE, padX = 30f, padY = 10f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+
+        /** Away and home side by side: team-colored abbreviation, score on dark, a gold dot for the ball. */
+        private fun chips(g: Graphic, size: Float, padX: Float) = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(CELL)
+            addView(chip(g.away, g.awayScore, g.awayColor, g.poss == g.away, size, padX),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(View(ctx).apply { setBackgroundColor(0xFF000000.toInt()) },
+                LinearLayout.LayoutParams(px(2f), ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(chip(g.home, g.homeScore, g.homeColor, g.poss == g.home, size, padX),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+
+        private fun chip(abbr: String, score: String, color: Int?, ball: Boolean, size: Float, padX: Float) =
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val bg = TeamColor.chip(color)
+                addView(TextView(ctx).apply {
+                    text = abbr.uppercase()
+                    setTextColor(TeamColor.textOn(bg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, size * 0.8f * unit)
+                    typeface = bold
+                    letterSpacing = 0.06f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setPadding(px(padX), 0, px(padX), 0)
+                    setBackgroundColor(bg)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(View(ctx).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(GOLD) }
+                    visibility = if (ball) View.VISIBLE else View.INVISIBLE
+                }, LinearLayout.LayoutParams(px(size * 0.28f), px(size * 0.28f)).apply {
+                    leftMargin = px(padX * 0.5f)
+                })
+                if (score.isNotEmpty()) addView(TextView(ctx).apply {
+                    text = score
+                    setTextColor(WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unit)
+                    typeface = bold
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    minWidth = px(size * 1.4f)
+                    setPadding(px(padX * 0.5f), 0, px(padX), 0)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
 
         private fun tag(s: String, size: Float, bg: Int, fg: Int, padX: Float, padY: Float,
                         font: Typeface = boldItalic, edge: Int? = null) = TextView(ctx).apply {
@@ -266,8 +362,6 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
             includeFontPadding = false
             setPadding(0, px(3f), 0, px(3f))
         }
-
-        private fun px(v: Float) = (v * unit).toInt().coerceAtLeast(1)
     }
 
     /** A thin gold rule across the top of a card. */

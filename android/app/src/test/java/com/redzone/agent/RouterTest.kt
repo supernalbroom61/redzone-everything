@@ -251,4 +251,16 @@ class RemoteKeysTest {
         now += 10
         assertEquals(0, k.since(now - 1).length())
     }
+
+    @Test fun linksGoToTheRunningAppWithoutARestart() {
+        val f = Apps.VIEW_FLAGS
+        assertTrue(f and android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)   // reuse the running player
+        assertTrue(f and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals(0, f and android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)    // never wipe the app's task
+    }
+
+    @Test fun appVersionIsTheOneTheBrainSees() {
+        assertEquals("0.5.0", BuildConfigVersion.NAME)
+        assertEquals(BuildConfig.VERSION_NAME, BuildConfigVersion.NAME)
+    }
 }

@@ -1,5 +1,6 @@
 package com.redzone.agent
 
+import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,6 +33,14 @@ object Apps {
         "appletv" to listOf("com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"),
     )
     val ALLOWED: Set<String> = ROLES.values.flatten().toSet()
+
+    /**
+     * How a link is sent: to the app that's already running (single top, and anything it opened on top of the
+     * player is cleared), so YouTube TV changes channel in place: no restart, no loading screen, no
+     * "Who's watching". The app is never force-stopped first.
+     */
+    const val VIEW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+        Intent.FLAG_ACTIVITY_CLEAR_TOP
 
     /** Only web links (the apps' own deep links are https://tv.youtube.com/..., https://app.primevideo.com/...). */
     fun allowedUrl(url: String): Boolean = url.startsWith("https://") && url.length < 2048 && !url.contains('\n')
