@@ -401,7 +401,11 @@ class Decider:
             pool = [m for m in pool if self._replay_cost(m, cands) <= budget]
         if top is not None:
             margin = self.cfg.get("decider.switch_margin") if margin is None else margin
-            pool = [m for m in pool if self._replay_value(m, now) >= top + margin]
+            # It has to pay for its switch too: on a slow TV a replay is seconds of black screen
+            # going there and again coming back, so only the plays worth it get one.
+            w = self.cfg.get("replay.switch_cost_weight", 0)
+            pool = [m for m in pool if self._replay_value(m, now) >= top + margin
+                    + w * self._cost(games[m.game_id].target)]
 
         recap = home is not None and self._long_break(home)
 

@@ -549,3 +549,17 @@ def test_never_cuts_mid_play_otherwise(dec, clock, why):
         a = Scored("a", League.NFL, 40, 40, 40, 1.0, 25.0, "reason a", ["WSH"], False, None, None, 1.0)
     d = dec.decide({"a": Candidate(a, "youtubetv:a"), "c": Candidate(sc("c", 30), "youtubetv:c")})
     assert d.action == "stay" and d.kind != "score_cut"
+
+
+@pytest.mark.parametrize("tune_s, replays", [(3.0, True), (17.0, False)])
+def test_slow_tv_replays_only_what_is_worth_the_black_screen(dec, clock, tune_s, replays):
+    # A missed field goal worth a bit more than the live game: on a Fire TV, rewind for it;
+    # on a Samsung (17 s of black each way) keep watching live.
+    dec.learned_cost = lambda app: tune_s
+    calibrate(dec, "youtubetv:a")
+    calibrate(dec, "youtubetv:b")
+    dec.timeline("b", League.NFL)
+    start_on(dec, clock, "a", {})
+    dec.queue.append(Missed("b", "fg1", "48-yard field goal", "fg", clock.t - 30, value=60))
+    d = dec.decide(cands(a=30, b=20))
+    assert (d.action == "replay") is replays
