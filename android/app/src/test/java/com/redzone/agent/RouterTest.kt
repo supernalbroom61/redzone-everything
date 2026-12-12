@@ -317,4 +317,16 @@ class ServicesTest {
         val no = router.handle(req("POST", "/view", """{"url":"https://example.com/x","package":"com.spotify.tv.android"}"""))
         assertEquals(403, no.status)
     }
+
+    @Test fun espnsOwnWatchLinkOpensInEspnOnly() {
+        val link = "sportscenter://x-callback-url/showWatchStream?playID=1f2e3d4c-0000-1111-2222-333344445555"
+        assertEquals(200, router.handle(req("POST", "/view", """{"url":"$link","package":"com.espn.gtv"}""")).status)
+        assertEquals(400, router.handle(req("POST", "/view", """{"url":"$link","package":"com.netflix.ninja"}""")).status)
+        assertEquals(200, router.handle(req("POST", "/view",
+            """{"url":"pplus://www.paramountplus.com/live-tv/","package":"com.cbs.ott"}""")).status)
+        for (bad in listOf("intent://x#Intent;end", "file:///sdcard/x", "javascript:alert(1)", "http://example.com/x",
+                           "market://details?id=x")) {
+            assertEquals(bad, 400, router.handle(req("POST", "/view", """{"url":"$bad","package":"com.espn.gtv"}""")).status)
+        }
+    }
 }

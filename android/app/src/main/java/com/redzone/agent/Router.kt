@@ -64,8 +64,16 @@ object Apps {
     const val VIEW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
         Intent.FLAG_ACTIVITY_CLEAR_TOP
 
-    /** Only web links (the apps' own deep links are https://tv.youtube.com/..., https://app.primevideo.com/...). */
-    fun allowedUrl(url: String): Boolean = url.startsWith("https://") && url.length < 2048 && !url.contains('\n')
+    /** Web links, and the few app links services.py sends to one app: ESPN's sportscenter:// watch link, the
+     *  pplus:// links Paramount+ reports while it plays. A custom scheme opens only in the app it belongs to. */
+    val SCHEMES: Map<String, List<String>> = mapOf("espn" to listOf("sportscenter://"), "paramount" to listOf("pplus://"))
+
+    fun allowedUrl(url: String, pkg: String = ""): Boolean {
+        if (url.length >= 2048 || url.contains('\n') || url.contains('\r')) return false
+        if (url.startsWith("https://")) return true
+        val role = ROLES.entries.firstOrNull { pkg in it.value }?.key ?: return false
+        return SCHEMES[role].orEmpty().any { url.startsWith(it) }
+    }
 
     /** android.media.session.PlaybackState codes -> the names the brain uses (same as adb.py). */
     fun stateName(code: Int): String = when (code) {
@@ -90,7 +98,7 @@ class Router(private val token: () -> String, private val device: Device) {
                 val pkg = body.optString("package")
                 when {
                     !Apps.allowed(pkg) -> Response.error(403, "not a streaming app this agent opens: $pkg")
-                    !Apps.allowedUrl(url) -> Response.error(400, "bad link")
+                    !Apps.allowedUrl(url, pkg) -> Response.error(400, "bad link")
                     else -> device.view(url, pkg).let { (ok, out) -> ok(ok, out) }
                 }
             }
