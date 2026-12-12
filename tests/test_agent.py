@@ -115,3 +115,21 @@ def test_remote_events_and_back_capture_banner():
             return httpx.Response(404, text="no such endpoint")
         assert await _stick(old).remote_events(77) == (77, [])
     asyncio.run(go())
+
+
+def test_remote_events_can_ask_the_app_to_hold_the_request():
+    async def go():
+        seen = {}
+
+        def agent(req: httpx.Request) -> httpx.Response:
+            seen.update(req.url.params)
+            seen["timeout"] = req.extensions.get("timeout", {}).get("read")
+            return httpx.Response(200, json={"now": 9000, "events": []})
+        st = _stick(agent)
+        assert await st.remote_events(8000, wait_ms=1500) == (9000, [])
+        assert seen["since"] == "8000" and seen["wait_ms"] == "1500"
+        assert seen["timeout"] >= 4.5                       # longer than the wait, so a held request never times out
+        seen.clear()
+        await st.remote_events(8000)
+        assert "wait_ms" not in seen                       # a plain read, as before
+    asyncio.run(go())

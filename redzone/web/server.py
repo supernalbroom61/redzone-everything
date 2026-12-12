@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import re
@@ -28,6 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 IMG_CACHE = ROOT / "data" / "imgcache"
 IMG_PATH = re.compile(r"[A-Za-z0-9_/.\-]{3,200}\.(png|jpg|jpeg|svg|webp)")
 IMG_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml", "webp": "image/webp"}
+
+
+PING_S = 10.0   # the live stream says it's alive at least this often
 
 
 def _private(host: str | None) -> bool:
@@ -174,10 +177,12 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
                     if await request.is_disconnected():
                         break
                     try:
-                        ev, data = await asyncio.wait_for(q.get(), timeout=15)
+                        ev, data = await asyncio.wait_for(q.get(), timeout=PING_S)
                         yield f"event: {ev}\ndata: {data}\n\n"
                     except asyncio.TimeoutError:
-                        yield ": ping\n\n"  # keeps phones and proxies from dropping the stream
+                        # A real event (not a comment), so the phone can tell a quiet stream from a dead one
+                        # (iPhone Safari keeps a stream "open" after the phone sleeps), and catch up if behind.
+                        yield f"event: ping\ndata: {json.dumps({'rev': engine.rev, 'boot': engine.boot})}\n\n"
             finally:
                 engine.subscribers.discard(q)
         return StreamingResponse(gen(), media_type="text/event-stream",
@@ -185,13 +190,14 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
 
     @app.post("/api/action")
     async def action(body: dict, engine: Engine = Depends(current)):
-        try:
-            ok, msg = engine.action(str(body.get("action", "")), body.get("game_id"), body.get("value"))
-        except Exception as e:  # a bad tap never crashes the server
-            ok, msg = False, f"Something went wrong: {e}"
-        engine.decide()
-        engine.broadcast()
-        return {"ok": ok, "message": msg}
+        """A tap on the phone. `id` makes it safe to resend; the answer carries the new state, so the phone
+        shows what the TV does even if its live stream is still reconnecting."""
+        res = engine.command(str(body.get("action", "")), body.get("game_id"), body.get("value"),
+                             cmd_id=body.get("id"), by="phone")
+        state = engine._last_payload if res.get("rev") == engine.rev and engine._last_payload else \
+            json.dumps(engine.snapshot(), default=str)
+        return Response(content=json.dumps(res, default=str)[:-1] + ', "state": ' + state + "}",
+                        media_type="application/json")
 
     @app.get("/api/settings")
     async def get_settings(engine: Engine = Depends(current)):

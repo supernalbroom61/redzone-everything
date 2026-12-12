@@ -192,10 +192,15 @@ class AgentStick:
         d = await self._call("POST", "/overlay", json=body, timeout=4)
         return bool(d and d.get("ok"))
 
-    async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
+    async def remote_events(self, since_ms: int = 0, wait_ms: int = 0) -> tuple[int, list[dict]]:
         """Remote presses after since_ms: (the stick's clock now, [{t, key, long, captured}]).
+        wait_ms: the Pulse app holds the request open until a key comes in (or this long), so a press reaches
+        the brain at once; older apps ignore it and answer straight away.
         Older agent apps don't have this; they answer 404 and we get (since_ms, [])."""
-        d = await self._call("GET", "/remote_events", params={"since": str(int(since_ms))}, timeout=3)
+        params = {"since": str(int(since_ms))}
+        if wait_ms > 0:
+            params["wait_ms"] = str(int(wait_ms))
+        d = await self._call("GET", "/remote_events", params=params, timeout=3 + wait_ms / 1000.0)
         if not d or "events" not in d:
             return since_ms, []
         return int(d.get("now") or since_ms), [e for e in d["events"] if isinstance(e, dict)]
