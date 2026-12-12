@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 
 from redzone.models import COLLEGE, REAL_BREAKS, GameState, League, Phase, Stoppage
-from redzone.scoring import garbage, golf
+from redzone.scoring import garbage, golf, moments
 
 # --- closeness: how competitive the score is, 0..1 --------------------------
 
@@ -181,6 +181,8 @@ class Scored:
     closeness: float
     garbage: bool = False   # decided game (bets/fantasy can still keep it interesting)
     crunch: bool = False    # crunch time (see crunch_time); unlike lock, kept through breaks
+    key_moment: str = ""    # the moment it's in, named ("goal-to-go", "crunch time"; scoring/moments.py)
+    why: str = ""           # "why we're here", for the TV's lower third and the phone ("Your Kelce TD leg · goal-to-go")
 
     @property
     def display(self) -> int:
@@ -196,6 +198,9 @@ class Personal:
     fantasy: dict[str, tuple[float, str]] = field(default_factory=dict)  # game_id -> (points, label)
     boosted: set[str] = field(default_factory=set)
     golfers: set[str] = field(default_factory=set)    # ESPN athlete ids of golfers you follow
+    # game_id -> (points, label): a player in your bets is in the moment ("Your Kelce TD leg · goal-to-go");
+    # see scoring/players.py
+    stars: dict[str, tuple[float, str]] = field(default_factory=dict)
 
 
 class Scorer:
@@ -223,6 +228,15 @@ class Scorer:
         fn = {League.NFL: _nfl, League.NBA: _nba, League.NHL: _nhl, League.MLB: _mlb, League.NCAAM: _college,
               League.NCAAW: _college, League.NCAAF: _cfb, League.SOCCER: _soccer}[g.league]
         m, parts, lock, pre = fn(g, h, k, now, c)
+        # Key moments (scoring/moments.py): named for the lower third; a few the league model misses add points.
+        ms = moments.moments(g, c)
+        for x in ms:
+            if x.points:
+                m += x.points
+                parts.append((x.points + 20, x.label))
+        if lock is None:
+            lock = next((x.label for x in ms if x.lock and x.points), None)
+        key = ms[0].label if ms else ""
         # Garbage time: decided games stop competing for the TV — your team's included.
         was = h.garbage
         h.garbage = garbage.is_garbage(v, was)
@@ -248,11 +262,13 @@ class Scorer:
         h.shown, h.shown_at = shown, now
 
         reason = _reason(g, parts, is_break)
+        why = _why(g, me, key, reason, h.garbage)
         if h.garbage:
             reason = f"garbage time — {reason}"
             tags = tags + ["garbage time"]
         return Scored(g.game_id, g.league, shown, raw, m, s, p, reason, tags,
-                      is_break, None if is_break else lock, pre, k, garbage=h.garbage, crunch=crunch_time(g))
+                      is_break, None if is_break else lock, pre, k, garbage=h.garbage, crunch=crunch_time(g),
+                      key_moment=key, why=why)
 
     def _golf(self, g: GameState, me: Personal, h: History, now: float) -> Scored:
         c = self.cfg
@@ -268,9 +284,14 @@ class Scorer:
         decayed = h.shown * 0.5 ** ((now - h.shown_at) / hl) if h.shown_at else 0.0
         shown = max(raw, decayed)
         h.shown, h.shown_at = shown, now
-        return Scored(g.game_id, g.league, shown, raw, m, s, p, _reason(g, parts, False), tags,
+        reason = _reason(g, parts, False)
+        top = moments.top(g, c)
+        key = top.label if top else ""
+        golfer = next((t for t in tags if t.startswith("your golfer")), "")
+        return Scored(g.game_id, g.league, shown, raw, m, s, p, reason, tags,
                       False, "playoff" if g.period_type == "playoff" else None, pre,
-                      golf.tightness(g), crunch=crunch_time(g))
+                      golf.tightness(g), crunch=crunch_time(g), key_moment=key,
+                      why=moments.why_here(key, fantasy=golfer, reason=reason))
 
     def _stakes(self, g: GameState) -> float:
         c = self.cfg
@@ -305,6 +326,10 @@ class Scorer:
                 if trouble and not garbage_time:
                     p += c.get("score.personal.pick_in_trouble", 0)
                     tags.append(trouble)
+        star = me.stars.get(g.game_id)
+        if star and star[0] > 0:
+            p += star[0]
+            tags.insert(0, star[1])
         sweat = me.bet_sweat.get(g.game_id, 0.0)
         if sweat > 0:
             p += c.get("score.personal.bet_max") * max(0.0, min(1.0, sweat))
@@ -317,6 +342,17 @@ class Scorer:
             p += c.get("score.personal.manual_boost")
             tags.append("boosted")
         return min(p, c.get("score.personal_cap")), tags
+
+
+def _why(g: GameState, me: Personal, key: str, reason: str, garbage_time: bool) -> str:
+    """The lower third's "why we're here" (moments.why_here), from your stakes in this game and its moment."""
+    gid = g.game_id
+    star = me.stars.get(gid, (0.0, ""))[1]
+    bet = me.bet_labels.get(gid, "your bet") if me.bet_sweat.get(gid, 0.0) > 0 else ""
+    fan = me.fantasy.get(gid, (0.0, ""))[1]
+    mine = me.my_teams.get(g.league, set())
+    team = "" if garbage_time else next((t for t in (g.home.abbr, g.away.abbr) if t in mine), "")
+    return moments.why_here(key, star=star, bet=bet, fantasy=fan, team=team, reason=reason)
 
 
 # --- league moment models ------------------------------------------------------
