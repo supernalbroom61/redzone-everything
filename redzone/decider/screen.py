@@ -77,13 +77,26 @@ class DelayBook:
         d = self.get(target)
         if not 2.0 <= sample_s <= 180.0:
             return d
+        self._add(d, sample_s, self._clock())
+        return d
+
+    @staticmethod
+    def _add(d: Delay, sample_s: float, at: float) -> None:
         d.samples.append(sample_s)
         s = sorted(d.samples)
         d.mu = s[len(s) // 2]  # median: one sloppy tap can't wreck it
         spread = (s[-1] - s[0]) / 2 if len(s) > 1 else 6.0
         d.sigma = max(2.0, min(15.0, spread))
-        d.calibrated_at = self._clock()
-        return d
+        d.calibrated_at = max(d.calibrated_at or 0.0, at)
+
+    def restore(self, rows: list[tuple[float, str, float]]) -> None:
+        """Delays measured in earlier sessions, (when, target, sample) oldest first: each channel picks up where
+        it left off instead of starting from the app's guess. YouTube TV's lag behind the feed is steady per
+        channel, so these stay good for days; doubt still grows from when they were measured."""
+        for ts, target, sample in rows:
+            if not target or target == "unknown" or not 2.0 <= sample <= 180.0:
+                continue
+            self._add(self.get(target), sample, ts)
 
     def buffered(self, target: str) -> None:
         """The stream stalled: it's now further behind, and we're less sure by how much."""

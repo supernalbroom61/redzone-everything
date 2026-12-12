@@ -63,6 +63,11 @@ class Store:
     def calibration(self, target: str, sample: float, mu: float, sigma: float) -> None:
         self._x("INSERT INTO calibrations VALUES (?,?,?,?,?)", (time.time(), target, sample, mu, sigma))
 
+    def calibrations(self, since: float) -> list[tuple[float, str, float]]:
+        """Delay measurements since then, (when, target, sample), oldest first."""
+        cur = self._x("SELECT ts, target, sample FROM calibrations WHERE ts >= ? ORDER BY ts", (since,))
+        return [(float(ts), str(t), float(x)) for ts, t, x in cur.fetchall()]
+
     def label(self, label: str, game: str | None, signals: dict) -> None:
         self._x("INSERT INTO labels VALUES (?,?,?,?)", (time.time(), label, game, json.dumps(signals)))
 
