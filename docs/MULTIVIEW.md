@@ -21,18 +21,30 @@ It also counts as one YouTube TV stream. The Samsung route can only press keys a
 
 ## What the viewer sees
 
-* **Several games close at once:** after the reason holds for 20 s, the TV goes to Multiview with those games.
-  Each box gets a small label in its top-left corner: the score chips in team colors, the down and distance or
-  the power play, the clock, and a red **RED ZONE** (or PENALTY, 5-ON-3, CRUNCH TIME) tag. The box you hear has
-  a gold edge and a gold **AUDIO** tag.
+* **Several games close at once:** after the reason holds for 20 s, and at a safe moment in the game on screen
+  (no play running, the same rule as a one-game cut), Pulse's cover goes up: a small grid (as many cells as
+  boxes) and each game's score chips in team colors, no words. YouTube TV's panel, builder and boxes are all
+  worked behind it, and it wipes away only once the boxes really show on screen. If YouTube TV won't build it,
+  Pulse backs out of its menus and goes back to the game that was on, still under the cover.
+* **Labels, not sentences:** each box gets a small label in its top-left corner: the score chips in team colors,
+  the clock, and a short red **RED ZONE** (or PENALTY, 5-ON-3, CRUNCH TIME) tag. The box you hear has a gold edge
+  and a small gold speaker. Labels go only on boxes read off the screen after a move lands; every move drops the
+  old ones first, so a label never sits over the wrong box after a new lineup.
 * **The sound follows the action:** it moves to a box that's clearly hotter (10 points on Pulse's 0–100) once
   the current box has had 15 s, and within 4 s to a box with a scoring chance when the one you hear has none.
 * **One scoring chance:** that box goes full screen (Select) with a short RED ZONE card, at least 20 s. Once the
   drive ends, Pulse waits 12 s more (for the score and the replay), then goes back to the boxes (Back).
   A scoring chance in another box brings the boxes back at once, with that box's sound.
 * **Two red zones at once** is the best case: both boxes stay up and you hear the hotter one.
-* **Crunch time or the two-minute drill in a box:** Pulse leaves Multiview (Back) and its normal one-game Auto
-  takes over, which goes straight to that game.
+* **Crunch time or the two-minute drill in a box:** one covered cut to that game: the cover goes up with its
+  card, Back leaves Multiview, the game is tuned, and the cover lifts once it plays.
+* **One owner of the TV:** while Multiview is up, the one-game Auto doesn't switch and doesn't replay (a replay
+  it wanted goes back in the queue for later). An urgent moment or a score cut in one of the boxes moves the
+  sound there; one in a game outside the boxes ends Multiview under that cut's own cover. Picking a game on the
+  phone does the same. Multiview never starts while a cut, its heads-up or a replay is on, nor within 60 s of the
+  last cut.
+* **No side clips** while several games are up: a playing clip is stopped before going in, and the clip box
+  checks `engine.multiview.clips_ok()` before starting one.
 * **A game ends:** after 90 s in Multiview, Pulse builds a new lineup with the next game worth a box, or goes
   back to one game if there's none.
 * **No flip-flopping:** at least 60 s on one game before Multiview, 90 s in Multiview before leaving (crunch time:
@@ -109,6 +121,7 @@ and the side you hear is picked in Multi View's own menu. So:
 | `rebuild_min_s` | 90 | A game ended: new lineup no sooner than this |
 | `max_changes_5min` | 6 | Multiview changes per 5 minutes, at most |
 | `fail_cooldown_s` | 600 | After a failed open |
+| `safe_wait_s` | 25 | Going in or out waits this long at most for a safe moment (in: then it's called off, no back-off) |
 | `settle_s`, `max_reads`, `wake_key` | 0.7, 12, "" | Screen reading and the highlight |
 | `samsung_keys`, `samsung_close_keys` | [] | The Samsung route's keys, from the field test |
 
@@ -122,5 +135,9 @@ and the side you hear is picked in Multi View's own menu. So:
 * The order of the boxes after Watch is assumed to be the order the games were added (first game top left), unless
   the boxes name their games.
 * Whether a channel link sent while Multiview is open leaves it cleanly. Pulse presses Back first to be safe.
-* While Multiview is on, Pulse's one-game Auto still keeps its own idea of "the game on", and big plays elsewhere
-  aren't queued as missed replays the same way. Coming out of Multiview, Auto picks the best game afresh.
+* While Multiview is on, the game you hear counts as "the game on screen" for replays. Plays in the other boxes
+  (seen, without sound) can still be offered as catch-up replays afterwards.
+* How YouTube TV's Back from the boxes behaves (which game plays after it) is assumed; leaving always tunes the
+  next game under the cover, so it doesn't matter for what you see, only for how long the cover stays up.
+* The grid card and the speaker mark need Pulse TV built from this branch; an older app shows a plain bumper
+  with the score lines and the gold AUDIO tag.
