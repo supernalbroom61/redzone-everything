@@ -233,6 +233,10 @@ agent:                     # the RedZone app on the stick (android/): used inste
   replay_bug: true         # "REPLAY" in the corner while a rewound play is on, gone when Pulse is back to live
   scorebug: false          # a small score strip with what's up next, always on screen
 
+first_night:               # the first real night on the stick: careful settings + data/first_night_log.txt (redzone/firstnight.py)
+  enabled: false           # the app turns this on once at its first start; off on the phone or when firetv-test passes
+  field_test_passed: false # firetv-test.bat finished with every check OK
+
 multiview:                 # several games at once (see docs/MULTIVIEW.md). Off until you turn it on (phone: "Show several games at once")
   enabled: false
   route: auto              # auto | youtubetv (YouTube TV's own Multiview on the Fire TV stick) | samsung (the TV's Multi View, blind)
@@ -280,6 +284,7 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   seek_key: KEYCODE_MEDIA_REWIND
   fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
   trust_redzone: true      # a big play that aired while you were on NFL RedZone was shown there: no catch-up
+  grades: []               # replay only plays of these highlight grades, e.g. [A]; empty = any (first night: [A])
   switch_cost_weight: 2    # a replay must beat live play by this many points per second of switch time (slow TVs replay less)
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
   reel:                    # how many replays a break gets

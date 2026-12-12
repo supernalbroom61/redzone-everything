@@ -13,6 +13,7 @@ import sys
 
 import uvicorn
 
+from redzone import firstnight
 from redzone.config import Config
 from redzone.engine import Engine
 from redzone.netaddr import phone_url
@@ -66,6 +67,8 @@ async def main() -> None:
     if _already_running(port):
         print(f"\n  Pulse is already running (it starts with Windows). Open {url} on your phone.\n")
         return
+    if firstnight.turn_on_once(cfg):
+        print("  First night: on (careful switching, a log in data\\first_night_log.txt). Turn it off in Setup.")
     engine = Engine(cfg)
     print("\n  Pulse is running.")
     print(f"  On your phone (same Wi-Fi): {url}")

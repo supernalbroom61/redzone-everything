@@ -126,7 +126,7 @@ class Config:
             except ConfigError:
                 # A broken file never takes the app down: fall back to defaults.
                 self.overrides = {}
-        self.data = _deep_merge(self.defaults, self.overrides)
+        self.data = self._compose(self.overrides)
 
     def get(self, dotted: str, default=None):
         node = self.data
@@ -163,4 +163,12 @@ class Config:
             self.history_dir.mkdir(parents=True, exist_ok=True)
             (self.history_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}.yaml").write_text(text)
         self.overrides = over
-        self.data = _deep_merge(self.defaults, over)
+        self.data = self._compose(over)
+
+    def _compose(self, over: dict) -> dict:
+        """Defaults, then the user's settings, then (while "first night" is on) its careful settings on top."""
+        data = _deep_merge(self.defaults, over)
+        if (data.get("first_night") or {}).get("enabled"):
+            from redzone.firstnight import PRESET
+            data = _deep_merge(data, PRESET)
+        return data

@@ -1,5 +1,7 @@
 # First night with RedZone: a checklist
 
+> **First real night on the Fire TV stick with a Windows PC?** Use the short checklist in [docs/FIRST_NIGHT.md](docs/FIRST_NIGHT.md).
+
 > **Windows PC and a Samsung TV, no stick?** Use [WINDOWS_SAMSUNG.md](WINDOWS_SAMSUNG.md) instead.
 
 Do **Part A** once, any time before a game night (about 45 minutes). Do **Part B** on the night, while

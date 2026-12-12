@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 from redzone import fieldtest as ftm  # noqa: E402
 from redzone import tvsetup  # noqa: E402
 from redzone.channels import PRETTY, ChannelMap  # noqa: E402
+from redzone import firstnight  # noqa: E402
 from redzone.config import Config  # noqa: E402
 from redzone.control import Controller  # noqa: E402
 
@@ -230,6 +231,17 @@ def finish(report: ftm.Report, status: str) -> None:
         say(f"  {ftm.mark(ok)} {what}" + (f" ({note})" if note else ""))
     if report.errors:
         say(f"  {len(report.errors)} step(s) had a problem (they're in the report).")
+    # Every check passed after a night was already watched carefully: "first night" can go off by itself.
+    # (Run before the first night, the test leaves it on for that night.)
+    if firstnight.field_test_passed(report.results, report.errors, status) and firstnight.night_watched(
+            DATA / firstnight.LOG_NAME):
+        try:
+            cfg = Config()
+            if firstnight.is_on(cfg):
+                cfg.update({"first_night": {"enabled": False, "field_test_passed": True}})
+                say("\nEvery check passed: \"First night\" (careful switching) is now off. Turn it back on in Setup.")
+        except Exception as e:
+            say(f"\n(Couldn't update the first-night setting: {e})")
     say("\nRestart Pulse (start-windows.bat) so it drives the stick.")
     if saved:
         say("\nSend Claude the file data\\" + REPORT_NAME + "\n")

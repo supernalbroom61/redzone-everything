@@ -319,6 +319,10 @@ class Decider:
                     value += self.cfg.get("replay.fantasy_bonus", 15) * (1.0 if e.follow.startswith("your") else 0.5)
                 m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen, why=e.why or e.follow,
                            grade=getattr(e, "grade", ""), replay_s=getattr(e, "replay_s", 0.0))
+                # replay.grades (first night: only A): plays of any other grade are never replayed.
+                grades = self.cfg.get("replay.grades") or []
+                if grades and m.grade not in grades:
+                    continue
                 if seen:
                     self.done_replays.append(m)  # eligible only as an "instant replay" when all else is dead
                 elif self._replayable(x):

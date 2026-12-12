@@ -498,6 +498,7 @@ function sharingCard() {
     ${sw("shortcuts", "Remote shortcuts", "Hold ▶❚❚ on the Fire TV remote to pause or resume Auto. Hold ⏩ to skip the game. Short presses work as usual.")}
     <div class="set-r set-r--col"><div class="t1">Heads-up before switching</div><div class="t2">A banner on the TV says where it's going. Press Back on the remote, or Stay on this phone, to stay.</div>
       ${seg([[0, "Off"], [3, "3 s"], [5, "5 s"], [8, "8 s"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 3, 5, 8].includes(heads) ? heads : 5), { act: "remote-heads", label: "Heads-up before switching" })}</div>
+    ${firstNightRow()}
     ${multiviewRow()}
     ${tvGraphicsRows()}
     <div class="set-r"><div class="grow"><div class="t1">Phone alerts</div><div class="t2">${alertsSupported() ? "When a game you care about starts and Auto isn't switching to it: tap to add it." : "This browser can't show alerts here. You'll still see the card on Now."}</div></div>
@@ -505,11 +506,27 @@ function sharingCard() {
     <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the Pulse app on a Fire TV stick (not adb). On a Samsung TV, the heads-up and Stay are on this page..</div>
   </div>`;
 }
+/* First night on the stick (first_night.enabled, redzone/firstnight.py): careful switching plus a log to send. */
+function firstNightRow() {
+  const on = cfg("first_night.enabled") === true;
+  return `<div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">First night: play it safe</div>
+      <div class="t2">Stays on each game longer, replays only must-see plays, no several-games-at-once, still cuts in for a score. Every switch is written to data\\first_night_log.txt: send that file to Claude after the night. Turns off by itself when the Fire TV test passes.</div></div>
+    <label class="switch"><input type="checkbox" data-change="first-night-toggle" ${on ? "checked" : ""} aria-label="First night: play it safe"><span></span></label></div>`;
+}
+CHANGES["first-night-toggle"] = async (el) => {
+  try {
+    const r = await api("/api/settings", { body: { changes: { first_night: { enabled: el.checked } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(el.checked ? "First night: on (careful switching)" : "First night: off (your own settings)", "ok"); vibrate(10);
+    await loadSettings(true); rerender();
+  } catch (e) { toast(e.message, "error"); }
+};
 /* Several games at once (multiview.*): YouTube TV's own Multiview on the Fire TV stick; see docs/MULTIVIEW.md. */
 function multiviewRow() {
   const on = cfg("multiview.enabled") === true;
   const mvState = (app.S && app.S.multiview) || {};
-  const note = mvState.note ? `<div class="t2 muted">Last try: ${esc(mvState.note)}</div>` : "";
+  const note = cfg("first_night.enabled") === true ? `<div class="t2 muted">Off while "First night" is on.</div>`
+    : mvState.note ? `<div class="t2 muted">Last try: ${esc(mvState.note)}</div>` : "";
   return `<div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Show several games at once</div>
       <div class="t2">When 2 to 4 games you follow are close at the same time, the TV shows them together in YouTube TV's Multiview, with the sound on the hottest one. A scoring chance goes full screen, then back. Needs YouTube TV on a Fire TV stick.</div>${note}</div>
     <label class="switch"><input type="checkbox" data-change="multiview-toggle" ${on ? "checked" : ""} aria-label="Show several games at once"><span></span></label></div>`;

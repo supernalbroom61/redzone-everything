@@ -16,6 +16,7 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from redzone import firstnight
 from redzone import bets as betlib
 from redzone import production
 from redzone import views
@@ -126,6 +127,8 @@ class Engine:
         self._suspended_focus: tuple | None = None   # (game, mode) paused for garbage time
         self._mic_used: set[tuple[str, float]] = set()
         self._replay_due = None      # the replay sent to the TV that hasn't landed yet
+        # First night on the stick: one line per switch in data/first_night_log.txt (only while it's on).
+        self.night = firstnight.NightLog(self.cfg, home / firstnight.LOG_NAME if home else None)
         self._last_mic = 0.0
 
     # ------------------------------------------------------------------ loop
@@ -1280,6 +1283,9 @@ class Engine:
                 self._replay_landed(d.replay, out)
             if out.ok and not out.dry_run and out.confirmed_at and "at" in cut:
                 self._screen_was(decided, cut["at"], (cut["at"], None), (out.confirmed_at, label))
+            self.night.switch(by="auto", frm=before, to=label if d.action == "replay" else d.target, kind=d.kind,
+                              reason=d.reason, decided=decided, out=out, replay=d.replay if due is not None else None,
+                              held=bool(held))
             self.store.switch(ts=cmd_ts, frm=before, to_game=d.target, target=target, kind=d.kind, reason=d.reason,
                               event_ts=event_ts, cmd_ts=cmd_ts, confirmed_ts=out.confirmed_at, ok=out.ok,
                               dry_run=out.dry_run,
@@ -1698,9 +1704,13 @@ class Engine:
         if replay:
             back = self._replay_cue(replay, target)
 
+        asked = time.time()
+
         def done(out):
             if replay:
                 self._replay_landed(replay, out)
+            self.night.switch(by="you", frm=self.decider.current, to=gid, kind="replay" if replay else "user",
+                              decided=asked, out=out, replay=replay)
             self.broadcast()
         self.control.submit(target, back, done,
                             show=self._show(gid, "replay" if replay else "user", replay), game=self.merger.games.get(gid))
