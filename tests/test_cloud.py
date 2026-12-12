@@ -1,4 +1,5 @@
 """The cloud server: accounts, TV sign-in, the relay, billing, and keeping subscribers apart."""
+import asyncio
 import hashlib
 import hmac
 import json
@@ -115,9 +116,20 @@ def cloud(tmp_path, monkeypatch):
     hub = Hub(tmp_path, accounts)
     with TestClient(build_cloud_app(hub, "http://testserver")) as c:
         yield c, hub
+        # Stop every subscriber's engine on its own event loop while that loop still runs: nothing of this
+        # test keeps going (or fetching) after it ends.
+        c.portal.call(_stop_tenants, hub)
     for t in hub.tenants.values():
         if t.task:
             t.task.cancel()
+
+
+async def _stop_tenants(hub):
+    loop = asyncio.get_running_loop()
+    mine = [t.task for t in hub.tenants.values() if t.task and t.task.get_loop() is loop]
+    for task in mine:
+        task.cancel()
+    await asyncio.gather(*mine, return_exceptions=True)
 
 
 def _user(client, email):

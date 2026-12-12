@@ -1,31 +1,46 @@
-import httpx
 import pytest
 
 from redzone.config import Config
 from redzone.models import GameState, League, Phase, Situation, Stoppage, Team
+from tests.netguard import NETWORK_ATTEMPTS, _current_test, _install_network_guard, _no_links
+
+_SESSION_MP = pytest.MonkeyPatch()
 
 
-LOCAL = {"127.0.0.1", "localhost", "::1", "testserver"}
+def pytest_configure(config):
+    _install_network_guard(_SESSION_MP)
+    from redzone.engine import Engine
+    _SESSION_MP.setattr(Engine, "_links_loop", _no_links)
 
 
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch):
-    """Tests never reach the internet or the home network: a real request to anywhere but this computer fails
-    the way an unreachable host does (an engine's background loops look up Prime / ESPN+ event links, the
-    cloud tests start whole engines). Tests that talk to a pretend stick or app use httpx.MockTransport."""
-    real_async, real_sync = httpx.AsyncHTTPTransport.handle_async_request, httpx.HTTPTransport.handle_request
+def pytest_unconfigure(config):
+    _SESSION_MP.undo()
 
-    async def handle_async(self, req):
-        if req.url.host not in LOCAL:
-            raise httpx.ConnectError(f"tests don't use the network ({req.url.host})", request=req)
-        return await real_async(self, req)
 
-    def handle(self, req):
-        if req.url.host not in LOCAL:
-            raise httpx.ConnectError(f"tests don't use the network ({req.url.host})", request=req)
-        return real_sync(self, req)
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    _current_test[0] = item.nodeid
+    yield
+    _current_test[0] = f"(after {item.nodeid})"
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if NETWORK_ATTEMPTS:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    if NETWORK_ATTEMPTS:
+        terminalreporter.section("tests tried to use the network", red=True)
+        for where, host, test in NETWORK_ATTEMPTS[:50]:
+            terminalreporter.line(f"{where:7} {host}  during {test}")
+        terminalreporter.line(f"{len(NETWORK_ATTEMPTS)} attempt(s) in all: the run counts as failed")
+
+
+@pytest.fixture
+def no_network():
+    """Kept for tests that ask for it by name: the guard is on for the whole run anyway."""
+    return NETWORK_ATTEMPTS
 
 
 @pytest.fixture
