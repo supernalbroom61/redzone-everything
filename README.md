@@ -53,7 +53,7 @@ the Samsung's split screen. Coming back from a highlight clip is always a quick 
 stays open behind the clip), checked on screen, with a fresh start if the TV doesn't show it. Each clip plays
 for its own length and a beat, so YouTube's end screen never sits on the TV, and a break fits as many clips
 as their real lengths allow. While your game is in its finish, a big play elsewhere pops up
-as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md).
+as a small clip **on the phone** instead of moving the TV (Setup → *Big plays on this phone*). Plans for several screens: [docs/MULTI_SCREEN.md](docs/MULTI_SCREEN.md). **Several games at once on one TV** (YouTube TV's Multiview on the Fire TV stick, opt-in: Setup → *Show several games at once*): [docs/MULTIVIEW.md](docs/MULTIVIEW.md).
 
 **The phone app has 4 tabs** ([design](docs/superpowers/specs/2026-12-11-simple-phone-design.md)):
 - **Watch**: the game on the TV, **Switch game** (put another game on the TV) and **Stay here**, what's up next and the big plays you missed.

@@ -40,10 +40,11 @@ new game is on screen before the next snap. This only changes the tuning numbers
 Mute at the start of a switch and unmute once the new game is up. The loading screen and "Who's
 watching?" then pass silently. It costs two key presses. Turn it on only if the switch noise bothers you.
 
-### 5. One-TV Multiview (needs testing)
-YouTube TV on the S90C has Multiview (2–4 games at once). There's no known link to open a chosen set of
-games. It may be reachable with remote key presses from a playing game. If it works, Pulse could switch
-to Multiview when 3+ games are close at once, instead of bouncing between them.
+### 5. One-TV Multiview (built, off until you turn it on)
+YouTube TV's Multiview (2–4 games at once) is now driven by Pulse on the Fire TV stick: it opens it when
+several games you follow are close at once, moves the sound to the hottest box, goes full screen on a lone
+scoring chance and leaves for crunch time. See [MULTIVIEW.md](MULTIVIEW.md). The Samsung's own Multi View is
+a blind backup.
 
 ## Part 2. A big game with a small highlight box
 

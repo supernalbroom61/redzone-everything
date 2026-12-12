@@ -3,18 +3,18 @@
 
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, attr, esc, num, get, arr, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, gameById, matchupWords, vibrate,
-} from "./rz-core.js?v=53";
-import { patch } from "./rz-dom.js?v=53";
-import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=53";
-import { confirmSheet, toast, openSheet, sheetById } from "./rz-sheet.js?v=53";
-import { autoMode } from "./rz-auto.js?v=53";
-import { api, act } from "./rz-api.js?v=53";
-import { loadTeams, teamList } from "./rz-detail.js?v=53";
-import { showTeams } from "./rz-games.js?v=53";
-import { alertsSupported, alertsOn } from "./rz-alerts.js?v=53";
-import { channelsCard, openRemote } from "./rz-channels.js?v=53";
-import { tvLine } from "./rz-tvsetup.js?v=53";
-import { loadFollow } from "./rz-follow.js?v=53";
+} from "./rz-core.js?v=54";
+import { patch } from "./rz-dom.js?v=54";
+import { icon, logo, leagueImg, empty, sec, screenHead, skel, seg } from "./rz-ui.js?v=54";
+import { confirmSheet, toast, openSheet, sheetById } from "./rz-sheet.js?v=54";
+import { autoMode } from "./rz-auto.js?v=54";
+import { api, act } from "./rz-api.js?v=54";
+import { loadTeams, teamList } from "./rz-detail.js?v=54";
+import { showTeams } from "./rz-games.js?v=54";
+import { alertsSupported, alertsOn } from "./rz-alerts.js?v=54";
+import { channelsCard, openRemote } from "./rz-channels.js?v=54";
+import { tvLine } from "./rz-tvsetup.js?v=54";
+import { loadFollow } from "./rz-follow.js?v=54";
 
 const ui = app.ui;
 ui.pending = ui.pending || {};
@@ -498,12 +498,30 @@ function sharingCard() {
     ${sw("shortcuts", "Remote shortcuts", "Hold ▶❚❚ on the Fire TV remote to pause or resume Auto. Hold ⏩ to skip the game. Short presses work as usual.")}
     <div class="set-r set-r--col"><div class="t1">Heads-up before switching</div><div class="t2">A banner on the TV says where it's going. Press Back on the remote, or Stay on this phone, to stay.</div>
       ${seg([[0, "Off"], [3, "3 s"], [5, "5 s"], [8, "8 s"]].map(([v, l]) => ({ v: String(v), html: esc(l) })), String([0, 3, 5, 8].includes(heads) ? heads : 5), { act: "remote-heads", label: "Heads-up before switching" })}</div>
+    ${multiviewRow()}
     ${tvGraphicsRows()}
     <div class="set-r"><div class="grow"><div class="t1">Phone alerts</div><div class="t2">${alertsSupported() ? "When a game you care about starts and Auto isn't switching to it: tap to add it." : "This browser can't show alerts here. You'll still see the card on Now."}</div></div>
       ${alertsSupported() ? (alertsOn() ? `<button class="btn btn--sm btn--ghost" data-act="alerts-off">Turn off</button>` : `<button class="btn btn--sm" data-act="alerts-on">${icon("bell")}Turn on</button>`) : ""}</div>
     <div class="t2 muted set-foot">Back off, shortcuts and the heads-up need the Pulse app on a Fire TV stick (not adb). On a Samsung TV, the heads-up and Stay are on this page..</div>
   </div>`;
 }
+/* Several games at once (multiview.*): YouTube TV's own Multiview on the Fire TV stick; see docs/MULTIVIEW.md. */
+function multiviewRow() {
+  const on = cfg("multiview.enabled") === true;
+  const mvState = (app.S && app.S.multiview) || {};
+  const note = mvState.note ? `<div class="t2 muted">Last try: ${esc(mvState.note)}</div>` : "";
+  return `<div class="set-r"><span class="ic">${icon("tv")}</span><div class="grow"><div class="t1">Show several games at once</div>
+      <div class="t2">When 2 to 4 games you follow are close at the same time, the TV shows them together in YouTube TV's Multiview, with the sound on the hottest one. A scoring chance goes full screen, then back. Needs YouTube TV on a Fire TV stick.</div>${note}</div>
+    <label class="switch"><input type="checkbox" data-change="multiview-toggle" ${on ? "checked" : ""} aria-label="Show several games at once"><span></span></label></div>`;
+}
+CHANGES["multiview-toggle"] = async (el) => {
+  try {
+    const r = await api("/api/settings", { body: { changes: { multiview: { enabled: el.checked } } } });
+    if (r && r.ok === false) { toast(r.message || "Not saved", "warn"); return; }
+    toast(el.checked ? "Several games at once: on" : "Several games at once: off", "ok"); vibrate(10);
+    await loadSettings(true); rerender();
+  } catch (e) { toast(e.message, "error"); }
+};
 /* TV graphics drawn by the Pulse app on a Fire TV / Google TV stick (agent.*); a Samsung TV can't draw over the video. */
 function tvGraphicsRows() {
   const g = (k, d) => { const v = cfg(`agent.${k}`); return v === undefined || v === null ? d : v !== false; };

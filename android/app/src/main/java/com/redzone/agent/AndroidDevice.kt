@@ -44,6 +44,7 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("packages", pk)
             .put("perms", perms())
             .put("graphics", org.json.JSONArray(Graphic.KINDS))
+            .put("features", org.json.JSONArray(listOf("ui")))
     }
 
     fun perms(): JSONObject = JSONObject()
@@ -132,6 +133,8 @@ class AndroidDevice(private val ctx: Context) : Device {
     override fun foreground(): String = ControlService.foreground
 
     override fun screenText(): String = ControlService.instance?.screenText() ?: ""
+
+    override fun uiXml(): String = ControlService.instance?.uiXml() ?: ""
 
     // --- remote control --------------------------------------------------------------
 
@@ -276,5 +279,5 @@ class AndroidDevice(private val ctx: Context) : Device {
 }
 
 object BuildConfigVersion {
-    const val NAME = "0.6.0"
+    const val NAME = "0.7.0"
 }

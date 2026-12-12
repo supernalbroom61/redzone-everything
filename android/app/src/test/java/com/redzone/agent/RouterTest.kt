@@ -19,6 +19,8 @@ class FakeDevice : Device {
     override fun playback(pkg: String?) = JSONObject().put("state", "playing").put("pkg", pkg ?: "x").put("position", 5)
     override fun foreground() = "com.amazon.firetv.youtube.tv/.Main"
     override fun screenText() = "Are you still watching? | Continue"
+    var ui = ""
+    override fun uiXml() = ui
     override fun keys(codes: List<String>): Boolean { pressed += codes; return true }
     var seekPkg: String? = "unset"
     var lived: String? = "unset"
@@ -45,6 +47,28 @@ class RouterTest {
 
     @Test fun pingNeedsNoToken() {
         assertEquals(200, router.handle(req("GET", "/ping", token = null)).status)
+    }
+
+    @Test fun screenWithPositionsForTheBrainsNavigators() {
+        assertFalse(JSONObject(router.handle(req("GET", "/ui")).body).getBoolean("ok"))   // accessibility off
+        dev.ui = UiXml.HEAD + UiXml.open("Watch in multiview", null, "id/mv", "android.widget.Button", 680, 940, 900,
+            1010, focused = true, focusable = true, clickable = true, selected = false) + UiXml.CLOSE + UiXml.TAIL
+        val r = JSONObject(router.handle(req("GET", "/ui")).body)
+        assertTrue(r.getBoolean("ok"))
+        assertTrue(r.getString("xml").contains("bounds=\"[680,940][900,1010]\""))
+        assertTrue(r.getString("xml").contains("focused=\"true\""))
+        assertEquals(401, router.handle(req("GET", "/ui", token = null)).status)
+    }
+
+    @Test fun uiXmlEscapesWhatAppsWrite() {
+        assertEquals("Tom &amp; Jerry &lt;LIVE&gt; &quot;hi&quot; x", UiXml.esc("Tom & Jerry <LIVE> \"hi\"\nx"))
+        assertEquals("", UiXml.esc(null))
+    }
+
+    @Test fun multiviewLabelsAreAGraphic() {
+        router.handle(req("POST", "/overlay", """{"kind":"multiview","boxes":[{"x":0,"y":0,"w":0.5,"h":0.5,"tag":"RED ZONE","audio":true}]}"""))
+        assertEquals(Kind.MULTIVIEW, dev.drawn.last().kind)
+        assertTrue(dev.drawn.last().boxes.single().audio)
     }
 
     @Test fun everythingElseNeedsTheToken() {
@@ -286,7 +310,7 @@ class RemoteKeysTest {
     }
 
     @Test fun appVersionIsTheOneTheBrainSees() {
-        assertEquals("0.6.0", BuildConfigVersion.NAME)
+        assertEquals("0.7.0", BuildConfigVersion.NAME)
         assertEquals(BuildConfig.VERSION_NAME, BuildConfigVersion.NAME)
     }
 }

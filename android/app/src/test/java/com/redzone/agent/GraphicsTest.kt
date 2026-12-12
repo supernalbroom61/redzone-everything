@@ -187,6 +187,43 @@ class GraphicsTest {
     }
 
     @Test fun infoListsWhatThisAppDraws() {
-        assertEquals(listOf("bumper", "live", "replay", "scorebug", "headsup", "clear"), Graphic.KINDS)
+        assertEquals(listOf("bumper", "live", "replay", "scorebug", "headsup", "multiview", "clear"), Graphic.KINDS)
+    }
+
+    private val mv = """{"kind":"multiview","boxes":[
+        {"x":0,"y":0,"w":0.5,"h":0.5,"tag":"RED ZONE","line":"WSH 1st & Goal at PHI 4","away":"WSH","home":"PHI","away_score":24,"home_score":27,"audio":true},
+        {"x":0.5,"y":0,"w":0.5,"h":0.5,"line":"BUF 2nd & 7","meta":"Q3 3:20"},
+        {"x":2,"y":-1,"w":0.01,"h":0.5},{"x":0,"y":0.5,"w":0.5,"h":0.5},{"x":0.5,"y":0.5,"w":0.5,"h":0.5},{"x":0,"y":0,"w":1,"h":1}]}"""
+
+    @Test fun multiviewLabelsParseClampedAndAtMostFour() {
+        val m = g(mv)
+        assertEquals(Kind.MULTIVIEW, m.kind)
+        assertEquals(3, m.boxes.size)        // 4 read, the slivered one dropped
+        assertTrue(m.boxes[0].audio && m.boxes[0].hasTeams)
+        assertEquals("RED ZONE", m.boxes[0].tag)
+        assertFalse(m.boxes[1].audio)
+    }
+
+    @Test fun multiviewLabelsStayUntilClearedOrTheNextCut() {
+        p.apply(g(mv))
+        p.apply(g("""{"kind":"scorebug","score":"A 1 · B 2"}"""))
+        now += 600_000
+        assertNotNull(p.frame().multiview)
+        assertNull(p.frame().scorebug)      // each box has its score: the strip steps aside
+        p.apply(g("""{"kind":"clear","what":"multiview"}"""))
+        assertNull(p.frame().multiview)
+        assertNotNull(p.frame().scorebug)
+        p.apply(g(mv))
+        p.apply(g(held))                    // a cut: leaving Multiview
+        assertNull(p.frame().multiview)
+    }
+
+    @Test fun multiviewLabelSitsInsideItsBoxAndTheSafeArea() {
+        val tl = MvBox(0.0, 0.0, 0.5, 0.5)
+        assertEquals(listOf(96, 54), MvLayout.anchor(tl, 1920, 1080, 20).toList())   // pushed in to the safe area
+        val br = MvBox(0.5, 0.5, 0.5, 0.5)
+        assertEquals(listOf(980, 560), MvLayout.anchor(br, 1920, 1080, 20).toList())
+        assertEquals(1920 - 96 - 980, MvLayout.maxWidth(br, 1920, 1080, 20))
+        assertEquals(960 - 20 - 96, MvLayout.maxWidth(tl, 1920, 1080, 20))
     }
 }

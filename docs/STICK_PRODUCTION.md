@@ -18,6 +18,7 @@ as it did before.
 | A replay (a play you missed) | The bumper reads `REPLAY · Daniels 35-yd TD to McLaurin · WSH @ PHI` while Pulse tunes the game and rewinds it. Once it's rewound, the bumper goes and a **● REPLAY** bug stays in the corner with the play and why it matters | top left |
 | Back to live | The next cut's bumper takes the REPLAY bug down. If the replay runs out first, the bug times out on its own | |
 | Always, if you turn it on (`agent.scorebug`, off by default) | **Score strip**: `WSH 24 · PHI 27`, `Q4 2:11`, `NEXT · KC @ BUF` | top right |
+| Several games at once (`multiview.enabled`, Pulse TV 0.6) | A small label on each box of YouTube TV's Multiview: score chips, situation, clock, a RED ZONE tag, and a gold AUDIO tag on the box you hear. See [MULTIVIEW.md](MULTIVIEW.md) | each box's top left |
 | Fantasy and other alerts | The plain banner, as before. It now sits at the top centre so the corners stay free | top centre |
 
 Everything stays 5% in from each edge of the screen (TV-safe area) and is sized from the screen height, so it

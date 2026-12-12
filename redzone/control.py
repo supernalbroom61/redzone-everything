@@ -250,6 +250,38 @@ class Controller:
             if on_done:
                 on_done(out)
 
+    def exclusive(self, work: Callable, on_done=None) -> None:
+        """Run something on the TV that isn't a tune (Multiview's moves: open it, move the audio box, full
+        screen, back). Same rules as submit: one thing at a time, the newest wins. work() returns a coroutine;
+        on_done gets what it returned, or (False, why) if it crashed or was cancelled."""
+        if self._task and not self._task.done():
+            self._task.cancel()
+        self.busy_until = float("inf")
+
+        async def run():
+            res = (False, "cancelled")
+            try:
+                async with self._lock:
+                    try:
+                        res = await work()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:     # never let a Multiview bug kill the app
+                        log.exception("multiview step crashed")
+                        res = (False, f"crashed: {e}")
+            finally:
+                self.busy_until = time.time() + SETTLE_S
+                if on_done:
+                    on_done(res)
+        self._task = asyncio.create_task(run())
+
+    def multiview_labels(self, boxes: list[dict]) -> None:
+        """Labels over YouTube TV's Multiview boxes (Pulse app 0.6+); fire-and-forget like graphic()."""
+        st = self.main
+        if not self.live_control or not self.graphics_on(st) or not hasattr(st, "multiview_labels"):
+            return
+        asyncio.get_running_loop().create_task(st.multiview_labels(boxes))
+
     # Typical seconds from "switch" to the new game on screen, by TV kind, until real switches teach us.
     TUNE_GUESS = {"samsung": {"youtubetv": 17.0, "prime": 13.0, "youtube": 13.0}, "agent": {}, "adb": {}}
 
