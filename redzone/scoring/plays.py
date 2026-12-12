@@ -194,6 +194,10 @@ HOCKEY_RULES: list[Rule] = [
 # --- baseball ----------------------------------------------------------------------------------
 
 def _hr(c: Ctx) -> bool:
+    # ESPN logs a homer twice: the pitch ("Pitch 1 : Ball In Play", kind hr) and the result ("Judge homered
+    # to left"). The result names it; grading the pitch too would queue the same homer twice.
+    if c.text.startswith("pitch "):
+        return False
     return c.kind == "hr" or _has(c, "homered", "home run", "grand slam")
 
 
@@ -220,9 +224,9 @@ BASEBALL_RULES: list[Rule] = [
      lambda c: c.scored and c.period >= 7 and (c.lead_change or c.tying)),
     ("bases_loaded_k", "B", 12, "bases-loaded strikeout",
      lambda c: "struck out" in c.text and all(c.g.situation.runners or (False,)) and c.period >= 6 and c.close(3)),
-    ("risp_strikeout_late", "B", 12, "strikeout with runners in scoring position",
+    ("risp_strikeout_late", "B", 12, "strikeout, RISP late",
      lambda c: "struck out" in c.text and _risp(c) and _late_close(c)),
-    ("double_play_late", "B", 12, "double play to end the threat",
+    ("double_play_late", "B", 12, "double play, late",
      lambda c: _has(c, "double play", "grounded into dp") and _late_close(c)),
     ("robbed", "B", 12, "highlight-reel catch", lambda c: _has(c, "robbed", "diving catch", "leaping catch")),
     ("steal_home", "B", 12, "steal of home", lambda c: "stole home" in c.text),

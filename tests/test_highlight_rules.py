@@ -273,3 +273,24 @@ def test_catalog_lists_every_sport():
     cat = plays.catalog()
     assert {"nfl", "nba", "nhl", "mlb", "soccer", "golf"} <= set(cat)
     assert all(r["grade"] in "ABC" and r["replay_s"] > 0 for rules in cat.values() for r in rules)
+
+
+def test_espn_logs_a_homer_twice_and_only_the_result_is_graded():
+    g = game(League.MLB, 3, None, 2, 0, half="top")
+    assert hl(g, Play("pitch", "Pitch 1 : Ball In Play", "hr", False), 0) is None
+    assert hl(g, Play("result", "Judge homered to left (412 feet).", "play_result", True), 0) == ("home_run", "A")
+
+
+def test_timeline_events_carry_the_grade_and_replay_length():
+    from redzone.decider.screen import Timeline
+    from redzone.models import Stoppage
+    tl = Timeline(League.NFL, clock=lambda: 1000.0)
+    g = game(League.NFL, 3, 500, 17, 14)
+    g.stoppage = Stoppage.NONE
+    g.recent_plays = [Play("a", "J.Hurts up the middle for 1 yard.", "rush", wallclock=900.0, yards=1, down=1, distance=10)]
+    tl.observe(g)
+    g.recent_plays = g.recent_plays + [Play("b", "J.Hurts up the middle to DAL 33 for 3 yards.", "rush",
+                                            wallclock=995.0, yards=3, down=4, distance=2)]
+    tl.observe(g)
+    ev = [e for e in tl.events if e.pid == "b"][0]
+    assert ev.big and ev.grade == "B" and ev.replay_s == 15 and ev.why == "4th-down conversion"

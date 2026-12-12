@@ -228,6 +228,34 @@ def penalty_pending(g: GameState, commentary: list[dict]) -> str | None:
     return None
 
 
+VAR_CHECK = re.compile(r"\bVAR\b", re.I)
+VAR_DONE = re.compile(r"var decision|decision (?:stands|overturned)|goal (?:confirmed|awarded|disallowed)|"
+                      r"penalty (?:confirmed|cancelled|overturned)|no penalty|no red card|play resumes", re.I)
+VAR_WINDOW_S = 150.0
+
+
+def var_check(g: GameState, commentary: list[dict]) -> str | None:
+    """A VAR check under way (the latest commentary line is about VAR, with no decision yet, in the last
+    couple of minutes of match time): what it's about, or None. "" when it doesn't say."""
+    items = sorted((c for c in commentary or [] if isinstance(c, dict)),
+                   key=lambda c: (_int(c.get("sequence")) or 0, _float(_get(c, "time", "value")) or 0))
+    if not items:
+        return None
+    last = items[-1]
+    text = str(last.get("text") or "")
+    if not VAR_CHECK.search(text) or VAR_DONE.search(text):
+        return None
+    t = _float(_get(last, "time", "value"))
+    if t is not None and g.situation.minute is not None:
+        now_s = (g.situation.minute + (g.situation.added or 0)) * 60.0
+        if t < 200 and now_s > 200:
+            t *= 60.0
+        if now_s - t > VAR_WINDOW_S:
+            return None
+    low = text.lower()
+    return next((w for w in ("penalty", "red card", "offside", "goal") if w in low), "")
+
+
 def parse_summary(comp_key: str, data: dict, now: float | None = None) -> GameState | None:
     comp = _get(data, "header", "competitions", 0) or {}
     g = _base(comp_key, comp, comp.get("id") or _get(data, "header", "id"))
@@ -247,6 +275,7 @@ def parse_summary(comp_key: str, data: dict, now: float | None = None) -> GameSt
     _cards(g)
     if g.phase == Phase.LIVE:
         g.situation.penalty_for = penalty_pending(g, data.get("commentary") or [])
+        g.situation.var_check = var_check(g, data.get("commentary") or [])
     g.venue_info = _venue(League.SOCCER, _get(data, "gameInfo", "venue"))
     g.venue = g.venue_info.get("name", "")
     return g

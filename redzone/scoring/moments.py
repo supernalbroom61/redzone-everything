@@ -154,7 +154,7 @@ def _baseball(g: GameState, c) -> list[Moment]:
 
 
 def _var(g: GameState) -> bool:
-    if g.stoppage == Stoppage.REVIEW:
+    if g.stoppage == Stoppage.REVIEW or g.situation.var_check is not None:
         return True
     lp = g.last_play
     return lp is not None and (lp.kind in ("var", "var_review") or bool(re.search(r"\bvar\b", (lp.text or "").lower())))
@@ -171,7 +171,9 @@ def _soccer(g: GameState, c) -> list[Moment]:
     if sit.penalty_for:
         out.append(Moment("penalty", f"{sit.penalty_for} penalty", lock=True))
     if _var(g):
-        out.append(Moment("var_review", "VAR check", _pts(c, "var_review"), lock=True))
+        about = g.situation.var_check
+        out.append(Moment("var_review", f"VAR check: {about}" if about else "VAR check", _pts(c, "var_review"),
+                          lock=True))
     if p == 2 and (minute >= 90 or (g.clock_s is not None and g.clock_s <= 0)):
         out.append(Moment("stoppage_time", "stoppage time"))
     if minute >= 80 and d is not None and abs(d) <= 1 and g.period_type != "SO":

@@ -197,7 +197,7 @@ Pulse also never cuts away from a red-zone drive or from the final two minutes o
 |---|---|---|
 | Penalty shootout / extra time | | |
 | Penalty coming | Penalty given, not yet taken | |
-| VAR check | Play stopped for review, or a VAR call in the feed | +15, and Pulse won't cut away |
+| VAR check | The live commentary says VAR is checking (a goal, a penalty, a red card) and there is no decision yet | +15, and Pulse won't cut away |
 | Stoppage time | 90th minute on | |
 | Level or one goal in it, late | 80th minute on, within 1 | |
 | Down to 10 | A red card | |

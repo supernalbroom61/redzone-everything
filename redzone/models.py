@@ -133,6 +133,7 @@ class Situation:
     added: int | None = None       # stoppage-time minutes (+3)
     men_down: str | None = None    # abbr of the team with fewer players (red cards)
     penalty_for: str | None = None # a penalty awarded and not yet taken
+    var_check: str | None = None   # a VAR check under way: what it's about ("goal", "penalty", "red card", "")
     # shared
     timeouts_home: int | None = None
     timeouts_away: int | None = None

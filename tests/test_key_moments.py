@@ -176,3 +176,18 @@ def test_scored_carries_key_moment_and_why(cfg, clock):
     assert s2.personal >= 18 and s2.tags[0] == "Your Kelce TD leg · goal-to-go"
     mine = Scorer(cfg, clock).score(g, Personal(my_teams={League.NFL: {"KC"}}))
     assert mine.why == "KC · goal-to-go"
+
+
+def test_soccer_commentary_spots_a_var_check(cfg):
+    from redzone.sources import soccer
+    g = game(League.SOCCER, 2, 1000, 1, 1, sit=Situation(minute=78))
+    talk = [{"sequence": 1, "time": {"value": 4600}, "text": "Goal! Arsenal 1, Chelsea 1. Saka (Arsenal)."},
+            {"sequence": 2, "time": {"value": 4660}, "text": "VAR Check: the referee is reviewing a possible penalty."}]
+    assert soccer.var_check(g, talk) == "penalty"
+    g.situation.var_check = "penalty"
+    ms = moments.moments(g, cfg)
+    assert ms[0].key == "var_review" and ms[0].label == "VAR check: penalty" and ms[0].lock
+    done = talk + [{"sequence": 3, "time": {"value": 4700}, "text": "VAR Decision: No Penalty - Arsenal."}]
+    assert soccer.var_check(g, done) is None
+    stale = [{"sequence": 1, "time": {"value": 3000}, "text": "VAR check for offside."}]
+    assert soccer.var_check(g, stale) is None
