@@ -49,7 +49,7 @@ function stickPlan() {
 }
 
 const PERM_WORDS = { overlay: "Show over other apps (for highlights and to change channels)",
-  accessibility: "Press buttons in the streaming apps", notifications: "See what's playing" };
+  accessibility: "Press buttons in the streaming apps", notifications: "See what's playing (and rewind replays to the exact second)" };
 const stickTv = (S) => tvsOf(S).find((t) => t.kind === "agent" || t.kind === "relay");
 const fmtCode = (v) => { const c = String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); return c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c; };
 

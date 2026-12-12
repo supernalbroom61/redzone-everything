@@ -279,7 +279,7 @@ async def agent_pair(ip: str, token: str) -> None:
     for role in ("youtubetv", "prime", "espn"):
         say(OK if st.packages.get(role) else WARN, f"    {role}: {st.packages.get(role) or 'not installed'}")
     labels = {"accessibility": "Accessibility (press through prompts)",
-              "notifications": "Notification access (see what's playing — needed to confirm tunes)",
+              "notifications": "Notification access (see what's playing — confirms tunes, rewinds replays exactly)",
               "overlay": "Draw over apps (fantasy banner, open games from the background)"}
     for k, label in labels.items():
         say(OK if st.perms.get(k) else BAD, f"    {label}")

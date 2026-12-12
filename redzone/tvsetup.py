@@ -159,7 +159,7 @@ AGENT_GRANTS = [
 PERM_WORDS = {
     "overlay": "Show over other apps (for highlights and to change channels)",
     "accessibility": "Press buttons in the streaming apps",
-    "notifications": "See what's playing",
+    "notifications": "See what's playing (and rewind replays to the exact second)",
 }
 
 
