@@ -406,7 +406,10 @@ class ChannelLearner:
 
     async def _learn(self, st) -> None:
         s = self.state
-        pkg = st.packages["youtubetv"]
+        pkg = st.packages.get("youtubetv")
+        if not pkg:
+            s.phase, s.message = "failed", "YouTube TV isn't installed on the stick"
+            return
         adb = await self._adb_for(st)
         await st.key("KEYCODE_WAKEUP")
         s.phase, s.message = "opening", "Opening YouTube TV's Live guide"
