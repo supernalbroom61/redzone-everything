@@ -34,6 +34,7 @@ class AgentStick:
     perms: dict[str, bool] = field(default_factory=dict)  # accessibility / notifications / overlay
     graphics: set[str] = field(default_factory=set)        # TV graphics the app draws (bumper, replay, ...)
     state: str = "unknown"         # connected | offline | unauthorized | unknown
+    version: str = ""              # the Pulse TV app's version (e.g. "0.5.0"), as it reports itself
     last_ok: float = 0.0
     kind: str = "agent"
     can_rewind: bool = True        # replays rewind the game's own live stream (never the YouTube app)
@@ -103,6 +104,7 @@ class AgentStick:
         self.name, self.os = known if known else (d.get("name") or self.model, d.get("os") or "")
         self.packages = {k: v for k, v in (d.get("packages") or {}).items() if v} or self.packages
         self.perms = d.get("perms") or {}
+        self.version = str(d.get("agent") or self.version)
         # Agent apps from before the TV graphics don't list any: they only draw the plain banner.
         self.graphics = {str(k) for k in (d.get("graphics") or []) if isinstance(k, str)}
 
