@@ -299,6 +299,12 @@ class Decider:
                 self._judged.add((gid, e.pid or e.label))
                 # Seen only if the screen showed this game from the snap to the whistle.
                 seen = self._saw(gid, air_end - play_len, air_end)
+                # RedZone whips to every score and turnover: a big play that aired while we sat on it
+                # was almost surely shown there. Replaying it is a second look, not a catch-up --
+                # except in a game that's yours (team, bet, fantasy): that one you see properly.
+                if not seen and e.big and self.cfg.get("replay.trust_redzone", True) \
+                        and x.scored.personal < self.cfg.get("decider.crunch.hold_personal", 5):
+                    seen = self._saw(REDZONE, air_end - play_len, air_end)
                 if now - e.seen > max_age:
                     continue
                 kind = e.play_kind if e.play_kind in REPLAY_BASE else ("td" if "touchdown" in e.label.lower() else

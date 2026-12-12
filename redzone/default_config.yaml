@@ -231,6 +231,7 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   instant_window_s: 900    # when everything's on a break, re-show great plays from the last 15 min
   seek_key: KEYCODE_MEDIA_REWIND
   fantasy_bonus: 15        # extra replay value for your fantasy player's play (half for your opponent's)
+  trust_redzone: true      # a big play that aired while you were on NFL RedZone was shown there: no catch-up
   seek_step_s: 10          # seconds per rewind press (measure on your stick in the Screen Lab)
   reel:                    # how many replays a break gets
     commercial_max: 2      # a regular commercial: the best one or two, best first

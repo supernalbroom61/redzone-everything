@@ -66,6 +66,7 @@ class Grade:
     scores_live: int = 0
     scores_seen: int = 0
     scores_on_redzone: int = 0
+    scores_shown: int = 0
     big: int = 0
     big_seen: int = 0
     mine: int = 0
@@ -98,7 +99,7 @@ class Grade:
                 "scores_live_pct": pct(self.scores_live, self.scores),
                 "scores_seen_pct": pct(self.scores_seen, self.scores),
                 "scores_on_redzone_pct": pct(self.scores_on_redzone, self.scores),
-                "scores_shown_pct": pct(self.scores_seen + self.scores_on_redzone, self.scores),
+                "scores_shown_pct": pct(self.scores_shown, self.scores),
                 "red_zone_snaps_live_pct": pct(self.rz_snaps_live, self.rz_snaps),
                 "big_plays_seen_pct": pct(self.big_seen, self.big),
                 "your_team_seen": f"{self.mine_seen}/{self.mine}",
@@ -151,6 +152,7 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
             g.scores_live += live
             g.scores_seen += seen
             g.scores_on_redzone += on == REDZONE
+            g.scores_shown += seen or on == REDZONE
             tag = "LIVE" if live else "replay" if seen else "RedZone" if on == REDZONE else "MISSED"
             events.append((w + lag, f"   {tag:7} {r.matchup}: {(p.get('text') or '')[:60]}"))
     by_id = {r.gid: r for r in replays}

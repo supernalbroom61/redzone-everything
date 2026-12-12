@@ -195,3 +195,19 @@ def test_leaving_a_replay_for_the_same_game_is_logged():
     bt._record(type("D", (), dict(action="switch", target="a", kind="home", reason="", replay=None))(),
                "a", 40.0, sw, watching, replayed)
     assert watching == [(10.0, "replay:a"), (40.0, "a")] and replayed == {("a", 100)}
+
+
+@pytest.mark.parametrize("personal, queued", [(0.0, False), (25.0, True)])
+def test_a_score_that_aired_on_redzone_is_not_a_catch_up(dec, clock, personal, queued):
+    # RedZone whips to every score: no need to rewind for it -- unless it's your game.
+    on(dec, clock, "a", b=10)
+    dec.decide(cands(a=10, b=10), REDZONE_TARGET)
+    clock.t += 30
+    # Already about to air: too late to chase it live.
+    dec.timelines["b"].events.append(Event(clock.t - 30, "play", "b TD", big=True, pid="td1", play_kind="td"))
+    b = Scored("b", League.NFL, 10, 10, 10, 1.0, personal, "reason b", [], False, None, None, 1.0)
+    for _ in range(3):   # the TD airs while RedZone is on screen
+        clock.t += 10
+        dec.decide(cands(a=10, b=b), REDZONE_TARGET)
+    judged = [m for m in [*dec.queue, dec.replaying, *dec.done_replays] if m and m.pid == "td1"]
+    assert len(judged) == 1 and judged[0].seen_live is not queued   # a catch-up, or only a second look
