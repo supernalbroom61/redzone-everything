@@ -2,10 +2,10 @@
    Two routes: a Fire TV / Google TV stick with the Pulse app (type the code the TV shows), or a Samsung
    with no stick (find it on the Wi-Fi, Allow on the TV). Replaces the console tests for the usual case. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=52";
-import { icon } from "./rz-ui.js?v=52";
-import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=52";
-import { api, act } from "./rz-api.js?v=52";
+import { app, ACTIONS, INPUTS, hooks, attr, esc, arr, get, vibrate } from "./rz-core.js?v=53";
+import { icon } from "./rz-ui.js?v=53";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=53";
+import { api, act } from "./rz-api.js?v=53";
 
 const st = { step: "start", found: null, busy: "", msg: "", results: [], plan: [], i: 0, asked: false, fast: false,
   kind: "", stick: null, why: "", info: null, showGet: false, code: "" };

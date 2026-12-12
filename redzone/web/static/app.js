@@ -6,24 +6,24 @@
 import {
   app, ACTIONS, CHANGES, INPUTS, hooks, store, MOCK, Q, esc, num, get, arr, gameById, nowS, fmtDur, fmtCountdown,
   installImages, reduceMotion, pairInks, markMine,
-} from "./rz-core.js?v=52";
-import { patch, flash } from "./rz-dom.js?v=52";
-import { icon } from "./rz-ui.js?v=52";
-import { startStream, act } from "./rz-api.js?v=52";
-import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=52";
-import { renderNow, countdown } from "./rz-now.js?v=52";
-import { renderLive } from "./rz-live.js?v=52";
-import { renderGames } from "./rz-games.js?v=52";
-import { renderFollow, loadFollow } from "./rz-follow.js?v=52";
-import { renderBets } from "./rz-bets.js?v=52";
-import { renderLab, loadLab } from "./rz-lab.js?v=52";
-import { renderSettings, announce } from "./rz-settings.js?v=52";
-import { loadTeams } from "./rz-detail.js?v=52";
-import { openTV, renderTV } from "./rz-tv.js?v=52";
-import { notifyNew } from "./rz-alerts.js?v=52";
-import { updatePopin } from "./rz-popin.js?v=52";
-import { checkImport, refreshChannels } from "./rz-channels.js?v=52";
-import "./rz-tvsetup.js?v=52";
+} from "./rz-core.js?v=53";
+import { patch, flash } from "./rz-dom.js?v=53";
+import { icon } from "./rz-ui.js?v=53";
+import { startStream, act } from "./rz-api.js?v=53";
+import { updateSheets, topSheet, closeSheet } from "./rz-sheet.js?v=53";
+import { renderNow, countdown } from "./rz-now.js?v=53";
+import { renderLive } from "./rz-live.js?v=53";
+import { renderGames } from "./rz-games.js?v=53";
+import { renderFollow, loadFollow } from "./rz-follow.js?v=53";
+import { renderBets } from "./rz-bets.js?v=53";
+import { renderLab, loadLab } from "./rz-lab.js?v=53";
+import { renderSettings, announce } from "./rz-settings.js?v=53";
+import { loadTeams } from "./rz-detail.js?v=53";
+import { openTV, renderTV } from "./rz-tv.js?v=53";
+import { notifyNew } from "./rz-alerts.js?v=53";
+import { updatePopin } from "./rz-popin.js?v=53";
+import { checkImport, refreshChannels } from "./rz-channels.js?v=53";
+import "./rz-tvsetup.js?v=53";
 
 const TABS = ["now", "live", "follow", "games", "bets", "settings", "lab"];
 const BAR = ["now", "live", "bets", "settings"];  // Watch · Scores · Bets · Setup: the only tabs in the bar
