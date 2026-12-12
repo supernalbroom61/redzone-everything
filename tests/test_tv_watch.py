@@ -247,3 +247,56 @@ def test_tvwatch_names_apps():
     assert app_name("com.netflix.ninja") == "Netflix"
     assert app_name("com.example.coolapp") == "Coolapp"
     assert isinstance(TvWatch, type)
+
+
+def test_the_countdown_starts_only_once_it_can_end_on_a_safe_moment(tmp_path):
+    """A play we know of will be on screen when a countdown started now would end: wait (no card, the old game
+    just plays on), then count down so 0 is the cut."""
+    async def go():
+        e, st = _engine(tmp_path)
+        now = time.time()
+        clear_at = now + 8                                   # the known play is over on screen at +8 s
+        fired = []
+        assert e.tv.hold("b", "a", lambda: fired.append(time.time()), safe=lambda: True,
+                         safe_at=lambda t: t >= clear_at)
+        assert e.tv.pending["at"] is None and st.banners == []           # no countdown yet
+        assert e.tv.pending_view()["after_play"] and e.tv.tv_game() == "a"
+        e.tv.due(now + 2)                                    # +2: a countdown would end at +7, still mid-play
+        assert e.tv.pending["at"] is None
+        e.tv.due(now + 3.5)                                  # +3.5: it would end at +8.5, after the play
+        await asyncio.sleep(0)
+        assert e.tv.pending["at"] == now + 3.5 + 5 and "Switching to" in st.banners[-1][0]
+        assert e.tv.due(now + 8.5) and fired
+    asyncio.run(go())
+
+
+def test_a_play_on_screen_when_the_countdown_ends_holds_the_card_after_this_play(tmp_path):
+    async def go():
+        e, st = _engine(tmp_path)
+        safe = {"now": True}
+        fired = []
+        e.tv.hold("b", "a", lambda: fired.append(1), safe=lambda: safe["now"], safe_at=lambda t: True)
+        at = e.tv.pending["at"]
+        safe["now"] = False                                  # a play we didn't know of is on screen at 0
+        assert not e.tv.due(at)
+        await asyncio.sleep(0)
+        assert "after this play" in st.banners[-1][0] and st.banners[-1][1]   # Back still works
+        assert not e.tv.due(at + 3) and not fired
+        safe["now"] = True
+        assert e.tv.due(at + 4) and fired == [1]
+    asyncio.run(go())
+
+
+def test_no_safe_moment_calls_the_switch_off(tmp_path):
+    async def go():
+        e, st = _engine(tmp_path)
+        off, fired = [], []
+        e.tv.hold("b", "a", lambda: fired.append(1), safe=lambda: False, safe_at=lambda t: False,
+                  call_off=lambda: off.append(1), max_wait_s=10)
+        now = time.time()
+        e.tv.due(now + 5)
+        assert e.tv.pending is not None and not off
+        e.tv.due(now + 10.5)
+        assert e.tv.pending is None and off == [1] and not fired
+        assert e.tv.stay()[0] is False                       # nothing left to call off
+    asyncio.run(go())

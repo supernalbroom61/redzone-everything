@@ -43,3 +43,45 @@ def test_timeline_prints_cuts_and_scores(capsys):
     out = capsys.readouterr().out
     assert "start ->" in out and ("LIVE" in out or "MISSED" in out)
     assert out.strip().splitlines()[-1].startswith("samsung")
+
+
+def _tv(mode, plays_at):
+    """A TV model over one game whose plays happen at these wall times (it airs them 40 s later)."""
+    from redzone.lab.backtest import TvModel
+    tv = TvModel(mode, [], sim._Settings(), feed_lag=8.0, lag=40.0, play_len=7.0, tune_s=3.0)
+    tv.plays["a"] = list(plays_at)
+    return tv
+
+
+def _d(kind="better", urgency="", action="switch"):
+    from redzone.decider.decider import Decision, State
+    return Decision(0, action, "b", "", State.WATCHING, kind=kind, urgency=urgency)
+
+
+def test_the_tv_model_counts_the_heads_up_and_the_safe_wait():
+    # A play happened at 100 s: it's on screen 133-143 s (+3 s buffer). Decided at 135 s.
+    legacy, pulse = _tv("legacy", [100]), _tv("pulse", [100])
+    assert _tv("none", [100]).cut_at(_d(), "a", 135) == 135                 # the old, optimistic model
+    assert legacy.cut_at(_d("score_cut", "cut"), "a", 135) >= 143           # the countdown, then the wait
+    assert pulse.cut_at(_d("score_cut", "cut"), "a", 135) == 135            # a score cut goes at once
+    # An ordinary cut: the countdown starts once it will end after the play, and 0 is the cut.
+    assert 143 <= pulse.cut_at(_d(), "a", 135) <= 144
+    # Urgent cuts don't count down, but never cut mid-play: a short wait, else called off.
+    assert pulse.cut_at(_d("chase", "urgent"), "a", 150) == 150
+    assert pulse.cut_at(_d("chase", "urgent"), "a", 135) is None
+    assert pulse.cut_at(_d(), None, 135) == 135                             # nothing on: nothing to ask
+
+
+def test_the_tv_model_never_cuts_anyway():
+    plays = range(0, 400, 9)                                                # play after play, no gap
+    assert _tv("pulse", plays).cut_at(_d(), "a", 200) is None
+    legacy = _tv("legacy", plays)
+    assert legacy.cut_at(_d(), "a", 200) == 200 + 5 + 25                     # the old way: cut anyway, mid-play
+
+
+def test_the_simulator_compares_tv_models(capsys):
+    sim.main(["--seed", "1", "--tv", "firestick", "--compare"])
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert [ln.split()[1] for ln in lines] == ["legacy", "pulse"]
+    for ln in lines:
+        assert '"urgent_scores_live"' in ln and '"called_off"' in ln and '"mid_play_cuts": 0' in ln

@@ -392,6 +392,7 @@ def test_stay_from_phone_and_remote_at_once(tmp_path):
 
 
 def test_a_stay_just_after_the_switch_still_counts(tmp_path):
+    """The new game came up a moment ago: within the grace window, Stay goes back (one more cut, covered)."""
     e, tv = _engine(tmp_path)
     a, b, _ = _games(e)
 
@@ -399,12 +400,48 @@ def test_a_stay_just_after_the_switch_still_counts(tmp_path):
         e.decider.current = b
         e.tv.hold(b, a, lambda: None)
         e.tv.due(e.tv.pending["at"])                   # the countdown ran out a moment ago
+        e.tv.landed(b, True)                           # ...and the new game is on
         r = e.command("stay", cmd_id="ph-4")
         assert r["ok"] and r["message"].startswith("Going back to") and e.decider.current == a
         await asyncio.sleep(0.05)
         assert any(w == "tune" for _, w, _ in tv.got)
         e.tv._stayed = None                            # a while later...
         assert e.command("stay", cmd_id="ph-5")["ok"] is False   # long after: nothing to call off
+    asyncio.run(go())
+
+
+def test_a_stay_after_the_grace_window_keeps_the_new_game(tmp_path):
+    e, tv = _engine(tmp_path)
+    a, b, _ = _games(e)
+
+    async def go():
+        e.decider.current = b
+        e.tv.hold(b, a, lambda: None)
+        e.tv.due(e.tv.pending["at"])
+        e.tv._fired["landed"] = time.time() - 10       # it's been on for a while: a Stay now would be a second cut
+        assert e.command("stay", cmd_id="ph-6")["ok"] is False
+        assert e.decider.current == b and not any(w == "tune" for _, w, _ in tv.got)
+    asyncio.run(go())
+
+
+def test_a_stay_before_the_new_channel_came_up_calls_the_tune_off_under_the_cover(tmp_path):
+    """The switch went out but the tune is still running: no second cut. The tune is replaced by one back to the
+    old game, under the same cover, and the decider is told the switch never happened (a Stay)."""
+    e, tv = _engine(tmp_path)
+    a, b, _ = _games(e)
+    sent = []
+
+    async def go():
+        e.decider.current = b
+        e.tv.hold(b, a, lambda: None)
+        e.tv.due(e.tv.pending["at"])
+        e.control._task = asyncio.get_running_loop().create_future()      # still tuning to b
+        e._act_manual = lambda gid, replay=None, kind="user": sent.append((gid, kind))
+        r = e.command("stay", cmd_id="ph-7")
+        assert r["ok"] and r["message"].startswith("Staying on") and e.decider.current == a
+        assert sent == [(a, "stay")]
+        assert e.decider.history[-1][2] == "user"                         # hands off for a bit, as with any Stay
+        e.control._task.cancel()
     asyncio.run(go())
 
 
