@@ -150,6 +150,7 @@ def test_focus_must_see_leaves_for_huge_moment(dec, clock):
 
 
 def test_ping_pong_freezes(dec, clock):
+    dec.cfg.data["decider"]["min_dwell_s"] = 45   # short enough to flip-flop in this script
     for g in "ab":
         calibrate(dec, f"youtubetv:{g}")
     start_on(dec, clock, "a", {})
@@ -514,7 +515,7 @@ def test_a_goal_line_snap_elsewhere_is_worth_going_early(dec, clock):
         dec.timeline(g, League.NFL)
     start_on(dec, clock, "a", {})
     assert dec.decide(cands(a=40, b=70)).target == "b"
-    clock.t += 25                                     # inside min_dwell (45), past chase_min_dwell (20)
+    clock.t += 25                                     # inside min_dwell, past chase_min_dwell (20)
     goal = Scored("c", League.NFL, 50, 50, 50, 1.0, 0.0, "c 3rd & goal at the 2", [], False, None, "3rd & goal", 1.0)
     assert dec.decide(cands(a=10, b=45, c=50)).action == "stay"
     d = dec.decide(cands(a=10, b=45, c=goal))

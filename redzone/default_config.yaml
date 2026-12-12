@@ -140,7 +140,7 @@ autopilot:                 # what Auto switches between (also set on the phone's
   channels: []             # only these channels (espn, fox, cbs, redzone, sundayticket, peacock...); empty = any
 
 decider:
-  min_dwell_s: 45
+  min_dwell_s: 75           # tuned in the Sunday simulator (python -m redzone.lab.sim): 45 cut away from more scores
   switch_margin: 10
   switch_cost: {youtubetv: 3, prime: 8, hdmi_flip: 1}
   max_switches_per_5min: 4

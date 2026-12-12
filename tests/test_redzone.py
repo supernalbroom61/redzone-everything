@@ -89,6 +89,7 @@ def test_redzone_switched_off_in_settings_is_never_used(dec, clock):
 
 
 def test_redzone_is_home_base_until_a_game_beats_it(dec, clock):
+    dec.cfg.data["decider"]["min_dwell_s"] = 45
     on(dec, clock, "a", b=10)
     d = dec.decide(cands(a=10, b=10), REDZONE_TARGET)                       # nothing close: RedZone
     assert d.target == REDZONE and d.kind == "better"
