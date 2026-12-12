@@ -382,7 +382,7 @@ class Decider:
                 and self._reel_count(h) >= self.cfg.get("replay.reel.commercial_max", 2)):
             return None
         pool = [m for m in self.queue if m.game_id != exclude and self._replayable(games.get(m.game_id))]
-        if allow_seen and not pool:
+        if allow_seen and not pool and self.cfg.get("replay.instant", False):   # off: never re-show a play you saw
             recent = now - self.cfg.get("replay.instant_window_s", 900)
             done_ids = {(d.game_id, d.pid) for d in self.done_replays if d.replayed}
             pool = [m for m in self.done_replays if m.seen_live and m.t >= recent

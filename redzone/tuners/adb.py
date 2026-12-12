@@ -95,6 +95,7 @@ class Stick:
     kind: str = "adb"
     reports_media = True           # `dumpsys media_session`: state, title and when the app last set it
     poll_s = 0.5                   # a dumpsys takes a few hundred ms anyway
+    last_seek: dict = field(default_factory=dict)   # the last rewind: {exact, moved_s}
     _next_retry: float = 0.0
     _backoff: float = 10.0
 
@@ -214,12 +215,19 @@ class Stick:
         for c in codes:
             await self.shell(f"input keyevent {c}", timeout=4)
 
-    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+    async def seek_back(self, seconds: float, key: str, step_s: float, package: str | None = None) -> bool:
+        """Rewind live TV with the remote's rewind key, `step_s` a press. Presses round up, so it lands just
+        before the play, never after. adb can't seek a player exactly; the Pulse TV app can (agent.py)."""
         import math
-        presses = min(60, math.ceil(seconds / step_s))
-        r = await self.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20)
+        presses = min(60, math.ceil(max(0.0, seconds) / step_s))
+        r = await self.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20) if presses else \
+            RunResult(True, "", 0.0)
         await self.key("KEYCODE_MEDIA_PLAY")
+        self.last_seek = {"exact": False, "moved_s": presses * step_s if r.ok else None}
         return r.ok
+
+    async def seek_to_live(self, package: str | None = None) -> bool:
+        return False   # no exact seek over adb: the caller re-sends the channel, which opens it live
 
     async def cec_wake(self) -> bool:
         r = await self.shell("cmd hdmi_control onetouchplay", timeout=5)

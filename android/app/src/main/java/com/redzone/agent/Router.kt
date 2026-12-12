@@ -12,7 +12,10 @@ interface Device {
     fun foreground(): String
     fun screenText(): String
     fun keys(codes: List<String>): Boolean
-    fun seekBack(seconds: Double, key: String, stepS: Double): Boolean
+    /** Rewind `seconds` before the live edge of pkg's stream (null = whatever plays): {ok, exact, moved_s}. */
+    fun seekBack(seconds: Double, key: String, stepS: Double, pkg: String? = null): JSONObject
+    /** Back to the live edge after a replay. false = can't here (the brain re-sends the channel instead). */
+    fun seekLive(pkg: String?): Boolean
     fun overlay(text: String, seconds: Double, captureBack: Boolean = false): Boolean
     /** A TV graphic (bumper, REPLAY bug, score strip, countdown; see Graphics.kt). False = can't draw now. */
     fun graphic(g: Graphic): Boolean
@@ -80,14 +83,25 @@ class Router(private val token: () -> String, private val device: Device) {
                 val codes = (0 until minOf(arr.length(), 80)).map { arr.optString(it) }
                 ok(device.keys(codes), "")
             }
-            "POST /seek_back" -> ok(device.seekBack(body.optDouble("seconds", 0.0).coerceIn(0.0, 3600.0),
-                body.optString("key", "KEYCODE_MEDIA_REWIND"), body.optDouble("step_s", 10.0).coerceIn(1.0, 60.0)), "")
+            "POST /seek_back" -> seekPkg(body) { pkg ->
+                Response.json(device.seekBack(body.optDouble("seconds", 0.0).coerceIn(0.0, 3600.0),
+                    body.optString("key", "KEYCODE_MEDIA_REWIND"), body.optDouble("step_s", 10.0).coerceIn(1.0, 60.0),
+                    pkg).put("out", "").toString())
+            }
+            "POST /seek_live" -> seekPkg(body) { pkg -> ok(device.seekLive(pkg), "") }
             "POST /overlay" -> overlay(body)
             "GET /remote_events" -> Response.json(JSONObject().put("now", System.currentTimeMillis())
                 .put("events", device.remoteEvents(r.query["since"]?.toLongOrNull() ?: 0L)).toString())
             "POST /cec_wake" -> ok(false, "apps can't send HDMI-CEC; use the TV's network remote")
             else -> Response.error(404, "no such endpoint: ${r.method} ${r.path}")
         }
+    }
+
+    /** Seeking only ever touches one of the streaming apps (no package = whichever one is playing). */
+    private fun seekPkg(body: JSONObject, go: (String?) -> Response): Response {
+        val pkg = body.optString("package").ifEmpty { null }
+        if (pkg != null && pkg !in Apps.ALLOWED) return Response.error(403, "not a streaming app this agent seeks: $pkg")
+        return go(pkg)
     }
 
     /** No kind (or "banner"): the plain text banner, as always. Otherwise a TV graphic. */

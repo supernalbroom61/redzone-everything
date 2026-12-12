@@ -53,6 +53,23 @@ class Outcome:
     dry_run: bool
     confirmed_at: float | None = None
     switch_s: float | None = None   # bumper up -> new stream playing (what the viewer waited), when measured
+    replay_s: float | None = None    # a replay: how long it plays from confirmed_at (None = not known)
+
+
+@dataclass
+class Cue:
+    """A replay: which moment of the game to land on, and for how long.
+
+    The rewind is worked out at the moment it happens, not when the switch was decided: the live edge keeps
+    moving while the channel loads, so a fixed number of seconds would land a whole tune late (3 s on a stick,
+    15 s or more on a Samsung) and miss the snap."""
+    start: float      # the real-world time to land on: the play's start minus a few seconds' lead
+    delay: float      # how far this channel's picture runs behind real life (the delay book)
+    length: float     # seconds to play from there: the lead, the play itself and a beat after it
+
+    def back_s(self, now: float) -> float:
+        """How far behind the live edge (which shows real time now - delay) that moment is."""
+        return max(0.0, (now - self.delay) - self.start)
 
 
 class Controller:
@@ -86,6 +103,8 @@ class Controller:
         self._held = None                        # the stick holding a bumper up while its stream loads
         self._cut_t0: float | None = None        # when the bumper went up for the switch in progress
         self.switch_times: deque[float] = deque(maxlen=30)   # recent bumper-up -> playing times (seconds)
+        self.replay_on: tuple[str, str | None] | None = None   # (target, game) the TV shows rewound right now
+        self._replay_s: float | None = None      # the last rewind: how long that replay plays from when it landed
 
     # --- devices -----------------------------------------------------------------
 
@@ -284,13 +303,22 @@ class Controller:
             self._learn(stick, app, res.took)
             if app == "youtubetv":
                 self._learn_code(target, ref)
+        self._replay_s = None
         if res.ok and replay_back_s:
-            await self._rewind(stick, replay_back_s)
+            self._replay_s = await self._rewind(stick, replay_back_s, stick.packages.get(app))
         return res
 
-    async def _rewind(self, stick: Stick, back_s: float) -> None:
-        await stick.seek_back(back_s, self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND"),
-                              float(self.cfg.get("replay.seek_step_s", 10)))
+    async def _rewind(self, stick: Stick, back: "float | Cue", package: str | None = None) -> float | None:
+        """Jump back to the play. Returns how long the replay should play from now: the cue's length, moved by
+        however far the rewind really went past (rewind presses round up) or short of the play."""
+        want = back.back_s(time.time()) if isinstance(back, Cue) else float(back)
+        ok = await stick.seek_back(want, self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND"),
+                                   float(self.cfg.get("replay.seek_step_s", 10)), package=package)
+        if not isinstance(back, Cue):
+            return None
+        moved = (getattr(stick, "last_seek", None) or {}).get("moved_s") if ok else None
+        extra = float(moved) - want if isinstance(moved, (int, float)) else 0.0
+        return max(4.0, back.length + extra)
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
                       may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> Outcome:
@@ -302,6 +330,10 @@ class Controller:
                    self.blocked_note if not self.allowed() else "no stick connected")
             self.on_target, self.on_game = target, self._gid(target, game)
             return Outcome(True, target, 0.0, why, True, time.time())
+        if replay_back_s is None and self.replay_on is not None and self.replay_on == (target, self._gid(target, game)):
+            out = await self._back_to_live(target, t0, show)
+            if out is not None:
+                return out
         if self.two_stick:
             out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
             if out is not None:
@@ -322,17 +354,42 @@ class Controller:
         sw = await self._cut_landed(st, show, replay_back_s, target, res.how)
         self.on_target = None if replay_back_s else target
         self.on_game = gid
-        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time(), sw)
+        self.replay_on = (target, gid) if replay_back_s else None
+        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time(), sw,
+                       replay_s=self._replay_s if replay_back_s else None)
+
+    async def _back_to_live(self, target: str, t0: float, show: dict | None) -> Outcome | None:
+        """A replay just ended and we're staying on that game: jump its player to the live edge (about a second
+        on a stick with the Pulse app) instead of re-opening the channel. None = can't here: re-open it."""
+        st = self.main
+        on, self.replay_on = self.replay_on, None
+        seek = getattr(st, "seek_to_live", None)
+        if st is None or seek is None:
+            return None
+        try:
+            ok = await seek(st.packages.get(target.partition(":")[0]))
+        except Exception as e:     # never let a seek get in the way of getting back to live
+            log.debug("seek to live failed: %s", e)
+            ok = False
+        if not ok:
+            return None
+        if show:
+            await self._cut_landed(st, show, None)    # "live": the REPLAY bug comes down
+        else:
+            await self._graphic(st, "live")
+        self.on_target, self.on_game = on
+        return Outcome(True, target, time.time() - t0, "back to live (jumped to the live edge)", False, time.time())
 
     async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None) -> Outcome | None:
         hid = self.hidden
         if hid is None:
             return None
         gid = self._gid(target, game)
-        if not (self.hidden_target == target and self.hidden_game == gid and self.hidden_ready
-                and replay_back_s is None):
+        # A replay rewinds only once it's on screen (below): rewound while hidden, the play would run unseen
+        # during the wait for a safe cut. So a hidden stick already on that game serves a replay too.
+        if not (self.hidden_target == target and self.hidden_game == gid and self.hidden_ready):
             self.hidden_target, self.hidden_game, self.hidden_ready = target, gid, False
-            res = await self._tune(hid, target, replay_back_s, game)
+            res = await self._tune(hid, target, None, game)
             if not res.ok:
                 self._blackout_check(target, res)
                 return Outcome(False, target, time.time() - t0, res.error, False)
@@ -353,7 +410,11 @@ class Controller:
             self.note = f"Two-stick mode off: couldn't switch TV input ({self.tv.last_error or 'unknown'})"
             log.warning(self.note)
             return None  # fall back to single-stick for this command
+        self._replay_s = None
+        if replay_back_s:
+            self._replay_s = await self._rewind(hid, replay_back_s, hid.packages.get(target.partition(":")[0]))
         sw = await self._cut_landed(hid, show, replay_back_s, target, "flipped")
+        self.replay_on = (target, gid) if replay_back_s else None
         if show and old is not None and old is not hid:
             await self._graphic(old, "clear", what="all")   # it goes on standby: nothing left over for next time
         old_target, old_game = self.on_target, self.on_game
@@ -361,7 +422,8 @@ class Controller:
         self.on_target = None if replay_back_s else target
         self.on_game = gid
         self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
-        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw)
+        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw,
+                       replay_s=self._replay_s if replay_back_s else None)
 
     async def _flip_to(self, stick: Stick) -> bool:
         """Make the TV show this stick. CEC one-touch-play from the stick first (no tokens needed),
@@ -419,7 +481,10 @@ class Controller:
         self._held = None
         r = show.get("replay")
         if replay_back_s and r:
-            await self._graphic(st, "replay", float(show.get("replay_s") or 30), **r)
+            # Exactly as long as the replay plays (a beat more, so it never drops off before the cut back to live,
+            # which takes it down); the engine's own guess only when the length isn't known.
+            secs = self._replay_s + 3 if isinstance(replay_back_s, Cue) and self._replay_s else show.get("replay_s")
+            await self._graphic(st, "replay", float(secs or 30), **r)
         else:
             await self._graphic(st, "live")      # also ends any REPLAY bug: we're back to live
         return sw

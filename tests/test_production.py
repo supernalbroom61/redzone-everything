@@ -153,14 +153,21 @@ class FakeAgentStick:
         self.graphics = set(graphics)
         self.packages = {"youtubetv": "com.amazon.firetv.youtube.tv"}
         self.log: list = []
+        self.exact = True          # the app seeks the player itself (False: rewind presses, like adb)
+        self.last_seek: dict = {}
 
     async def graphic(self, kind, seconds=0.0, **f):
         self.log.append(("graphic", kind, seconds, f))
         return True
 
-    async def seek_back(self, seconds, key, step_s):
+    async def seek_back(self, seconds, key, step_s, package=None):
         self.log.append(("seek_back", round(seconds)))
+        self.last_seek = {"exact": self.exact, "moved_s": seconds if self.exact else -(-seconds // step_s) * step_s}
         return True
+
+    async def seek_to_live(self, package=None):
+        self.log.append(("seek_live", package))
+        return self.exact
 
     async def cec_wake(self):
         self.log.append(("cec",))
@@ -239,10 +246,10 @@ def test_stick_replay_rewinds_the_live_stream_under_a_replay_bug(live):
     assert ("tune", "youtubetv:espn") in st.log          # the game's own channel, not a YouTube clip
     _, kind, secs, f = st.log[-1]
     assert secs == 42.0 and f["line"] == "Daniels 35-yd TD to McLaurin"
-    # Back to live afterwards: the next cut sends "live", which takes the REPLAY bug down.
+    # Back to live afterwards: the player jumps to the live edge and "live" takes the REPLAY bug down.
     st.log.clear()
     run(c.execute("youtubetv:espn", show=SHOW))
-    assert st.kinds() == ["bumper", "tune", "live"]
+    assert st.kinds() == ["seek_live", "live"]
 
 
 def test_a_failed_switch_takes_the_bumper_down(live, monkeypatch):
@@ -344,7 +351,7 @@ def test_engine_replay_on_a_stick_rewinds_with_a_replay_bug(tmp_path):
     e._act(d, "g0", {"g1": type("C", (), {"target": "youtubetv:fox"})()})
     assert e._rewinds()
     target, back, show = sent[0]
-    assert target == "youtubetv:fox" and back and back > 10      # the game's own stream, rewound
+    assert target == "youtubetv:fox" and back.back_s(time.time()) > 10      # the game's own stream, rewound
     assert show["bumper"]["title"] == "REPLAY" and show["bumper"]["line"] == "Daniels 35-yd TD to McLaurin"
     assert show["replay"] == {"title": "REPLAY", "line": "Daniels 35-yd TD to McLaurin", "meta": "WSH @ PHI",
                               "sub": "go-ahead TD"}

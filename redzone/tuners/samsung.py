@@ -109,6 +109,7 @@ class SamsungStick:
     rewind_key: str = "KEY_REWIND"  # the key that jumps back in YouTube TV (Left only pauses on the S90C)
     rewind_step_s: float = 10.0     # how far back one press goes (the test asks you)
     rewind_play: bool = True        # press Play after rewinding: YouTube TV can sit paused on the scrubber
+    last_seek: dict = field(default_factory=dict)   # the last rewind: {exact, moved_s}
     dial_origins_ok: dict = field(default_factory=dict)
     resume: bool = False            # keep other apps open behind, and going back to what an app was showing just
                                     # brings it to the front (about 3 s instead of a 15-20 s restart). Turned on by the
@@ -494,15 +495,19 @@ class SamsungStick:
         self._launched[package] = time.time()
         return RunResult(True, f"launched {style}", time.monotonic() - t0)
 
-    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+    async def seek_back(self, seconds: float, key: str, step_s: float, package: str | None = None) -> bool:
         """Jump back in the live stream with this TV's own rewind key and step (found by the switch test)."""
         step = self.rewind_step_s or step_s
-        presses = max(1, int(-(-seconds // max(step, 1))))     # round up: start just before the play
-        await self.key(*[self.rewind_key or "KEY_REWIND"] * min(presses, 18))
+        presses = min(18, max(1, int(-(-seconds // max(step, 1)))))     # round up: start just before the play
+        await self.key(*[self.rewind_key or "KEY_REWIND"] * presses)
         if self.rewind_play:
             await asyncio.sleep(0.8)
             await self.key("KEY_PLAY")
+        self.last_seek = {"exact": False, "moved_s": presses * step}
         return True
+
+    async def seek_to_live(self, package: str | None = None) -> bool:
+        return False   # the remote has no "go to live": Pulse re-opens the channel instead, as before
 
     async def cec_wake(self) -> bool:
         return False
