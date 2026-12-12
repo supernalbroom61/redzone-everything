@@ -165,6 +165,13 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
     async def state(engine: Engine = Depends(current)):
         return JSONResponse(json.loads(json.dumps(engine.snapshot(), default=str)))
 
+    @app.get("/api/clips")
+    async def clips(game_id: str | None = None, since: float = 0.0, min_grade: str = "C", limit: int = 20,
+                    engine: Engine = Depends(current)):
+        """Recent highlight clips matched to plays, newest first, and game recaps (for the phone)."""
+        grade = min_grade.upper() if min_grade.upper() in ("A", "B", "C") else "C"
+        return engine.clips.view(game_id or None, since, grade, max(1, min(100, limit)))
+
     @app.get("/api/stream")
     async def stream(request: Request, engine: Engine = Depends(current)):
         q: asyncio.Queue = asyncio.Queue()

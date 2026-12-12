@@ -1,0 +1,53 @@
+{
+ "_note": "Recorded-style sample of edge.api.brightcove.com/playback/v1/accounts/{account}/videos/{id} for an NHL goal clip; NOT a live capture.",
+ "id": "6407759344112",
+ "account_id": "6415718365001",
+ "name": "UTA@PHI: Michkov scores goal against Karel Vejmelka",
+ "description": "Matvei Michkov scores goal against Karel Vejmelka",
+ "duration": 44544,
+ "published_at": "2026-11-01T21:38:12.000Z",
+ "poster": "https://cf-images.us-east-1.prod.boltdns.net/v1/static/6415718365001/poster.jpg",
+ "sources": [
+  {
+   "type": "application/dash+xml",
+   "src": "https://manifest.prod.boltdns.net/manifest/v1/dash/live-baseurl/6415718365001/drm.mpd",
+   "key_systems": {
+    "com.widevine.alpha": {
+     "license_url": "https://manifest.prod.boltdns.net/license/v1/cenc/widevine/6415718365001/x"
+    }
+   }
+  },
+  {
+   "type": "application/x-mpegURL",
+   "src": "https://manifest.prod.boltdns.net/manifest/v1/hls/v4/clear/6415718365001/master.m3u8",
+   "ext_x_version": "4"
+  },
+  {
+   "avg_bitrate": 12000000,
+   "width": 3840,
+   "height": 2160,
+   "duration": 44544,
+   "container": "MP4",
+   "codec": "H264",
+   "src": "https://bcbolt446c5271-a.akamaihd.net/media/v1/pmp4/static/clear/6415718365001/2160.mp4"
+  },
+  {
+   "avg_bitrate": 6000000,
+   "width": 1920,
+   "height": 1080,
+   "duration": 44544,
+   "container": "MP4",
+   "codec": "H264",
+   "src": "https://bcbolt446c5271-a.akamaihd.net/media/v1/pmp4/static/clear/6415718365001/1080.mp4"
+  },
+  {
+   "avg_bitrate": 2500000,
+   "width": 1280,
+   "height": 720,
+   "duration": 44544,
+   "container": "MP4",
+   "codec": "H264",
+   "src": "https://bcbolt446c5271-a.akamaihd.net/media/v1/pmp4/static/clear/6415718365001/720.mp4"
+  }
+ ]
+}
