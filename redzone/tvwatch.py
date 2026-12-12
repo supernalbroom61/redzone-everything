@@ -206,6 +206,8 @@ class TvWatch:
         fg = (await st.foreground() or "").split("/")[0]
         if not fg or fg in IGNORE_PKGS:
             return
+        if fg in YTTV_PACKAGES:      # whoever tuned it: if YouTube TV says which channel and its code, keep them
+            await self.e.yttv.passive(st, fg, now)
         c = self.e.control
         ours = st.packages.get(c.on_app) if c.on_app else None
         on_game = (fg == ours) if ours else fg in SPORTS_PKGS

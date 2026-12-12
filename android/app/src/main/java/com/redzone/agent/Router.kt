@@ -8,7 +8,7 @@ import org.json.JSONObject
 interface Device {
     fun info(): JSONObject
     fun view(url: String, pkg: String): Pair<Boolean, String>
-    fun playback(pkg: String?): JSONObject      // {state, pkg, position}
+    fun playback(pkg: String?): JSONObject      // {state, pkg, position, title, meta}
     fun foreground(): String
     fun screenText(): String
     fun keys(codes: List<String>): Boolean

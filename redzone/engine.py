@@ -37,6 +37,7 @@ from redzone.sources.merge import Merger
 from redzone.recorder import Recorder
 from redzone.store import Store
 from redzone.tvwatch import TvWatch
+from redzone.yttv_learn import ChannelLearner
 
 log = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
@@ -74,6 +75,7 @@ class Engine:
         self._clips: dict[str, object] = {}     # play id -> its found highlight clip (TVs that can't rewind)
         self._clip_hunts: set[str] = set()      # play ids being looked for now
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
+        self.yttv = ChannelLearner(self)  # YouTube TV channel codes read off the stick (no typing)
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
         self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
@@ -1894,6 +1896,8 @@ class Engine:
         return {"channels": chs, "overrides": self.channels.overrides,
                 "sharing": {"on": self.sharing.enabled, "connected": self.sharing.active},
                 "prime": {"tonight": prime[:6], "bare": self.channels.prime_bare},
+                "learn": {**self.yttv.view(), "stick": self.control.main is not None
+                          and getattr(self.control.main, "kind", "") in ("adb", "agent", "relay")},
                 "other_tonight": {k: v[:6] for k, v in tonight.items()
                                   if k not in keys and k not in ("prime", "leaguepass", "monumental")}}
 

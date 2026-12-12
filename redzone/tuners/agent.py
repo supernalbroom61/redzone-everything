@@ -122,7 +122,7 @@ class AgentStick:
         if not d or "state" not in d:
             return {"state": "none", "pkg": None, "position": None}
         out = {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
-               "title": d.get("title")}
+               "title": d.get("title"), "meta": d.get("meta") if isinstance(d.get("meta"), dict) else {}}
         if isinstance(d.get("age_ms"), (int, float)):
             out["age_ms"] = d["age_ms"]    # ms since the app last set its playback state (Pulse TV 0.5+)
         return out

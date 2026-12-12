@@ -3,11 +3,11 @@
    Shortcuts: Space or Play/Pause pauses, N or Next skips, P or Previous goes back, F toggles full screen.
    It reads the same live state as the phone screens and re-renders on every update. */
 
-import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=52";
-import { patch } from "./rz-dom.js?v=52";
-import { icon, logo, leagueImg } from "./rz-ui.js?v=52";
-import { board } from "./rz-cards.js?v=52";
-import { act } from "./rz-api.js?v=52";
+import { app, ACTIONS, attr, esc, get, arr, num, games, gameById, nowS, fmtDur, status, teamVars } from "./rz-core.js?v=53";
+import { patch } from "./rz-dom.js?v=53";
+import { icon, logo, leagueImg } from "./rz-ui.js?v=53";
+import { board } from "./rz-cards.js?v=53";
+import { act } from "./rz-api.js?v=53";
 
 let root = null;
 let focusKey = "";

@@ -2,9 +2,9 @@
    shifts timestamps to "now", and gently simulates a live night (clocks run, scores tick,
    heat moves, the TV switches games) so every animation can be seen. ?mock=1&still=1 freezes it. */
 
-import { Q, num, nowS } from "./rz-core.js?v=52";
+import { Q, num, nowS } from "./rz-core.js?v=53";
 
-const J = (p) => fetch(`/static/${p}?v=52`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const J = (p) => fetch(`/static/${p}?v=53`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 let STATE = null, GAMES = null, TEAMS = null, ROSTERS = null, H = null;
 let lastSwitch = 0;
 let DEMO_PLAYERS = {};   // demo build: sample players to search
@@ -332,8 +332,10 @@ export async function mockApi(path, { method, body } = {}) {
     const tonight = {};
     for (const g of STATE.games || []) { const k = String((g.where && g.where.target) || "").replace(/^youtubetv:/, ""); if (k && g.phase !== "post") (tonight[k] = tonight[k] || []).push(g.matchup); }
     return { channels: copy(CHANNELS).map((c) => ({ ...c, tonight: tonight[c.key] || [] })), overrides: {},
-      prime: { tonight: (STATE.games || []).filter((g) => String((g.where && g.where.target) || "").startsWith("prime:")).map((g) => g.matchup), bare: true }, other_tonight: {} };
+      prime: { tonight: (STATE.games || []).filter((g) => String((g.where && g.where.target) || "").startsWith("prime:")).map((g) => g.matchup), bare: true }, other_tonight: {},
+      learn: { stick: true, running: false, learned: [], last: {} } };
   }
+  if (path === "/api/channels/learn") return { ok: false, message: "Connect your Fire TV stick first (Setup → TV)" };
   if (path === "/api/remote") return { ok: true, message: "" };
   if (path === "/api/tv/find") { await new Promise((r) => setTimeout(r, 600)); return { ok: true, found: [{ ip: "192.168.1.60", name: "Living room TV", model: "QN55S90C", power: "on", paired: false }] }; }
   if (path === "/api/tv/pair") { await new Promise((r) => setTimeout(r, 800)); return { ok: true, name: "Living room TV", apps: ["youtubetv", "prime"], message: "Paired with Living room TV" }; }

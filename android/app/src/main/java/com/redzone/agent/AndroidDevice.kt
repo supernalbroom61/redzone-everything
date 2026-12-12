@@ -104,8 +104,15 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("note", if (notificationsOn()) "" else "notification access is off")
         val st = c.playbackState
         val title = c.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+        // Every text field the app publishes (artist, subtitle, media id...): the brain reads the channel and
+        // its watch code from these to learn YouTube TV channels (redzone/yttv_learn.py).
+        val meta = JSONObject()
+        try {
+            c.metadata?.let { md -> for (k in md.keySet()) md.getText(k)?.let { meta.put(k, it.toString().take(300)) } }
+        } catch (e: Exception) { /* a field that isn't text */ }
         val out = JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
             .put("position", st?.position ?: JSONObject.NULL).put("title", title ?: JSONObject.NULL)
+            .put("meta", meta)
         // How long ago the app last set its playback state: a fresh one after a link means the new stream.
         if (st != null && st.lastPositionUpdateTime > 0) {
             out.put("age_ms", (SystemClock.elapsedRealtime() - st.lastPositionUpdateTime).coerceAtLeast(0L))
