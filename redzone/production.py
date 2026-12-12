@@ -142,3 +142,12 @@ def scorebug(g: GameState | None, nxt: GameState | None = None) -> dict | None:
 def fallback_text(d: dict) -> str:
     """One line, for anything that only reads text (logs, an older agent app)."""
     return " · ".join(x for x in (d.get("title"), d.get("line"), d.get("meta")) if x)
+
+
+def multiview_card(games: list) -> dict:
+    """The cover card while Pulse builds YouTube TV's Multiview: no words, just a small grid (as many cells
+    as boxes) and each game's score chips in team colors. A stick that can't draw it shows a plain
+    bumper with the score lines instead."""
+    chips = [teams(g) for g in games if g is not None]
+    return {"icon": "grid", "cells": len(games), "games": [c for c in chips if c],
+            "title": "", "line": "  ".join(score(g) for g in games if g is not None)[:80]}

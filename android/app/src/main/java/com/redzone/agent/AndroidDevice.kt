@@ -303,9 +303,10 @@ class AndroidDevice(private val ctx: Context) : Device {
     }
 }
 
-/** Draws a BannerIcon (Graphics.kt) at `px` square, in one colour. */
-class BannerIconDrawable(private val icon: BannerIcon, private val px: Int, color: Int) :
+/** Draws a BannerIcon or any icon's shapes (Graphics.kt) at `px` square, in one colour. */
+class BannerIconDrawable(private val shapes: List<IconShape>, private val px: Int, color: Int) :
     android.graphics.drawable.Drawable() {
+    constructor(icon: BannerIcon, px: Int, color: Int) : this(icon.shapes(), px, color)
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color; style = android.graphics.Paint.Style.FILL
     }
@@ -320,7 +321,8 @@ class BannerIconDrawable(private val icon: BannerIcon, private val px: Int, colo
         line.strokeWidth = 2f * k
         canvas.save()
         canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
-        for (s in icon.shapes()) when (s) {
+        for (s in shapes) when (s) {
+            is IconShape.Block -> canvas.drawRect(s.l * k, s.t * k, s.r * k, s.b * k, fill)
             is IconShape.Outline -> canvas.drawRoundRect(s.l * k, s.t * k, s.r * k, s.b * k, s.radius * k, s.radius * k, line)
             is IconShape.Dot -> canvas.drawCircle(s.cx * k, s.cy * k, s.r * k, fill)
             is IconShape.Triangle -> canvas.drawPath(android.graphics.Path().apply {

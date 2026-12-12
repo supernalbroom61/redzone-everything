@@ -30,7 +30,7 @@ from redzone.scoring import plays as highlight_rules
 from redzone.scoring import players as bigplayers
 from redzone.scoring.importance import close_late
 from redzone.control import MAX_SAFE_WAIT_S, NO_SAFE_MOMENT, Controller, Cue
-from redzone.decider.decider import REDZONE, TUNE_SLACK_S, Candidate, Decider, FocusMode, Missed
+from redzone.decider.decider import REDZONE, TUNE_SLACK_S, Candidate, Decider, Decision, FocusMode, Missed
 from redzone.decider.screen import AFTER_PLAY_BUFFER_S, PLAY_LEN_S, DelayBook, leave_gate
 from redzone.multiview import Multiview
 from redzone.models import COLLEGE, GameState, League, Phase
@@ -961,6 +961,9 @@ class Engine:
                 self.decider.replay_until = max(self.decider.replay_until, now + 2.0)
         self.decider.clip_mode = not self._rewinds()   # a Samsung replays found clips, not live TV rewound
         d = self.decider.decide(cands, rz if rz and self.channel_ok(rz) else None)
+        mv_owns, prep = self.multiview.tick(cands), None
+        if mv_owns:
+            d, prep = self._multiview_holds(d, before, cands)
         self.last_decision = d
         self._prefetch_clips()
         changed = d.reason != self._last_logged_reason or d.action != "stay"
@@ -968,7 +971,9 @@ class Engine:
             self.store.decision(d)
             self._last_logged_reason = d.reason
         self._check_popins()
-        if self.multiview.tick(cands):
+        if mv_owns and prep is not None:
+            self._act(d, before, cands, prep=prep)    # an urgent cut ends Multiview under its own cover
+        elif mv_owns:
             pass   # several games are on screen: Multiview has the TV, the one-game switch waits
         elif d.action in ("switch", "replay") and d.target:
             self._act(d, before, cands)
@@ -981,6 +986,26 @@ class Engine:
                                   "now" if gid == self.decider.current else "")
                                  for gid, s in self.scored.items() if s.raw > 0])
         return changed
+
+    def _multiview_holds(self, d, before, cands):
+        """Multiview has the TV: one owner at a time. The one-game Auto's switches and replays are called off
+        (the decider takes them back as if never decided: a replay goes back in the queue), except an urgent or
+        score cut: to a game in the boxes, that box gets the sound; elsewhere, Multiview ends and the cut goes,
+        leaving Multiview under the cut's own cover. Returns (the decision to act on, the leave step or None)."""
+        if d.action not in ("switch", "replay") or not d.target:
+            return d, None
+        mv = self.multiview
+        urgent = d.action == "switch" and getattr(d, "urgency", "") in ("cut", "urgent")
+        if urgent and not mv.busy and mv.owns_tv:
+            if d.target in mv.director.games and d.kind != "crunch" and mv.hear(d.target):
+                pass        # the box gets the sound; the one-game switch is called off below
+            else:
+                prep = mv.hand_over(f"{d.reason} (leaving several games)")
+                return d, prep or (lambda: asyncio.sleep(0))
+        dec = self.decider
+        decided = dec.history[-1][0] if dec.history else time.time()
+        dec.call_off(before, d.target, decided)
+        return Decision(d.at, "stay", before, "several games on screen", d.state), None
 
     AUTO_GROUPS = ("fantasy", "myteams", "bets", "nfl", "ncaaf", "nba", "nhl", "ncaa", "golf", "soccer", "mlb")
 
@@ -1270,7 +1295,7 @@ class Engine:
             self.broadcast()
         asyncio.create_task(run())
 
-    def _act(self, d, before, cands) -> None:
+    def _act(self, d, before, cands, prep=None) -> None:
         if d.action == "replay" and d.replay and not self._rewinds():
             self._play_highlight(d.replay)
             return
@@ -1333,11 +1358,12 @@ class Engine:
         def go(wait_s: float = 0.0):
             # A score cut leaves the play on screen on purpose: no check. Every other cut checks once more right
             # before the cover goes up (and two sticks before their flip): never in the middle of a play.
-            may_cut = None if urgency == "cut" else (lambda: self.safe_to_leave(before))
+            # Leaving Multiview (prep) has no single game to wait on and can't be called off half way.
+            may_cut = None if urgency == "cut" or prep is not None else (lambda: self.safe_to_leave(before))
             self.control.submit(target, back, done, may_cut=may_cut,
                                 show=self._show(d.target, d.kind, d.replay if d.action == "replay" else None),
                                 game=self.merger.games.get(d.target), wait_safe=may_cut is not None,
-                                max_wait_s=wait_s, on_cover=cover)
+                                max_wait_s=wait_s, on_cover=cover, prep=prep)
             if due is not None:
                 due["task"] = self.control._task
         if due is not None:
@@ -1345,7 +1371,7 @@ class Engine:
             self._replay_due = due      # until it lands, the decider's own timer can't end it (decide())
         # Leaving a replay is no time to ask "stay?": staying would leave the TV on old footage. Go live now.
         # Urgent cuts don't ask either: the score won't wait for a countdown. The cover still goes up.
-        if self.control.replay_on is not None or urgency == "cut":
+        if self.control.replay_on is not None or urgency == "cut" or prep is not None:
             go()
             return
         if urgency == "urgent":
@@ -1770,7 +1796,9 @@ class Engine:
             self.night.switch(by="you", frm=self.decider.current, to=gid, kind="replay" if replay else "user",
                               decided=asked, out=out, replay=replay)
             self.broadcast()
-        self.control.submit(target, back, done,
+        # You picked a game while several were on screen: Multiview ends, left under this cut's cover.
+        prep = self.multiview.hand_over("you picked a game")
+        self.control.submit(target, back, done, prep=prep,
                             show=self._show(gid, "replay" if replay else kind, replay), game=self.merger.games.get(gid))
 
     def _calibrate(self) -> tuple[bool, str]:
