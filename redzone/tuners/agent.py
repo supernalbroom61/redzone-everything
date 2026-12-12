@@ -119,7 +119,7 @@ class AgentStick:
         if not d or "state" not in d:
             return {"state": "none", "pkg": None, "position": None}
         return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
-                "title": d.get("title")}
+                "title": d.get("title"), "meta": d.get("meta") if isinstance(d.get("meta"), dict) else {}}
 
     async def foreground(self) -> str:
         d = await self._call("GET", "/foreground", timeout=4)

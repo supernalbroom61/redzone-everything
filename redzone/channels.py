@@ -112,6 +112,7 @@ class ChannelMap:
         self.st_codes: list[str] = []          # YouTube TV codes of "NFL Sunday Ticket 1..16" (fixed)
         self.link_notes: dict[str, str] = {}   # game_id -> "blacked out here" etc.
         self.custom: dict[str, str] = {}       # channel key -> name, for channels you added yourself (c-...)
+        self.scan_log: dict = {}               # the last "Learn my channels" run on the stick (yttv_learn.py)
         self.load()
 
     def load(self) -> None:
@@ -131,6 +132,7 @@ class ChannelMap:
             self.code_how = d.get("code_how", {})
             self.confirmed = d.get("confirmed", {})
             self.shared_sent = d.get("shared_sent", {})
+            self.scan_log = d.get("scan_log", {})
             PRETTY.update(self.custom)
         self.load_shared()
 
@@ -151,7 +153,8 @@ class ChannelMap:
                                    "st_slots": self.st_slots, "espn_ids": self.espn_ids,
                                    "st_codes": self.st_codes, "custom": self.custom,
                                    "code_how": self.code_how, "confirmed": self.confirmed,
-                                   "shared_sent": self.shared_sent, "saved": time.time()}, indent=1))
+                                   "shared_sent": self.shared_sent, "scan_log": self.scan_log,
+                                   "saved": time.time()}, indent=1))
         tmp.replace(self.path)
 
     # --- user input -----------------------------------------------------------

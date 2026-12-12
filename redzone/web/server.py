@@ -321,6 +321,17 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
         engine.channels.remove(str(body.get("channel", "")))
         return {"ok": True, "message": "Link removed"}
 
+    @app.get("/api/channels/learn")
+    async def learn_status(engine: Engine = Depends(current)):
+        return {"ok": True, **engine.yttv.view()}
+
+    @app.post("/api/channels/learn")
+    async def learn_channels(body: dict, engine: Engine = Depends(current)):
+        """Learn every YouTube TV channel code from the YouTube TV app on the stick (stop: true to stop)."""
+        ok, msg = engine.yttv.stop() if body.get("stop") else engine.yttv.start("phone")
+        engine.broadcast()
+        return {**engine.yttv.view(), "ok": ok, "message": msg}
+
     @app.post("/api/channels/import")
     async def import_channels(body: dict, engine: Engine = Depends(current)):
         """Links grabbed from the YouTube TV guide on a computer. save=false: just match and show them."""
@@ -519,6 +530,7 @@ def build_app(engine: Engine | None = None, resolve: Callable[[Request], Awaitab
                 await tv.overlay("Pulse is connected", 6)
             except Exception:   # a banner is a nicety; pairing worked
                 pass
+        engine.yttv.first_pair(st.host)     # once ever: learn the YouTube TV channels by itself
         engine.broadcast()
         rep = tvsetup.stick_report(tv or st)
         return {"ok": True, **rep, "message": f"Connected to {rep['name']}"}

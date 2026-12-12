@@ -106,8 +106,15 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("note", if (notificationsOn()) "" else "notification access is off")
         val st = c.playbackState
         val title = c.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+        // Every text field the app publishes (artist, subtitle, media id...): the brain reads the channel and
+        // its watch code from these to learn YouTube TV channels (redzone/yttv_learn.py).
+        val meta = JSONObject()
+        try {
+            c.metadata?.let { md -> for (k in md.keySet()) md.getText(k)?.let { meta.put(k, it.toString().take(300)) } }
+        } catch (e: Exception) { /* a field that isn't text */ }
         return JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
             .put("position", st?.position ?: JSONObject.NULL).put("title", title ?: JSONObject.NULL)
+            .put("meta", meta)
     }
 
     override fun foreground(): String = ControlService.foreground
