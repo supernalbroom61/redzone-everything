@@ -59,7 +59,7 @@ YTTV_PACKAGES = ["com.amazon.firetv.youtube.tv", "com.google.android.youtube.tvu
 PRIME_PACKAGES = ["com.amazon.firebat", "com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom",
                   "com.amazon.avod"]
 YOUTUBE_PACKAGES = ["com.amazon.firetv.youtube", "com.google.android.youtube.tv"]
-PEACOCK_PACKAGES = ["com.peacocktv.peacockandroid", "com.peacock.peacockfiretv"]
+PEACOCK_PACKAGES = ["com.peacock.peacockfiretv", "com.peacocktv.peacockandroid", "com.peacock.firetv"]
 PARAMOUNT_PACKAGES = ["com.cbs.ott", "com.cbs.app", "com.cbs.tve"]
 APPLETV_PACKAGES = ["com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"]
 ESPN_PACKAGES = ["com.espn.gtv", "com.espn.score_center", "com.espn.androidtv", "com.espn.espnplus"]
@@ -172,6 +172,9 @@ class Stick:
                 hit = next((p for p in sorted(installed) if "espn" in p), None)
             if hit:
                 self.packages[role] = hit
+        from redzone.tuners.services import find_packages   # the other streaming apps (Netflix, Max, NFL+...)
+        for role, hit in find_packages(installed).items():
+            self.packages.setdefault(role, hit)
 
     # --- playback ground truth ---------------------------------------------------
 
@@ -222,8 +225,10 @@ class Stick:
         return f"HDMI{m.group(1) or m.group(2)}"
 
     async def key(self, *codes: str) -> None:
-        for c in codes:
-            await self.shell(f"input keyevent {c}", timeout=4)
+        """Press keys in order. Several go in one adb call (one round trip), each its own `input` so the app
+        has a moment to move focus between them."""
+        if codes:
+            await self.shell("; ".join(f"input keyevent {c}" for c in codes), timeout=4 + 1.5 * len(codes))
 
     async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
         import math
