@@ -181,7 +181,7 @@ def test_espn_remembers_which_link_format_played():
     st.kind = "samsung"                              # can't read its screen: blind prompts after the link
     t = tuner("espn")
 
-    async def confirm(stick, pkg, steps, game=None):
+    async def confirm(stick, pkg, steps, seen=None, game=None):
         return stick.views[-1].startswith("https://www.espn.com/")
     t._confirm = confirm
     pid = "1f2e3d4c-0000-1111-2222-333344445555"

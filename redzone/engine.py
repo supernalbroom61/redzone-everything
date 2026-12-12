@@ -25,7 +25,7 @@ from redzone.sharing import ChannelSharing
 from redzone.highlights import HighlightFinder
 from redzone.scoring.importance import close_late
 from redzone.control import Controller, Cue
-from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
+from redzone.decider.decider import REDZONE, TUNE_SLACK_S, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
 from redzone.models import COLLEGE, GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
@@ -109,6 +109,7 @@ class Engine:
         self.fantasy_feed: deque = deque(maxlen=30)   # (time, game_id, label): your players' recent plays
         self._suspended_focus: tuple | None = None   # (game, mode) paused for garbage time
         self._mic_used: set[tuple[str, float]] = set()
+        self._replay_due = None      # the replay sent to the TV that hasn't landed yet
         self._last_mic = 0.0
 
     # ------------------------------------------------------------------ loop
@@ -854,6 +855,12 @@ class Engine:
         before = self.decider.current
         self.decider.user.off_channel = off
         rz = self._redzone_target(st, dry)
+        due = self._replay_due
+        if due is not None and self.decider.replaying is due["m"]:
+            task, p = due["task"], self.tv.pending
+            if (task is not None and not task.done()) or (task is None and p is not None and p["submit"] is due["go"]):
+                # The replay's switch hasn't landed yet (heads-up, a slow tune): its end is set when it does.
+                self.decider.replay_until = max(self.decider.replay_until, now + 2.0)
         self.decider.clip_mode = not self._rewinds()   # a Samsung replays found clips, not live TV rewound
         d = self.decider.decide(cands, rz if rz and self.channel_ok(rz) else None)
         self.last_decision = d
@@ -863,11 +870,11 @@ class Engine:
             self.store.decision(d)
             self._last_logged_reason = d.reason
         self._check_popins()
-        self._scorebug()
         if d.action in ("switch", "replay") and d.target:
             self._act(d, before, cands)
         else:
             self._preload_standby(cands)
+        self._scorebug()          # after the switch is under way: a heads-up keeps the old game's score up
         if time.time() - self._last_snapshot > 60:
             self._last_snapshot = time.time()
             self.store.snapshot([(time.time(), gid, s.league.value, s.score, s.moment, s.reason,
@@ -1176,10 +1183,19 @@ class Engine:
             back = self._replay_cue(d.replay, target)
         cmd_ts = time.time()
         event_ts = d.replay.t if d.replay else None
+        dec = self.decider
+        decided = dec.history[-1][0] if dec.history else cmd_ts    # when the decider took the TV off `before`
+        label = "replay" if d.action == "replay" else d.target
+        cut: dict = {}
+        due = {"m": d.replay, "task": None} if d.action == "replay" and d.replay else None
 
         def done(out):
-            if d.action == "replay" and d.replay:
+            if due is not None:
+                if self._replay_due is due:
+                    self._replay_due = None
                 self._replay_landed(d.replay, out)
+            if out.ok and not out.dry_run and out.confirmed_at and "at" in cut:
+                self._screen_was(decided, cut["at"], (cut["at"], None), (out.confirmed_at, label))
             self.store.switch(ts=cmd_ts, frm=before, to_game=d.target, target=target, kind=d.kind, reason=d.reason,
                               event_ts=event_ts, cmd_ts=cmd_ts, confirmed_ts=out.confirmed_at, ok=out.ok,
                               dry_run=out.dry_run,
@@ -1188,12 +1204,38 @@ class Engine:
                 self.decider.note_error()
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
             self.broadcast()
+
         def go():
+            cut["at"] = now = time.time()
+            if held:     # the heads-up kept `before` on screen until now: the cut (and its black) starts here
+                cost = dec._cost(target) if hasattr(dec, "_cost") else 5.0
+                self._screen_was(decided, now, (now, None), (now + cost + TUNE_SLACK_S, label))
             self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before),
                                 show=self._show(d.target, d.kind, d.replay if d.action == "replay" else None),
                                 game=self.merger.games.get(d.target))
-        if not self.tv.hold(d.target, before, go):
+            if due is not None:
+                due["task"] = self.control._task
+        if due is not None:
+            due["go"] = go
+            self._replay_due = due      # until it lands, the decider's own timer can't end it (decide())
+        # Leaving a replay is no time to ask "stay?": staying would leave the TV on old footage. Go live now.
+        held = self.control.replay_on is None and self.tv.hold(d.target, before, go)
+        if held:
+            self._screen_was(decided, decided, (decided, before))
+        else:
             go()
+
+    def _screen_was(self, decided: float, since: float, *entries) -> None:
+        """Tell the decider what the screen really showed from `since` on. It assumes a cut starts the moment it
+        decides and takes the usual time; a heads-up keeps the old game on (you SEE its plays: never replay them)
+        and the stick says when the new stream really played. Only while no newer decision has come since."""
+        dec = self.decider
+        log_ = getattr(dec, "_screen_log", None)
+        if log_ is None or not dec.history or dec.history[-1][0] != decided:
+            return
+        keep = [x for x in log_ if x[0] < since]
+        log_.clear()
+        log_.extend(keep + list(entries))
 
     def _restore_delays(self) -> None:
         """Each channel's delay from earlier nights ("I just saw it" taps, the mic): replays land right from
@@ -1268,7 +1310,9 @@ class Engine:
         if self.cfg.get("agent.scorebug", False) and self.control.live_control and self.control.graphics_on():
             d = self.last_decision
             nxt = self.merger.games.get(getattr(d, "want", None) or "") if d else None
-            want = production.scorebug(self.merger.games.get(self.decider.current or ""), nxt)
+            # The game on screen: during a heads-up that's still the one we're leaving.
+            on = self.tv.pending["before"] if self.tv.pending else self.decider.current
+            want = production.scorebug(self.merger.games.get(on or ""), nxt)
         last, at = self._scorebug_sent
         if want == last and (want is None or time.time() - at < 60):
             return

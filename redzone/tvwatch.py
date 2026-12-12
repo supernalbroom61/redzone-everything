@@ -102,7 +102,10 @@ class TvWatch:
         if not p:
             return False, "Nothing to call off"
         self.pending = None
-        self.e.decider.cancel_switch(p["before"])
+        dec = self.e.decider
+        if dec.replaying is not None and dec.replaying.game_id == p["game_id"]:
+            dec.replaying, dec.replay_until = None, 0.0     # the replay it announced is off too, not "playing" unseen
+        dec.cancel_switch(p["before"])
         name = self.e._name(p["before"])
         self._banner(f"Staying on {name}", 4)
         self.e.broadcast()

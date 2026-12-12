@@ -327,6 +327,18 @@ class Controller:
             self._replay_s = await self._rewind(stick, replay_back_s, stick.packages.get(app))
         return res
 
+    def _showing(self, target: str, game=None) -> bool:
+        """The TV is on this game's stream already (live, or rewound for a replay just now)."""
+        gid = self._gid(target, game)
+        return (self.on_target == target and self.on_game == gid) or self.replay_on == (target, gid)
+
+    async def _replay_here(self, stick: Stick, target: str, back: "float | Cue") -> TuneResult:
+        """A replay of the game already on screen: rewind its stream under the cover, no second tune (re-sending
+        the same channel would only sit through a reload for nothing)."""
+        app = target.partition(":")[0]
+        self._replay_s = await self._rewind(stick, back, stick.packages.get(app))
+        return TuneResult(True, target, 0.0, ["already on it: rewound in place"], how="rewound in place")
+
     async def _rewind(self, stick: Stick, back: "float | Cue", package: str | None = None) -> float | None:
         """Jump back to the play. Returns how long the replay should play from now: the cue's length, moved by
         however far the rewind really went past (rewind presses round up) or short of the play."""
@@ -353,7 +365,7 @@ class Controller:
             out = await self._back_to_live(target, t0, show)
             if out is not None:
                 return out
-        if self.two_stick:
+        if self.two_stick and not (replay_back_s and self._showing(target, game)):
             out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
             if out is not None:
                 return out
@@ -364,8 +376,11 @@ class Controller:
         if self.on_target == target and self.on_game == gid and replay_back_s is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
         st = self.main
-        await self._show_cut(st, show)
-        res = await self._tune(st, target, replay_back_s, game)
+        await self._show_cut(st, show, target)
+        if replay_back_s and self._showing(target, game):
+            res = await self._replay_here(st, target, replay_back_s)
+        else:
+            res = await self._tune(st, target, replay_back_s, game)
         if not res.ok:
             await self._cut_failed(st, show)
             self._blackout_check(target, res)
@@ -422,7 +437,7 @@ class Controller:
         if may_cut is not None and not may_cut():
             return Outcome(False, target, time.time() - t0, "no safe moment to cut — kept the current game", False)
         old = self.main
-        await self._show_cut(hid, show)     # drawn on the stick that's about to be on screen
+        await self._show_cut(hid, show, target)     # drawn on the stick that's about to be on screen
         if not await self._flip_to(hid):
             await self._cut_failed(hid, show)
             self.two_stick_ok = False
@@ -474,15 +489,22 @@ class Controller:
             return
         asyncio.get_running_loop().create_task(self._graphic(st, kind, seconds, **fields))
 
-    async def _show_cut(self, st, show: dict | None) -> None:
+    # How long the cover may stay up waiting for the stream (the app keeps it at most 60 s). YouTube TV's two links
+    # take 30 s at worst; another streaming app can spend up to a minute finding the game on its screen, and a
+    # cover that drops halfway shows the menus being worked through.
+    HOLD_S = {"youtubetv": 45.0}
+    HOLD_MAX_S = 60.0
+
+    async def _show_cut(self, st, show: dict | None, target: str = "") -> None:
         """The bumper goes up BEFORE the switch and stays (covering the picture: no black, no loading screen, no
         "Who's watching") until the new stream plays. The switch time is measured from here."""
         self._cut_t0 = time.monotonic()
         b = (show or {}).get("bumper")
         if not b or not self.graphics_on(st):
             return
+        hold_s = self.HOLD_S.get((target or "").partition(":")[0], self.HOLD_MAX_S)
         if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 3.0)), hold=True,
-                               hold_s=45, dim=bool(self.cfg.get("agent.dim", True)), **b):
+                               hold_s=hold_s, dim=bool(self.cfg.get("agent.dim", True)), **b):
             self._held = st
 
     async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None, target: str = "",
