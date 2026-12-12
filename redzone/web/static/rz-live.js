@@ -1,27 +1,25 @@
-/* Pulse — Scores: everything besides running the TV, on one page. Fantasy, a short list of your bets (the Bets tab has the rest),
-   big plays, live games, top players, Fantasy Premier League and your sports. The full Bets and Games
-   screens open from here (with a Back button). */
+/* Pulse — Scores, top to bottom: the main players in the game on TV, your fantasy team, big plays, live games,
+   Fantasy Premier League and your sports. Bets live on their own tab. The full Games screen opens from here. */
 
-import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=54";
-import { patch } from "./rz-dom.js?v=54";
-import { sec, screenHead, skel, logo, icon } from "./rz-ui.js?v=54";
-import { fantasyCard, fplCard } from "./rz-cards.js?v=54";
-import { homeSports, fantasyBoard, betsBlock, bigPlays, topPlayers } from "./rz-home.js?v=54";
+import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=55";
+import { patch } from "./rz-dom.js?v=55";
+import { sec, screenHead, skel, logo, icon, avatar } from "./rz-ui.js?v=55";
+import { fantasyCard, fplCard } from "./rz-cards.js?v=55";
+import { homeSports, fantasyBoard, bigPlays } from "./rz-home.js?v=55";
 
 export function renderLive(root) {
   const S = app.S;
   if (!S) { patch(root, `${screenHead("Scores", "")}${skel("card", 3)}`); return; }
   const liveN = games().filter((g) => g.phase === "live").length;
   const html = [
-    screenHead("Scores", liveN ? `<span style="color:var(--live-ink)">${liveN} live</span> · fantasy, bets and big plays` : "Fantasy, bets and big plays"),
+    screenHead("Scores", liveN ? `<span style="color:var(--live-ink)">${liveN} live</span> · players, fantasy and big plays` : "Players, fantasy and big plays"),
+    onTvPlayers(S),
     !S.fantasy || S.fantasy.error ? `<button class="w-follow" data-act="open-fantasy" data-key="sc-fan">${icon("users")}<span class="grow"><small>Fantasy</small><b>Connect your fantasy team</b><small>${esc(S.fantasy && S.fantasy.error ? S.fantasy.error : "Sleeper or ESPN: see your points here and their plays on the TV")}</small></span><span class="w-follow-c">Connect</span></button>` : "",
+    S.fantasy && !S.fantasy.error ? `<div data-key="fantasy">${sec("Your fantasy team", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
     fantasyBoard(S),
-    S.fantasy ? `<div data-key="fantasy">${sec(arr(get(S, "fantasy.boards")).length > 1 ? "Teams you follow" : "Fantasy points", { key: "sec-fantasy", live: !!(S.fantasy.has_matchup !== false && S.fantasy.me) })}${fantasyCard(S.fantasy)}</div>` : "",
-    betsBlock(S),
-    bigPlays(S),
-    liveGames(),
-    topPlayers(S),
     S.fpl && (arr(S.fpl.players).some((x) => x.playing) || S.fpl.error) ? `<div data-key="fpl-wrap">${sec("Fantasy Premier League", { key: "sec-fpl", live: true })}${fplCard(S.fpl)}</div>` : "",
+    bigPlays(S, 4),
+    liveGames(),
     homeSports(S),
     `<div style="height:16px"></div>`,
   ].join("");
@@ -43,4 +41,38 @@ function liveGames() {
   const more = all.length > shown.length ? `<button class="hs-link" data-go="games">All games</button>` : "";
   return `${sec(live.length ? "Live games" : "Later today", { n: live.length || later.length, key: "sec-sg", live: !!live.length, aside: more })}
     <div class="card rows" data-key="sg" data-flip>${shown.map(row).join("")}</div>`;
+}
+
+/* The main players in the game on TV: its stat leaders, then your own players in it (fantasy starters you
+   have, players you follow) that aren't leaders already. One tidy list, yours marked in gold. */
+const lc = (x) => String(x || "").toLowerCase();
+function onTvPlayers(S) {
+  const g = S.now && S.now.id ? S.now : null;      // the game on the TV right now
+  if (!g || g.phase !== "live") return "";
+  const ab = (t) => lc(t && typeof t === "object" ? t.abbr : t);
+  const teams = new Set([ab(g.away), ab(g.home)]);
+  const starters = arr(get(S, "fantasy.starters")).filter((p) => teams.has(lc(p.team)));
+  const followed = new Set(arr(app.follow).filter((x) => x.kind === "player").map((x) => lc(x.name)));
+  const mineFan = new Map(starters.filter((p) => p.mine).map((p) => [lc(p.name), p]));
+  const isMine = (n) => mineFan.has(lc(n)) || followed.has(lc(n));
+  const leaders = arr(g.leaders).slice(0, 6);
+  const shown = new Set(leaders.map((l) => lc(l.name)));
+  const pts = (p) => (p && Number.isFinite(num(p.points, NaN)) ? `${num(p.points).toFixed(1)} pts` : "");
+  const rows = leaders.map((l) => {
+    const fan = mineFan.get(lc(l.name));
+    return row({ name: l.name, headshot: l.headshot, sub: `${l.team} · ${l.label}`, stat: l.stat, right: pts(fan), mine: isMine(l.name) });
+  });
+  for (const p of starters) {
+    if (!p.mine || shown.has(lc(p.name))) continue;
+    rows.push(row({ name: p.name, sub: `${p.team} · ${p.pos || ""} · fantasy`,
+      stat: p.proj != null ? `proj ${num(p.proj).toFixed(1)}` : "", right: pts(p), mine: true }));
+  }
+  if (!rows.length) return "";
+  return `${sec(`On TV · ${g.matchup}`, { key: "sec-ontv", live: true })}<div class="card fl-list bp" data-key="ontv">${rows.join("")}</div>`;
+  function row(r) {
+    return `<button class="bp-row ${r.mine ? "mine" : ""}" data-act="open-game" data-gid="${attr(g.id)}">${avatar({ name: r.name, headshot: r.headshot }, { size: 40 })}
+      <div class="grow"><div class="bp-top"><b class="t1 ell">${esc(r.name)}</b>${r.mine ? `<span class="bp-tag k-mine">Yours</span>` : ""}</div>
+        <div class="t2 muted ell">${esc(r.sub)}</div>${r.stat ? `<div class="bp-txt">${esc(r.stat)}</div>` : ""}</div>
+      ${r.right ? `<b class="ontv-pts">${esc(r.right)}</b>` : ""}</button>`;
+  }
 }

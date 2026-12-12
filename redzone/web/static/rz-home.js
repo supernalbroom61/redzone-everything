@@ -4,12 +4,12 @@
    with Must watch / Auto / Skip. Fantasy: which of your teams, and which starters, to follow.
    Plus a short list of your bets, with a link to the Bets tab. */
 
-import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=54";
-import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=54";
-import { toast, confirmSheet } from "./rz-sheet.js?v=54";
-import { api } from "./rz-api.js?v=54";
-import { row, gameRow, loadFollow } from "./rz-follow.js?v=54";
-import { loadTeams, teamList } from "./rz-detail.js?v=54";
+import { app, ACTIONS, CHANGES, INPUTS, hooks, attr, esc, get, arr, num, games, phase, store, vibrate, fmtAgo } from "./rz-core.js?v=55";
+import { icon, leagueImg, sec, logo, avatar } from "./rz-ui.js?v=55";
+import { toast, confirmSheet } from "./rz-sheet.js?v=55";
+import { api } from "./rz-api.js?v=55";
+import { row, gameRow, loadFollow } from "./rz-follow.js?v=55";
+import { loadTeams, teamList } from "./rz-detail.js?v=55";
 
 const ui = app.ui;
 ui.hq = ui.hq || {};       // search text per sport
@@ -334,8 +334,8 @@ export function fantasyBoard(S) {
 const KIND_TAG = { td: "TD", goal: "Goal", penalty_goal: "Goal", hr: "HR", turnover: "Turnover", red_card: "Red card", fg: "FG" };
 const followedNames = () => new Set([...arr(app.follow).filter((x) => x.kind === "player").map((x) => x.name),
   ...arr(get(app.S, "fantasy.starters")).filter((p) => p.mine).map((p) => p.name)].map((n) => String(n).toLowerCase()));
-export function bigPlays(S) {
-  const list = arr(S.big_plays).slice(0, 6);
+export function bigPlays(S, max = 6) {
+  const list = arr(S.big_plays).slice(0, max);
   if (!list.length) return "";
   return `${sec("Big plays", { n: list.length, key: "bp-sec", live: true })}<div class="card fl-list bp" data-key="bp">${list.map((b) => {
     const mine = !!b.mine;
