@@ -208,7 +208,7 @@ async def run(ft: ftm.FieldTest) -> None:
     else:
         rep.section("Prime Video home screen")
         rep.add("Prime Video isn't installed on the stick")
-    await ft.step("Other streaming apps", lambda: ftm.other_apps(ft, adb), 75)
+    await ft.step("Other streaming apps", lambda: ftm.other_apps(ft, adb), 180)
     if a:
         await ft.step(f"Back to YouTube TV on {PRETTY.get(a, a)}",
                       lambda: go(f"youtubetv:{a}", f"YouTube TV on {PRETTY.get(a, a.upper())}"), 90)

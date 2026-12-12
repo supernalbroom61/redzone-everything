@@ -1,5 +1,5 @@
 @echo off
-rem Find the Fire TV stick and switch it the way Auto does. TV on, on the stick's input.
+rem Fire TV field test (about 6 minutes): tries everything on the stick, writes data\firetv_report.txt. TV on, on the stick's input.
 cd /d "%~dp0"
 if not exist requirements.txt (
   echo.

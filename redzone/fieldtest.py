@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from redzone import yttv_learn
-from redzone.tuners import prime_nav
+from redzone.tuners import prime_nav, services
 from redzone.tuners.tuners import STALE_S, TUNERS
 
 # ------------------------------------------------------------------------------------------ redaction
@@ -166,7 +166,7 @@ class Report:
         self.errors.append(f"[{where}] {what}")
 
     def text(self) -> str:
-        out = [f"Pulse · Fire TV field test report", f"started {self.started} · {self.status}", "",
+        out = ["Pulse · Fire TV field test report", f"started {self.started} · {self.status}", "",
                "SUMMARY"]
         for what, ok, note in self.results:
             out.append(f"  {mark(ok)} {what}" + (f"  ({note})" if note else ""))
@@ -411,7 +411,9 @@ async def channel_learning(ft: FieldTest, st, adb, pkg: str, expected: str, key:
         timeout=10), 3000)
     rep.block("player intent", await shell(adb, f"dumpsys activity activities | grep -A3 -E '{pkg}' | "
                                                 "grep -m8 -E 'dat=|Intent'", timeout=8), 1500)
-    rep.block("player screen", ui_summary(await ui_dump(adb)), 4000)
+    t0 = time.monotonic()
+    xml = await ui_dump(adb)
+    rep.block(f"player screen (uiautomator dump took {time.monotonic() - t0:.1f}s)", ui_summary(xml), 4000)
     await st.key("KEYCODE_DPAD_DOWN")       # shows the player bar on most apps (never pauses)
     await asyncio.sleep(1.5)
     rep.block("player screen with its bar showing", ui_summary(await ui_dump(adb)), 4000)
@@ -421,7 +423,9 @@ async def channel_learning(ft: FieldTest, st, adb, pkg: str, expected: str, key:
     r = await st.view(yttv_learn.GUIDE_URL, pkg)
     rep.add(f"opened {yttv_learn.GUIDE_URL}: {'ok' if r.ok else 'failed'} {r.out[:160]!r}")
     await asyncio.sleep(6)
+    t0 = time.monotonic()
     xml = await ui_dump(adb)
+    rep.add(f"guide uiautomator dump took {time.monotonic() - t0:.1f}s")
     text = prime_nav.screen_text(prime_nav.parse_ui(xml)) or await st.screen_text()
     keys = yttv_learn.guide_keys(text, custom)
     rep.add(f"channels readable on screen: {', '.join(keys) or 'none'}")
@@ -444,7 +448,9 @@ async def prime_home(ft: FieldTest, adb, pkg: str) -> None:
     opened = await prime_nav.open_app(adb, pkg)
     rep.add(f"opened Prime ({pkg}): {opened}")
     await asyncio.sleep(8)
+    t0 = time.monotonic()
     xml = await ui_dump(adb)
+    rep.add(f"uiautomator dump took {time.monotonic() - t0:.1f}s")
     nodes = prime_nav.parse_ui(xml)
     tab = prime_nav.find_tab(nodes, set())
     rep.add(f"tabs found: {tab[0] if tab else 'none'} · LIVE on screen: {'live' in prime_nav.screen_text(nodes)}")
@@ -460,25 +466,37 @@ async def prime_home(ft: FieldTest, adb, pkg: str) -> None:
                f"{len(nodes)} views, focus {'seen' if f0 else 'not seen'}")
 
 
-async def other_apps(ft: FieldTest, adb, roles: tuple[str, ...] = ("espn", "peacock", "paramount", "appletv"),
-                     wait_s: float = 7.0, most: int = 3) -> None:
-    """Open the other streaming apps that are installed and read their first screen (for future navigators)."""
+STREAMING_WORDS = ("peacock", "cbs", "paramount", "espn", "nfl", "wbd", "hbo", "max", "fox", "netflix", "apple")
+
+
+async def other_apps(ft: FieldTest, adb, wait_s: float = 7.0, most: int = 8) -> None:
+    """The streaming apps on the stick (`pm list packages`), and each installed service app's home screen as
+    uiautomator sees it, with how long the dump took (for the screen navigators; they replace the hand-made
+    screens in tests/fixtures/service_ui). Prime and YouTube TV have their own steps. Then Home."""
     rep = ft.report
-    pk = getattr(adb, "packages", {}) or {}
-    todo = [(r, pk[r]) for r in roles if pk.get(r)][:most]
-    if not todo:
-        rep.add("no other streaming apps installed")
-        return
-    for role, pkg in todo:
+    out = await shell(adb, "pm list packages", timeout=10)
+    installed = set(re.findall(r"package:([\w.]+)", out))
+    streaming = sorted(p for p in installed if any(w in p.lower() for w in STREAMING_WORDS))
+    rep.block("streaming apps installed (pm list packages)", "\n".join(streaming) or "(none)", 2000)
+    found = services.find_packages(installed)
+    todo = [(k, p) for k, p in found.items() if k != "prime"][:most]
+    rep.add("service apps to open: " + (", ".join(f"{k} ({p})" for k, p in todo) or "none installed"))
+    for key, pkg in todo:
         try:
             ok = await prime_nav.open_app(adb, pkg)
+            if not ok:
+                rep.add(f"{key} ({pkg}): couldn't open it")
+                continue
             await asyncio.sleep(wait_s)
-            rep.add(f"{role} ({pkg}): opened={ok} · on screen {await adb.foreground() or '?'}")
+            t0 = time.monotonic()
             xml = await ui_dump(adb)
-            rep.block(f"{role} first screen", ui_summary(xml, 30), 2500)
-            rep.result(f"{role}: first screen readable", bool(prime_nav.parse_ui(xml)) or None)
+            took = time.monotonic() - t0
+            rep.add(f"{key} ({pkg}): on screen {await adb.foreground() or '?'} · uiautomator dump took {took:.1f}s")
+            rep.block(f"{key} home screen", ui_summary(xml, 40), 3000)
+            rep.result(f"{key}: home screen readable", bool(prime_nav.parse_ui(xml)) or None, f"dump {took:.1f}s")
         except Exception as e:      # one app's trouble doesn't stop the others
-            rep.add(f"{role}: {type(e).__name__}: {e}")
-            rep.error(f"other apps: {role}", f"{type(e).__name__}: {e}")
-    await adb.key("KEYCODE_HOME")
-
+            rep.add(f"{key}: {type(e).__name__}: {e}")
+            rep.error(f"other apps: {key}", f"{type(e).__name__}: {e}")
+        finally:
+            with contextlib.suppress(Exception):
+                await adb.key("KEYCODE_HOME")

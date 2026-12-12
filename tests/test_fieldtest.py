@@ -163,12 +163,15 @@ class FakeAdb:
         self.packages = packages or {"youtubetv": YT, "prime": "com.amazon.firebat"}
         self.keys = []
         self.fail_open = set(fail_open)
+        self.installed = list(self.packages.values()) + ["com.android.settings"]
 
     async def shell(self, cmd, timeout=8.0):
         if cmd.startswith("pidof"):
             return RunResult(True, self.pids.pop(0) if self.pids else "", 0.0)
         if cmd.startswith("dumpsys media_session"):
             return RunResult(True, DUMPSYS, 0.0)
+        if cmd == "pm list packages":
+            return RunResult(True, "".join(f"package:{p}\n" for p in self.installed), 0.0)
         if cmd.startswith("monkey"):
             pkg = cmd.split()[2]
             if pkg in self.fail_open:
@@ -225,7 +228,7 @@ class FakeAgent:
         return True
 
     async def seek_back(self, seconds, key, step_s, package=None):
-        self.last_seek = {"exact": self.exact, "moved_s": 30.0 if self.exact else 30.0}
+        self.last_seek = {"exact": self.exact, "moved_s": 30.0}
         return True
 
     async def seek_to_live(self, package=None):
@@ -273,15 +276,17 @@ async def test_replays_on_a_stick_that_cant_go_live(tmp_path, monkeypatch):
 async def test_prime_home_and_one_broken_app_doesnt_stop_the_others(tmp_path, monkeypatch):
     monkeypatch.setattr(ftm.asyncio, "sleep", _fast_sleep)
     r = report(tmp_path)
-    adb = FakeAdb(packages={"prime": "com.amazon.firebat", "espn": "com.espn.gtv", "peacock": "com.peacocktv.x"},
-                  fail_open={"com.espn.gtv"})
+    adb = FakeAdb(packages={"prime": "com.amazon.firebat", "espn": "com.espn.gtv",
+                            "peacock": "com.peacocktv.peacockandroid"}, fail_open={"com.espn.gtv"})
     ft = ftm.FieldTest(r, ask_fn=answers("y"), say_fn=lambda s: None)
     await ft.step("Prime", lambda: ftm.prime_home(ft, adb, "com.amazon.firebat"), 10)
     await ft.step("Others", lambda: ftm.other_apps(ft, adb, wait_s=0), 10)
     text = r.text()
     assert "Prime home screen" in text and "focus before Down" in text
-    assert "espn: OSError: adb dropped" in text and "peacock first screen" in text
-    assert adb.keys[-1] == "KEYCODE_HOME"
+    assert "espn: OSError: adb dropped" in text and "peacock home screen" in text
+    assert "uiautomator dump took" in text and "com.peacocktv.peacockandroid" in text
+    assert "com.android.settings" not in text.split("streaming apps installed")[1].split("service apps")[0]
+    assert adb.keys.count("KEYCODE_HOME") == 2          # Home after each app, even the broken one
 
 
 async def test_channel_learning_writes_what_the_stick_exposes(tmp_path, monkeypatch):
