@@ -363,7 +363,7 @@ class Multiview:
         if act is not None:
             self._do(act)
         self._labels()
-        return self.owns_tv
+        return self.owns_tv or self.busy      # leaving takes a moment too: the one-game switch waits for it
 
     def _leave(self, why: str) -> None:
         self.director.mode, self.director.games, self.director.full = "single", (), None
@@ -394,6 +394,9 @@ class Multiview:
         def done(ok_why):
             self.busy = False
             ok, why = ok_why if isinstance(ok_why, tuple) else (bool(ok_why), "")
+            if act.kind == "exit":
+                # Auto kept deciding while the TV was busy: make its next decision a real switch again.
+                self.engine.decider.current = None
             if not ok and act.kind in ("open", "rebuild"):
                 self.director.failed(why or "couldn't open Multiview")
                 self.engine.decider.current = None
@@ -466,7 +469,7 @@ class Multiview:
         d = self.director
         ctl = self.engine.control
         want = None
-        if (self.enabled and d.mode == "multi" and self.cfg.get("multiview.labels", True)
+        if (self.enabled and d.mode == "multi" and not self.busy and self.cfg.get("multiview.labels", True)
                 and ctl.live_control and ctl.graphics_on() and "multiview" in (getattr(ctl.main, "graphics", ()) or ())):
             want = boxes_for(d.games, self.engine.merger.games.get, d.audio, self._rects(d.games))
         last, at = self._labels_sent

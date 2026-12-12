@@ -538,3 +538,56 @@ def test_engine_needs_youtube_tv_on_a_stick_for_its_route(tmp_path):
     e, gs = _engine(tmp_path, st)
     assert e.multiview.route() == ""
     assert not e.multiview.tick(cands_for(gs))
+
+
+def test_engine_leaving_presses_back_and_auto_tunes_afresh(tmp_path):
+    st = FakeMvStick(games4())
+    e, gs = _engine(tmp_path, st)
+    st.screen, st.in_mv, st.playing = "multi", gs, True
+    d = e.multiview.director
+    d.mode, d.games, d.audio, d.since = "multi", ("0", "1"), "0", time.time() - 100
+    hot = cands_for(gs)
+    hot["1"] = Candidate(Sc(crunch=True), "youtubetv:ch1")
+
+    async def go():
+        assert e.multiview.tick(hot)                       # busy leaving: nothing else touches the TV
+        e.decider.current = "0"                            # Auto "decided" meanwhile, without the TV
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if not e.multiview.busy:
+                break
+        return e.multiview.tick(hot)
+    assert not run(go())
+    assert st.screen == "player" and e.decider.current is None and e.control.on_target is None
+
+
+def test_the_phone_toggle_is_a_checked_setting(tmp_path):
+    import pytest
+    from redzone.config import ConfigError
+    cfg = Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h")
+    cfg.update({"multiview": {"enabled": True}})
+    assert cfg.get("multiview.enabled") is True
+    with pytest.raises(ConfigError):
+        cfg.update({"multiview": {"max_games": 6}})
+    with pytest.raises(ConfigError):
+        cfg.update({"multiview": {"samsung_keys": "KEY_MULTI_VIEW"}})
+
+
+def test_exclusive_steps_take_turns_with_switches(tmp_path):
+    from redzone import control as ctl
+    from redzone.channels import ChannelMap
+    cfg = Config(user_path=tmp_path / "c.yaml", history_dir=tmp_path / "h")
+    c = ctl.Controller(cfg, ChannelMap(tmp_path / "ch.json"))
+    got = []
+
+    async def slow():
+        await asyncio.sleep(5)
+        return True, ""
+
+    async def go():
+        c.exclusive(slow, got.append)
+        await asyncio.sleep(0.01)
+        c.exclusive(lambda: asyncio.sleep(0, result=(True, "second")), got.append)   # the newest wins
+        await asyncio.sleep(0.05)
+    run(go())
+    assert got == [(False, "cancelled"), (True, "second")]
