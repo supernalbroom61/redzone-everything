@@ -30,7 +30,11 @@ class FakeDevice : Device {
     }
     override fun seekLive(pkg: String?): Boolean { lived = pkg; return pkg != null }
     var captured = false
-    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; banners++; return true }
+    var icon: BannerIcon? = null
+    var bannerText = ""
+    override fun overlay(text: String, seconds: Double, captureBack: Boolean, icon: BannerIcon?): Boolean {
+        captured = captureBack; banners++; this.icon = icon; bannerText = text; return true
+    }
     var waited = -1L
     override fun remoteEvents(since: Long, waitMs: Long): org.json.JSONArray {
         waited = waitMs
@@ -120,6 +124,19 @@ class RouterTest {
         router.handle(req("POST", "/overlay", """{"text":"Switching in 5s","seconds":5,"capture_back":true}"""))
         assertTrue(dev.captured)
         assertEquals(0L, dev.waited)                     // no wait asked: answer at once (as before)
+    }
+
+    @Test fun aBannerCanCarryADrawnIcon() {
+        router.handle(req("POST", "/overlay", """{"text":"Auto-switching paused","seconds":3,"icon":"phone"}"""))
+        assertEquals(BannerIcon.PHONE, dev.icon)
+        assertEquals("Auto-switching paused", dev.bannerText)
+        router.handle(req("POST", "/overlay", """{"text":"Staying on WSH","seconds":4,"icon":"remote"}"""))
+        assertEquals(BannerIcon.REMOTE, dev.icon)
+        // No icon, or one this app doesn't know: just the text.
+        router.handle(req("POST", "/overlay", """{"text":"hi","seconds":3}"""))
+        assertEquals(null, dev.icon)
+        router.handle(req("POST", "/overlay", """{"text":"hi","seconds":3,"icon":"fireworks"}"""))
+        assertEquals(null, dev.icon)
     }
 
     @Test fun remoteEventsCanWaitForAPress() {

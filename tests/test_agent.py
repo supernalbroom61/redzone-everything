@@ -110,6 +110,12 @@ def test_remote_events_and_back_capture_banner():
         assert seen["since"] == "4000" and now == 5000 and ev == [{"t": 4990, "key": "BACK", "long": False, "captured": True}]
         assert await st.overlay("Switching in 5s", 5, capture_back=True)
         assert seen["overlay"]["capture_back"] is True
+        assert "icon" not in seen["overlay"]
+        assert await st.overlay("Auto-switching paused", 3, icon="phone")     # drawn by the app, no emoji
+        assert seen["overlay"]["icon"] == "phone" and seen["overlay"]["text"] == "Auto-switching paused"
+        assert await st.overlay("hi", 3, icon="fireworks") and "icon" not in seen["overlay"]
+        assert await st.overlay("🏈 your WR: 34-yd catch · CIN @ BAL", 6)          # emoji may be boxes on the stick
+        assert seen["overlay"]["text"] == "your WR: 34-yd catch · CIN @ BAL"
 
         def old(req):   # an agent app from before remote events
             return httpx.Response(404, text="no such endpoint")

@@ -274,3 +274,41 @@ object Cut {
     /** A held, covering bumper: answer the brain only once the cover is up, so the cut happens behind it. */
     fun waitsForCover(g: Graphic): Boolean = g.kind == Kind.BUMPER && g.hold && g.dim
 }
+
+/**
+ * The small picture drawn by a plain banner, so the room sees who did what: "phone" (done on the phone),
+ * "remote" (done with the TV remote), "auto" (Auto did it). Drawn with lines and dots, not an emoji: the
+ * stick's fonts may show an emoji as an empty box. Shapes are on a 24 x 24 grid; AndroidDevice scales them.
+ */
+enum class BannerIcon {
+    PHONE, REMOTE, AUTO;
+
+    fun shapes(): List<IconShape> = when (this) {
+        // A phone: rounded outline, a home dot at the bottom.
+        PHONE -> listOf(IconShape.Outline(6f, 2f, 18f, 22f, 3f), IconShape.Dot(12f, 18.5f, 1.4f))
+        // A TV remote: a tall narrow outline, the big round button, two small buttons below it.
+        REMOTE -> listOf(IconShape.Outline(8f, 1f, 16f, 23f, 4f), IconShape.Dot(12f, 7f, 2.2f),
+            IconShape.Dot(12f, 13f, 1.2f), IconShape.Dot(12f, 17f, 1.2f))
+        // Auto: two arrows forward, like a fast-forward button.
+        AUTO -> listOf(IconShape.Triangle(3f, 6f, 12f, 12f, 3f, 18f), IconShape.Triangle(12f, 6f, 21f, 12f, 12f, 18f))
+    }
+
+    companion object {
+        /** null = no picture (an empty or unknown name): the banner is just its text. */
+        fun parse(s: String?): BannerIcon? = when (s?.trim()?.lowercase()) {
+            "phone" -> PHONE
+            "remote" -> REMOTE
+            "auto" -> AUTO
+            else -> null
+        }
+    }
+}
+
+sealed class IconShape {
+    /** A rounded rectangle drawn as a line (not filled). */
+    data class Outline(val l: Float, val t: Float, val r: Float, val b: Float, val radius: Float) : IconShape()
+    /** A filled circle. */
+    data class Dot(val cx: Float, val cy: Float, val r: Float) : IconShape()
+    /** A filled triangle. */
+    data class Triangle(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val x3: Float, val y3: Float) : IconShape()
+}

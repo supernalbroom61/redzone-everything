@@ -12,6 +12,7 @@ token (shown on the TV when you open the app). Add it with `scripts/doctor.py --
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -21,6 +22,14 @@ from redzone.tuners.adb import MODELS, RunResult
 
 log = logging.getLogger(__name__)
 PORT = 8779
+BANNER_ICONS = ("phone", "remote", "auto")   # small pictures the Pulse TV app draws by a banner (no emoji)
+# Emoji and dingbats (🏈 📱 ⚽ ▶ ❚ ...): the stick's fonts may draw them as empty boxes, so banners leave them out.
+_NO_TV_GLYPHS = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u25A0-\u25FF\uFE0F\u200D]")
+
+
+def tv_text(text: str) -> str:
+    """A banner's words as the TV can draw them: no emoji, no doubled spaces."""
+    return re.sub(r"\s{2,}", " ", _NO_TV_GLYPHS.sub("", str(text))).strip()
 
 
 @dataclass
@@ -179,7 +188,10 @@ class AgentStick:
                       **fields) -> bool:
         """A banner over the video. capture_back: while it shows, Back is kept from the app and reported.
         kind (e.g. "headsup"): draw it as that TV graphic instead, if this app has it; else the plain banner."""
-        body = {"text": text, "seconds": seconds, "capture_back": capture_back}
+        body = {"text": tv_text(text), "seconds": seconds, "capture_back": capture_back}
+        icon = fields.pop("icon", "")
+        if icon in BANNER_ICONS:      # the small picture by a plain banner (phone / remote / auto)
+            body["icon"] = icon
         if kind and kind in self.graphics:
             body.update(_fields(fields), kind=kind)
         d = await self._call("POST", "/overlay", json=body, timeout=4)

@@ -134,7 +134,7 @@ class TvWatch:
         self._stayed = (now, p["before"])
         dec.cancel_switch(p["before"])
         name = self.e._name(p["before"])
-        self._banner(("📱 " if by == "phone" else "") + f"Staying on {name}", 4)
+        self._banner(f"Staying on {name}", 4, icon="phone" if by == "phone" else "remote")
         self.e.broadcast()
         return True, f"Staying on {name}"
 
@@ -161,7 +161,7 @@ class TvWatch:
         heads-up card (a banner would take it down)."""
         if self.pending or not text:
             return
-        self._banner(f"📱 {text}", 3)
+        self._banner(text, 3, icon="phone")
 
     def pending_view(self) -> dict | None:
         p = self.pending
@@ -181,8 +181,8 @@ class TvWatch:
         self.backed_off = {"since": time.time(), "why": why}
         self._on_game_since = 0.0
         self.e.toast(f"Auto paused: {why}", "info")
-        hint = " Hold ▶❚❚ to turn it back on." if self._on("shortcuts") else ""
-        self._banner(f"Auto paused: {why}.{hint}", 8)
+        hint = " Hold Play/Pause to turn it back on." if self._on("shortcuts") else ""
+        self._banner(f"Auto paused: {why}.{hint}", 8, icon="auto")
         self.e.broadcast()
         log.info("backed off: %s", why)
 
@@ -267,24 +267,24 @@ class TvWatch:
         e, u = self.e, self.e.decider.user
         at = time.time() if at is None else at
         if key == "PLAY_PAUSE" and self._same_intent("pause", at):
-            self._banner("Auto is already " + ("off" if u.paused else "on"), 3)
+            self._banner("Auto is already " + ("off" if u.paused else "on"), 3, icon="remote")
             return
         if key == "FAST_FORWARD" and self._same_intent("skip", at):
-            self._banner("Already skipped", 3)
+            self._banner("Already skipped", 3, icon="remote")
             return
         e.note_remote(key)
         if key == "PLAY_PAUSE":
             if u.paused:
                 e.action("resume")
-                self._banner("Auto is back on", 4)
+                self._banner("Auto is back on", 4, icon="remote")
             else:
                 e.action("pause")
                 self.backed_off = None
-                self._banner("Auto paused · hold ▶❚❚ again to turn it back on", 6)
+                self._banner("Auto paused · hold Play/Pause again to turn it back on", 6, icon="remote")
             e.broadcast()
         elif key == "FAST_FORWARD":
             ok, msg = e.action("skip")
-            self._banner(msg if ok else "Nothing to skip", 4)
+            self._banner(msg if ok else "Nothing to skip", 4, icon="remote")
             e.broadcast()
 
     async def _look(self, st, now: float) -> None:
@@ -329,13 +329,18 @@ class TvWatch:
                 self._on_game_since = now
             elif now - self._on_game_since >= mins * 60:
                 self.e.action("resume")
-                self._banner("Auto is back on", 5)
+                self._banner("Auto is back on", 5, icon="auto")
                 self.e.toast("Auto is back on: you've been on a game for a while", "info")
                 self.e.broadcast()
         else:
             self._on_game_since = 0.0
 
-    def _banner(self, text: str, seconds: float, capture_back: bool = False, **graphic) -> None:
+    def _banner(self, text: str, seconds: float, capture_back: bool = False, icon: str = "", **graphic) -> None:
+        """A note on the TV. icon: "phone" (done on the phone), "remote" (done with the TV remote) or "auto"
+        (Auto did it), drawn by the Pulse TV app as a small picture next to the text. No emoji: the stick's
+        fonts may draw them as empty boxes. An older Pulse TV app ignores the icon and shows just the text."""
+        if icon:
+            graphic["icon"] = icon
         st = self.stick
         if st is None or st.kind not in ("agent", "relay") or not self.e.cfg.get("agent.overlay", True):
             return

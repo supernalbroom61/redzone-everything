@@ -182,7 +182,7 @@ def test_phone_actions_show_a_short_note_on_the_tv(tmp_path):
         while time.perf_counter() < deadline and len(tv.banners()) < 2:
             time.sleep(0.005)
         t_first = next(t for t, w, _ in tv.got if w == "banner")
-    assert tv.banners() == ["📱 Auto-switching paused", "📱 Back on autopilot"]
+    assert tv.banners() == ["Auto-switching paused", "Back on autopilot"]   # plain text: the phone icon is drawn
     print("phone -> TV note (ms):", round((t_first - t0) * 1000, 1))
     assert t_first - t0 < BUDGET_S
 

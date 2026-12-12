@@ -18,7 +18,8 @@ interface Device {
     fun seekBack(seconds: Double, key: String, stepS: Double, pkg: String? = null): JSONObject
     /** Back to the live edge after a replay. false = can't here (the brain re-sends the channel instead). */
     fun seekLive(pkg: String?): Boolean
-    fun overlay(text: String, seconds: Double, captureBack: Boolean = false): Boolean
+    /** A plain banner; icon = a small picture drawn next to the text (null = text only). */
+    fun overlay(text: String, seconds: Double, captureBack: Boolean = false, icon: BannerIcon? = null): Boolean
     /** A TV graphic (bumper, REPLAY bug, score strip, countdown; see Graphics.kt). False = can't draw now. */
     fun graphic(g: Graphic): Boolean
     /** Remote presses after `since` (ms since the epoch): {t, key, long, captured}. waitMs > 0: when there are
@@ -146,7 +147,8 @@ class Router(private val token: () -> String, private val device: Device) {
         val kind = body.optString("kind")
         if (kind.isEmpty() || kind == "banner") {
             return ok(device.overlay(body.optString("text").take(140),
-                body.optDouble("seconds", 8.0).coerceIn(1.0, 30.0), body.optBoolean("capture_back", false)), "")
+                body.optDouble("seconds", 8.0).coerceIn(1.0, 30.0), body.optBoolean("capture_back", false),
+                BannerIcon.parse(body.optString("icon"))), "")
         }
         val g = Graphic.parse(body) ?: return Response.error(400, "not a graphic this app draws: $kind")
         return ok(device.graphic(g), "")

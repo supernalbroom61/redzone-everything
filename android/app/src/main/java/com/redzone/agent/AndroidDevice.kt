@@ -225,12 +225,12 @@ class AndroidDevice(private val ctx: Context) : Device {
     override fun remoteEvents(since: Long, waitMs: Long) =
         if (waitMs > 0) ControlService.remote.await(since, waitMs) else ControlService.remote.since(since)
 
-    override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean {
+    override fun overlay(text: String, seconds: Double, captureBack: Boolean, icon: BannerIcon?): Boolean {
         if (captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (seconds * 1000).toLong()
         if (!overlayOn()) return false
         main.post {
             graphics.show(Graphic(Kind.BANNER))    // "Staying on ..." takes the countdown card down
-            showBanner(text, (seconds * 1000).toLong())
+            showBanner(text, (seconds * 1000).toLong(), icon)
         }
         return true
     }
@@ -249,7 +249,7 @@ class AndroidDevice(private val ctx: Context) : Device {
     }
 
     @Suppress("DEPRECATION")
-    private fun showBanner(text: String, ms: Long) {
+    private fun showBanner(text: String, ms: Long, icon: BannerIcon? = null) {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val tv = banner ?: TextView(ctx).apply {
             setTextColor(0xFFFFFFFF.toInt())
@@ -269,6 +269,14 @@ class AndroidDevice(private val ctx: Context) : Device {
             banner = this
         }
         tv.text = text
+        // The small picture left of the text (phone / remote / auto), as tall as the text.
+        if (icon != null) {
+            val px = (tv.textSize * 1.15f).toInt()
+            tv.setCompoundDrawables(BannerIconDrawable(icon, px, 0xFFFFFFFF.toInt()), null, null, null)
+            tv.compoundDrawablePadding = (tv.textSize * 0.5f).toInt()
+        } else {
+            tv.setCompoundDrawables(null, null, null, null)
+        }
         hideAt = SystemClock.uptimeMillis() + ms
         main.postAtTime({
             if (SystemClock.uptimeMillis() >= hideAt) {
@@ -277,6 +285,41 @@ class AndroidDevice(private val ctx: Context) : Device {
             }
         }, hideAt + 10)
     }
+}
+
+/** Draws a BannerIcon (Graphics.kt) at `px` square, in one colour. */
+class BannerIconDrawable(private val icon: BannerIcon, private val px: Int, color: Int) :
+    android.graphics.drawable.Drawable() {
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color; style = android.graphics.Paint.Style.FILL
+    }
+    private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color; style = android.graphics.Paint.Style.STROKE
+    }
+
+    init { setBounds(0, 0, px, px) }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val k = bounds.width() / 24f
+        line.strokeWidth = 2f * k
+        canvas.save()
+        canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        for (s in icon.shapes()) when (s) {
+            is IconShape.Outline -> canvas.drawRoundRect(s.l * k, s.t * k, s.r * k, s.b * k, s.radius * k, s.radius * k, line)
+            is IconShape.Dot -> canvas.drawCircle(s.cx * k, s.cy * k, s.r * k, fill)
+            is IconShape.Triangle -> canvas.drawPath(android.graphics.Path().apply {
+                moveTo(s.x1 * k, s.y1 * k); lineTo(s.x2 * k, s.y2 * k); lineTo(s.x3 * k, s.y3 * k); close()
+            }, fill)
+        }
+        canvas.restore()
+    }
+
+    override fun getIntrinsicWidth() = px
+    override fun getIntrinsicHeight() = px
+    override fun setAlpha(alpha: Int) { fill.alpha = alpha; line.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf; line.colorFilter = cf }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 
 object BuildConfigVersion {

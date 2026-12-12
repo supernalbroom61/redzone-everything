@@ -226,4 +226,24 @@ class GraphicsTest {
         assertEquals(1920 - 96 - 980, MvLayout.maxWidth(br, 1920, 1080, 20))
         assertEquals(960 - 20 - 96, MvLayout.maxWidth(tl, 1920, 1080, 20))
     }
+
+    @Test fun bannerIconsAreDrawnShapesInsideTheirGrid() {
+        assertEquals(BannerIcon.PHONE, BannerIcon.parse(" Phone "))
+        assertEquals(BannerIcon.AUTO, BannerIcon.parse("auto"))
+        assertNull(BannerIcon.parse(""))
+        assertNull(BannerIcon.parse(null))
+        assertNull(BannerIcon.parse("\uD83D\uDCF1"))
+        for (icon in BannerIcon.values()) {
+            val shapes = icon.shapes()
+            assertTrue(shapes.isNotEmpty())
+            for (s in shapes) {
+                val xs = when (s) {
+                    is IconShape.Outline -> listOf(s.l, s.t, s.r, s.b)
+                    is IconShape.Dot -> listOf(s.cx - s.r, s.cy - s.r, s.cx + s.r, s.cy + s.r)
+                    is IconShape.Triangle -> listOf(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
+                }
+                assertTrue("$icon $s", xs.all { it in 0f..24f })
+            }
+        }
+    }
 }

@@ -26,6 +26,7 @@ class FakeAgent:
         self.title = "ESPN"
         self.events: list[dict] = []
         self.banners: list[tuple[str, bool]] = []
+        self.icons: list[str] = []
         self.clock = 1_000
 
     async def remote_events(self, since_ms=0):
@@ -44,6 +45,7 @@ class FakeAgent:
 
     async def overlay(self, text, seconds=8.0, capture_back=False, **graphic):
         self.banners.append((text, capture_back))
+        self.icons.append(graphic.get("icon", ""))
         return True
 
 
@@ -189,6 +191,8 @@ def test_heads_up_then_switch_or_stay(tmp_path):
         await _steps(e)
         assert fired == [] and e.decider.current == "a" and e.tv.pending is None
         assert e.decider.user.manual_until > time.time()
+        await asyncio.sleep(0)
+        assert st.banners[-1][0].startswith("Staying on") and st.icons[-1] == "remote"   # a drawn remote, no emoji
         # and when nobody presses Back, the switch goes ahead
         assert e.tv.hold("c", "a", lambda: fired.append("c"))
         e.tv.pending["at"] = time.time() - 1
