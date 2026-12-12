@@ -8,8 +8,14 @@ Auto should never fight you for the remote. Every second this looks at the stick
   buttons, Auto pauses itself ("Paused: you're using the TV") until you resume it, or, if you chose that
   in Settings, until you've been back on a game for a while.
 - Heads-up: before Auto switches, a banner on the TV says where it's going; press Back (or tap Stay on the
-  phone) within a few seconds and it stays put. A Stay that lands just after the switch went out still counts:
-  the TV goes back.
+  phone) within a few seconds and it stays put. The countdown only starts once it can end on a safe moment (no
+  play we know of on screen then), so it ends exactly on the cut; if a play we didn't know of is on screen when it
+  runs out, the card says "after this play" and the cut goes the moment it's over. No safe moment in time: the
+  switch is called off and the game kept (never a cut in the middle of a play).
+- Urgent cuts (a score about to air elsewhere) don't ask: no countdown, just the cover (engine._act).
+- A Stay that lands just after the switch went out still counts: if the new channel hasn't come up yet, it's
+  called off under the cover and the old game comes back (one cut, not two); if it has, the TV goes back only
+  within a short grace window.
 - The phone and the remote never fight: remote presses are read as soon as they happen (the Pulse app holds
   the request open until a key comes in), and a remote toggle pressed before a phone change landed was meant
   for the old state, so it isn't applied a second time (and the other way round for Skip).
@@ -53,7 +59,8 @@ LOOK_EVERY_S = 3.0        # foreground app and playback: every few seconds is pl
 REMOTE_WAIT_MS = 1500     # the Pulse app answers a remote-events request as soon as a key comes in, or after this
 REMOTE_EVERY_S = 0.25     # older apps answer at once: ask this often instead
 SAME_INTENT_S = 5.0       # a press this soon before a phone change of the same thing was meant for the old state
-LATE_STAY_S = 3.0         # Stay this soon after the heads-up ran out: go back to the game you were on
+LATE_STAY_S = 3.0         # Stay this soon after the new game came up: go back to the game you were on
+SAFE_WAIT_S = 25.0        # a heads-up waits at most this long for a safe moment, then the switch is called off
 
 
 def app_name(pkg: str) -> str:
@@ -96,19 +103,41 @@ class TvWatch:
         # A Samsung TV can't show the banner, but the phone shows it with a Stay button.
         return float(self._on("heads_up_s", 5) or 0)
 
-    def hold(self, gid: str, before: str | None, submit) -> bool:
-        """Show the heads-up and switch when it runs out. False = switch now (no heads-up)."""
-        s = self.heads_up_s()
+    def hold(self, gid: str, before: str | None, submit, secs: float | None = None, safe=None, safe_at=None,
+             call_off=None, max_wait_s: float = SAFE_WAIT_S) -> bool:
+        """Show the heads-up and switch when it runs out. False = switch now (no heads-up).
+
+        safe(): is it safe to leave `before` right now? safe_at(t): will no play we already know of be on screen
+        at t? The countdown starts only once it would end on a safe moment (the wait comes BEFORE the countdown,
+        with the old game simply playing on), so the countdown ends on the cut; safe() has the last word then. call_off(): no
+        safe moment came within max_wait_s: keep the game and let the decider look again."""
+        s = self.heads_up_s() if secs is None else secs
         if s <= 0 or not before or before == gid:
             if self.pending:
                 self.pending = None
             return False
-        name = self.e._name(gid)
-        self.pending = {"game_id": gid, "before": before, "at": time.time() + s, "submit": submit, "matchup": name,
-                        "secs": s}
+        now = time.time()
+        self.pending = {"game_id": gid, "before": before, "at": None, "submit": submit, "matchup": self.e._name(gid),
+                        "secs": s, "safe": safe, "safe_at": safe_at, "call_off": call_off, "since": now,
+                        "give_up": now + max_wait_s, "after_play": False}
+        self._arm(now)
+        return True
+
+    def _arm(self, now: float) -> bool:
+        """Start the countdown if it would end on a safe moment."""
+        p = self.pending
+        s = p["secs"]
+        # Known plays air well after they reach the data, so we can tell now whether the countdown would end in
+        # the middle of one: start it only when it will end after it (it may run while that play finishes).
+        ok = p["safe_at"](now + s) if p["safe_at"] is not None else (p["safe"] is None or p["safe"]())
+        if not ok:
+            return False
+        p["at"] = now + s
+        name = p["matchup"]
         # The Pulse app draws this as a countdown card; older apps show the same words as a plain banner.
         self._banner(f"Switching to {name} in {int(s)}s · press Back to stay", s, capture_back=True,
                      kind="headsup", title=name, sub="Press BACK to stay")
+        self.e.broadcast()
         return True
 
     def stay(self, by: str = "phone") -> tuple[bool, str]:
@@ -120,12 +149,24 @@ class TvWatch:
             if self._stayed and now - self._stayed[0] < SAME_INTENT_S:
                 return True, f"Staying on {self.e._name(self._stayed[1])}"
             f = self._fired
-            if f and now - f["at"] <= LATE_STAY_S and self.e.decider.current == f["game_id"]:
-                self._fired = None
-                self._stayed = (now, f["before"])
-                self.e.decider.manual_switch(f["before"])
-                self.e._act_manual(f["before"])
-                return True, f"Going back to {self.e._name(f['before'])}"
+            if f and self.e.decider.current == f["game_id"]:
+                name = self.e._name(f["before"])
+                if f["landed"] is None and self.e.control.tuning:
+                    # The new channel isn't up yet: the cover is. Call the tune off under it and bring the old game
+                    # back; the viewer sees one cover, wiping back to where they were.
+                    self._fired = None
+                    self._stayed = (now, f["before"])
+                    self.e.decider.cancel_switch(f["before"])
+                    self.e._act_manual(f["before"], kind="stay")
+                    self.e.broadcast()
+                    return True, f"Staying on {name}"
+                if f["landed"] is not None and now - f["landed"] <= LATE_STAY_S:
+                    # It's on, but only just: one more cut, under the cover, back to where you were.
+                    self._fired = None
+                    self._stayed = (now, f["before"])
+                    self.e.decider.manual_switch(f["before"])
+                    self.e._act_manual(f["before"], kind="stay")
+                    return True, f"Going back to {name}"
             return False, "Nothing to call off"
         self.pending = None
         dec = self.e.decider
@@ -143,13 +184,52 @@ class TvWatch:
         end together)."""
         now = time.time() if now is None else now
         p = self.pending
-        if not p or now < p["at"]:
+        if not p:
+            return False
+        if p["at"] is None:                 # waiting for a moment the countdown can end on
+            if now >= p["give_up"]:
+                self._call_off(p, now)
+            else:
+                self._arm(now)
+            return False
+        if now < p["at"]:
+            return False
+        if p["safe"] is not None and not p["safe"]():
+            # A play we didn't know of when the countdown started is on screen: the card says so and the cut goes
+            # the moment it's over. Still no cut in the middle of it.
+            if now >= p["give_up"] + p["secs"]:
+                self._call_off(p, now)
+            elif not p["after_play"]:
+                p["after_play"] = True
+                self._banner(f"Switching to {p['matchup']} after this play · press Back to stay",
+                             max(1.0, p["give_up"] + p["secs"] - now), capture_back=True, kind="headsup",
+                             title=p["matchup"], sub="After this play · press BACK to stay")
             return False
         self.pending = None
-        self._fired = {"game_id": p["game_id"], "before": p["before"], "at": now}
+        self._fired = {"game_id": p["game_id"], "before": p["before"], "at": now, "landed": None}
         p["submit"]()
         self.e.broadcast()
         return True
+
+    def _call_off(self, p: dict, now: float) -> None:
+        """No safe moment came: keep the game on screen and let the decider look again (quietly: nothing changed
+        on the TV but the card going away)."""
+        self.pending = None
+        if p["at"] is not None:
+            self.e.control.graphic("clear", what="headsup")
+        if p["call_off"] is not None:
+            p["call_off"]()
+        log.info("heads-up for %s called off: no safe moment in %.0fs", p["matchup"], now - p["since"])
+        self.e.broadcast()
+
+    def landed(self, gid: str, ok: bool) -> None:
+        """The switch the heads-up announced is on screen (or failed): a late Stay now means a second cut."""
+        f = self._fired
+        if f and f["game_id"] == gid:
+            if ok:
+                f["landed"] = time.time()
+            else:
+                self._fired = None
 
     def tv_game(self) -> str | None:
         """The game on the TV right now: during a heads-up that's still the one we're about to leave."""
@@ -167,7 +247,9 @@ class TvWatch:
         p = self.pending
         if not p:
             return None
-        return {"game_id": p["game_id"], "matchup": p["matchup"], "at": p["at"], "stay_on": self.e._name(p["before"])}
+        # Still waiting for a moment the countdown can end on: no countdown on the phone yet either.
+        return {"game_id": p["game_id"], "matchup": p["matchup"], "at": p["at"], "stay_on": self.e._name(p["before"]),
+                "after_play": p["at"] is None or p["after_play"]}
 
     # ------------------------------------------------------------------ backing off
     def back_off(self, why: str) -> None:

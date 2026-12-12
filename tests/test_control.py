@@ -115,3 +115,81 @@ def test_unknown_channel_is_a_clear_error(two):
     c, _ = two
     out = run(c.execute("youtubetv:nbatv", may_cut=lambda: True))
     assert not out.ok and "not set up" in out.detail
+
+
+def _one(two):
+    c, tuner = two
+    c.sticks = c.sticks[:1]
+    c.hdmi = {}
+    return c, tuner
+
+
+def test_one_stick_never_cuts_anyway_mid_play(two, monkeypatch):
+    """No safe moment within the wait: the cut is called off (the game kept), not forced through mid-play."""
+    c, tuner = _one(two)
+    monkeypatch.setattr(ctl, "MAX_SAFE_WAIT_S", 1.0)
+    covered = []
+    c._on_cover = covered.append
+    out = run(c.execute("youtubetv:espn", may_cut=lambda: False, wait_safe=True))
+    assert not out.ok and out.detail == ctl.NO_SAFE_MOMENT
+    assert tuner.calls == [] and covered == []                 # nothing touched the TV
+
+
+def test_the_wait_limit_is_per_cut(two):
+    """An urgent cut waits only a moment (max_wait_s), a score cut not at all (no may_cut)."""
+    c, tuner = _one(two)
+    out = run(c.execute("youtubetv:espn", may_cut=lambda: False, wait_safe=True, max_wait_s=0))
+    assert not out.ok and tuner.calls == []
+    out = run(c.execute("youtubetv:espn"))
+    assert out.ok and tuner.calls == [("a:5555", "youtubetv:espn")]
+
+
+def test_the_cover_time_is_reported(two):
+    """The engine tells the decider the old game was on screen until the cover really went up."""
+    c, _ = _one(two)
+    seen = []
+
+    async def go():
+        c.submit("youtubetv:espn", on_done=seen.append, on_cover=seen.append)
+        await c._task
+    run(go())
+    t, out = seen
+    assert isinstance(t, float) and out.ok and out.cut_at == t
+
+
+def test_a_newer_command_with_a_cover_keeps_the_old_cover_up(two):
+    """A tune called off mid-way by one that brings its own cover (a late Stay going back): the old cover isn't
+    taken down first, so the half-tuned picture is never seen, and the stick is re-tuned (not "already on it")."""
+    c, _ = _one(two)
+    sent = []
+
+    async def go():
+        c.on_target, c.on_game = "youtubetv:espn", None
+        gate = asyncio.Event()
+
+        class Slow(FakeTuner):
+            async def tune(self, stick, ref, target):
+                self.calls.append((stick.host, target))
+                if target == "youtubetv:fox":
+                    await gate.wait()
+                return TuneResult(True, target, 0.01, ["playing"], "")
+        slow = Slow()
+        ctl.TUNERS["youtubetv"] = slow
+
+        async def graphic(st, kind, seconds=0.0, **f):
+            sent.append((kind, f.get("what")))
+            return True
+        c._graphic = graphic
+        c._held = None
+        show = {"bumper": {"title": "LIVE"}}
+        c.submit("youtubetv:fox", show=show)
+        await asyncio.sleep(0.01)
+        c._cut_t0 = c._cut_t0 or 1.0                          # mid-tune
+        c._held = c.main
+        c.submit("youtubetv:espn", show=show)
+        await asyncio.sleep(0.01)
+        await c._task
+        return slow
+    slow = run(go())
+    assert ("clear", "bumper") not in sent
+    assert slow.calls == [("a:5555", "youtubetv:fox"), ("a:5555", "youtubetv:espn")]

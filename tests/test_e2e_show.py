@@ -26,7 +26,7 @@ import pytest
 
 from redzone.config import Config
 from redzone.control import Outcome
-from redzone.decider.decider import Candidate, Decision, Missed, State
+from redzone.decider.decider import Candidate, Decision, Missed, State, urgency_of
 from redzone.decider.screen import Event
 from redzone.engine import Engine
 from redzone.models import League
@@ -49,8 +49,9 @@ class Director:
     Switches and replays go through the decider's own _commit/_start_replay, and missed plays are found by its
     real _scan_missed, so its picture of what's on screen is the one under test."""
 
-    def __init__(self, engine, script):
+    def __init__(self, engine, script, urgency=False):
         self.e, self.dec = engine, engine.decider
+        self.urgency = urgency      # mark urgent kinds as the real decider does (urgency_of)
         self.script = sorted(script, key=lambda x: x[0])
         self.then: dict[str, str] = {}
         self.replays: list[tuple[float, list]] = []     # (when, [play ids shown])
@@ -59,6 +60,7 @@ class Director:
     def __call__(self, cands, redzone=None):
         dec, now = self.dec, time.time()
         dec._known.update({gid: x for gid, x in cands.items() if x.target})
+        dec._target_of.update({gid: x.target for gid, x in cands.items() if x.target})   # as decide() does
         dec._scan_missed(cands, now)
         d = None
         if dec.replaying and now >= dec.replay_until:
@@ -81,6 +83,8 @@ class Director:
                                  replay=q[0])
         if d is None:
             return Decision(now, "stay", dec.current, "script", State.WATCHING)
+        if self.urgency:
+            d.urgency = urgency_of(d)
         if d.action == "switch":
             if d.target == dec.current and not dec.after_replay:
                 return Decision(now, "stay", dec.current, "already here", State.WATCHING)
@@ -144,11 +148,12 @@ def _engine(tmp_path, heads_up_s=5):
     return e
 
 
-def run_show(tmp_path, monkeypatch, heads_up_s=5, plays=PLAYS):
+def run_show(tmp_path, monkeypatch, heads_up_s=5, plays=PLAYS, script=SCRIPT, urgency=False, tv_kw=None,
+             remote=((232.0, "BACK", False, True),)):
     tv = PulseTV(streams={ESPN: "ESPN", NFLN: "NFL Network", "peacocktv.com/watch/playback/live/gb-chi":
                           "Packers at Bears"},
-                 packages={"youtubetv": YTTV, "peacock": PEACOCK})
-    tv.remote.append((232.0, "BACK", False, True))          # "press Back to stay"
+                 packages={"youtubetv": YTTV, "peacock": PEACOCK}, **(tv_kw or {}))
+    tv.remote.extend(remote)                                # "press Back to stay"
     learner_ran: list = []
 
     async def learn(self, st):
@@ -158,7 +163,7 @@ def run_show(tmp_path, monkeypatch, heads_up_s=5, plays=PLAYS):
 
     with virtual_time(monkeypatch) as loop:
         e = _engine(tmp_path, heads_up_s)
-        director = Director(e, SCRIPT)
+        director = Director(e, script, urgency)
         e.decider.decide = director
 
         async def show():
@@ -364,19 +369,56 @@ def test_the_score_strip_shows_the_game_on_screen_during_the_heads_up(show):
 
 # ---------------------------------------------------------------- the seams, one at a time
 
-def test_one_stick_waits_out_a_play_that_started_during_the_heads_up(tmp_path, monkeypatch):
-    """The decider judged 40 s a safe moment to leave DAL @ PHI, but by the time the 5 s countdown runs out a PHI
-    run is on screen (it airs 44-54 s). The cut waits for it to end, as two sticks wait before their flip."""
+def test_the_countdown_waits_for_a_known_play_and_ends_exactly_on_the_cut(tmp_path, monkeypatch):
+    """The decider wants KC @ BUF at 40 s, but a PHI run is in the data that airs 44-54 s. A countdown started at
+    40 would run out in the middle of it (the old way: the card said 0, the run played on with no graphic, then
+    the cut came up to 25 s later). Now the countdown starts only once it will end after the run: the old game
+    plays on meanwhile, the card counts down over the end of the run, and the cut comes exactly at 0."""
     run_ = (*play("g1", 24, "phi-run", "Hurts 9-yd run", "other", 10)[:2],
             Event(BASE + 24, "play", "Hurts 9-yd run", pid="phi-run"))
     e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, PLAYS + [run_])
     cut = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC")
-    assert 54 <= cut <= 54 + 25, cut                       # after the run has aired, never in the middle
+    head = next(at for at, b in tv.overlays if b.get("kind") == "headsup")
+    assert cut >= 54, cut                                  # after the run has aired, never in the middle
+    assert cut - head == pytest.approx(5.0, abs=0.2)       # the countdown ends on the cut: no dead wait after 0
     for t in (44.5, 49.0, 53.5):                           # you saw the whole run, uncovered
         assert game_on(tv, t) == "g1" and not tv.frame_at(t).dim, t
-    head = next(at for at, b in tv.overlays if b.get("kind") == "headsup")
-    assert 40 <= head < 41                                 # the heads-up itself still came on time
+    assert not [b for _, b in tv.overlays if "after this play" in (b.get("text") or "")]
 
+
+def test_a_play_nobody_knew_of_holds_the_card_after_this_play_then_cuts(tmp_path, monkeypatch):
+    """A play the data didn't have when the countdown started is on screen when it runs out: the card says "after
+    this play" and the cut goes as soon as it's over (still never in the middle). The decider is told the old game
+    was on screen all that time, so that play is never offered back as a catch-up replay."""
+    # The countdown starts at 49 s (once the sack has aired). A run that airs 48-58 s reaches the data only at
+    # 50 s, too late for the countdown to know of it.
+    late = ("g1", 50, Event(BASE + 28, "play", "Hurts 40-yd run", big=True, pid="phi-late", play_kind="other",
+                            importance=60))
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, PLAYS + [late])
+    head = next(at for at, b in tv.overlays if b.get("kind") == "headsup")
+    wait = next((at for at, b in tv.overlays if "after this play" in (b.get("text") or "")), None)
+    cut = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC")
+    assert wait is not None and head < wait < cut, (head, wait, cut)
+    assert cut >= 58, cut                                  # the late run aired in full before the cut
+    for t in (wait + 0.5, cut - 0.5):                      # the card stays up the whole wait: no dead air with 0 on it
+        assert tv.frame_at(t).headsup, t
+    judged = [m for m in list(e.decider.queue) + list(e.decider.done_replays) if m.pid == "phi-late"]
+    assert judged and all(m.seen_live for m in judged)     # you watched it: never a catch-up replay
+
+
+def test_no_safe_moment_calls_the_switch_off_and_keeps_the_game(tmp_path, monkeypatch):
+    """Play after play on screen for longer than the wait allows: the switch is called off, the old game stays
+    (never a cut in the middle of a play, never a "cut anyway"), and the decider decides again."""
+    import redzone.engine as eng
+    monkeypatch.setattr(eng.Engine, "safe_to_leave", lambda self, gid, *a: not (40 <= time.time() - BASE < 100))
+    e, tv, director, _ = run_show(tmp_path, monkeypatch, 5)
+    assert not [at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC" and at < 100]
+    assert not [u for _, u, _ in tv.views() if u.endswith("NFLNxxxxx02")][:1] or \
+        min(t for t, u, _ in tv.views() if u.endswith("NFLNxxxxx02")) > 100
+    for t in samples(1.0):
+        if 40 <= t < 100:
+            assert game_on(tv, t) == "g1" and not tv.frame_at(t).dim, t
+    assert ("g2", "must_see") not in [h[1:] for h in e.decider.history if h[0] - BASE < 100]
 
 
 def test_a_replay_that_hasnt_landed_isnt_ended_by_the_deciders_own_timer(tmp_path):
@@ -464,3 +506,68 @@ def test_youtube_tv_is_never_force_stopped_by_the_screen_navigator():
     r = Reader()
     res = asyncio.run(screen_nav.find_live(r, YTTV, None, settle_s=0, timeout_s=0.1))
     assert not res.ok and not any("force-stop" in c for c in r.shells)
+
+
+# ---------------------------------------------------------------- urgent cuts and the late Stay
+
+def test_a_score_cut_lands_before_the_touchdown_airs(tmp_path, monkeypatch):
+    """A routine PHI snap is on screen (airs 35-45 s) when the KC touchdown reaches the data; it airs 45-55 s. The
+    decider cuts in for the score on purpose: no countdown, no wait for the snap to end, just the cover, so the
+    touchdown is on screen from its first second. (The old way, 5 s of countdown plus the wait for a safe moment,
+    landed around 52 s: after the touchdown had mostly aired.)"""
+    snap = ("g1", 15, Event(BASE + 15, "play", "Hurts 3-yd run", pid="phi-run"))
+    td = play("g2", 25, "kc-td2", "Mahomes 9-yd TD to Rice", "td", 92)
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, [snap, td], [(2, "switch", "g1", "start"),
+                                                                  (40, "switch", "g2", "score_cut")], urgency=True)
+    assert "headsup" not in [k for _, k in tv.graphics_log()]           # nobody asked "stay?"
+    cut = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC")
+    assert 40 <= cut < 41                                               # the cover went up at once
+    assert all(game_on(tv, t) == "g2" and not tv.frame_at(t).dim for t in samples() if 45 <= t <= 55)
+    # The same cut with a countdown (how every cut went before): it can't start until the snap is over, and the
+    # touchdown is half gone by the time KC @ BUF is up.
+    _, slow, _, _ = run_show(tmp_path / "slow", monkeypatch, 5, [snap, td], [(2, "switch", "g1", "start"),
+                                                                            (40, "switch", "g2", "score_cut")])
+    assert not all(game_on(slow, t) == "g2" for t in samples() if 45 <= t <= 55)
+
+
+def test_a_chase_skips_the_countdown_but_still_waits_for_the_gap(tmp_path, monkeypatch):
+    """Catching a big play live is urgent (no countdown, the cover at once) but still never cuts mid-play: asked
+    for while a PHI snap is on screen, it waits a moment for the snap to end, then cuts; the snap is seen."""
+    snap = ("g1", 32, Event(BASE + 32, "play", "Hurts 3-yd run", pid="phi-run"))   # airs 52-62 s
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, [snap], [(2, "switch", "g1", "start"),
+                                                             (30, "switch", "g2", "chase"),
+                                                             (64, "switch", "g3", "chase")], urgency=True)
+    assert "headsup" not in [k for _, k in tv.graphics_log()]
+    kc = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC")
+    assert 30 <= kc < 31                                                # nothing on screen: cut at once
+    gb = next(at for at, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "GB")
+    assert 64 <= gb < 65
+
+
+def test_an_urgent_cut_with_a_play_on_screen_is_called_off_not_forced(tmp_path, monkeypatch):
+    snap = ("g1", 12, Event(BASE + 12, "play", "Hurts 3-yd run", pid="phi-run"))   # airs 32-42 s, unsafe to ~45
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, [snap], [(2, "switch", "g1", "start"),
+                                                             (33, "switch", "g2", "chase")], urgency=True)
+    assert not [b for _, b in tv.overlays if b.get("kind") == "bumper" and b.get("away") == "KC"]
+    assert all(game_on(tv, t) == "g1" for t in samples() if 33 <= t <= 60)
+    assert e.decider.current == "g1" and [h[1] for h in e.decider.history] == ["g1"]   # never happened
+
+
+def test_a_stay_before_the_new_channel_comes_up_is_one_cut_back_under_the_cover(tmp_path, monkeypatch):
+    """Back pressed just after the 180 s countdown ran out, while Peacock is still loading GB @ CHI: no second
+    cut. The cover stays up the whole time, the tune is replaced by one back to DAL @ PHI, and the cover wipes
+    away on DAL @ PHI. The viewer never sees GB @ CHI."""
+    e, tv, _, _ = run_show(tmp_path, monkeypatch, 5, tv_kw={"load_s": 6.0},
+                           remote=((185.6, "BACK", False, True), (232.0, "BACK", False, True)))
+    after = [(at, b) for at, b in tv.overlays if 180 <= at < 230 and b.get("kind") != "scorebug"]
+    kinds = [b.get("kind") or "banner" for _, b in after]
+    assert kinds == ["headsup", "bumper", "bumper", "live"], kinds      # one cover, handed over, one wipe
+    assert [b.get("away") for _, b in after if b.get("kind") == "bumper"] == ["GB", "DAL"]
+    t0, t1 = after[1][0], after[3][0]
+    for t in samples(0.05):
+        if t0 + 0.3 <= t < t1:
+            assert tv.frame_at(t).dim, t                                # covered all the way through
+        if 180 <= t < 230 and not tv.frame_at(t).dim:
+            assert game_on(tv, t) != "g3", t                            # never saw the game you stayed away from
+    assert game_on(tv, t1 + 0.2) == "g1"
+    assert ("g1", "user") in [h[1:] for h in e.decider.history]

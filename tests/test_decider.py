@@ -575,3 +575,33 @@ def test_big_moment_coming_up_counts_in_every_sport(dec, league, pre):
     cs = {"h": Candidate(hot, "youtubetv:h"), "o": Candidate(sc("o", 55), "youtubetv:o")}
     assert dec._eff(cs["h"]) == 50 + dec.cfg.get("decider.pre_moment_bonus")
     assert dec._best(cs, exclude=None) == "h"
+
+
+def test_urgency_of_each_kind():
+    from redzone.decider.decider import Decision, Missed, State, urgency_of
+    d = lambda kind, action="switch", **kw: Decision(0, action, "g", "", State.WATCHING, kind=kind, **kw)  # noqa: E731
+    assert urgency_of(d("score_cut")) == "cut"
+    assert [urgency_of(d(k)) for k in ("chase", "must_see", "crunch")] == ["urgent"] * 3
+    assert [urgency_of(d(k)) for k in ("better", "break_visit", "return", "home")] == [""] * 4
+    assert urgency_of(d("better", urgency="urgent")) == "urgent"           # a big snap coming up
+    td = Missed("g", "p", "TD", "td", 0, 90)
+    assert urgency_of(d("replay", "replay", replay=td)) == "urgent"
+    assert urgency_of(d("replay", "replay", replay=Missed("g", "p", "run", "other", 0, 50))) == ""
+    assert urgency_of(d("chase", "stay")) == ""
+
+
+def test_call_off_undoes_a_switch_that_never_reached_the_tv(cfg, clock):
+    from redzone.decider.decider import Decider
+    from redzone.decider.screen import DelayBook
+    dec = Decider(cfg, DelayBook({}, sigma_default=3.0, clock=clock), clock=clock)
+    dec._commit("a", kind="start")
+    clock.t += 100
+    since = dec.since
+    dec._commit("b", kind="better")
+    decided = dec.history[-1][0]
+    clock.t += 30
+    dec.call_off("a", "b", decided)
+    assert dec.current == "a" and dec.since == since and list(dec.stack) == []
+    assert [h[1] for h in dec.history] == ["a"]                         # it doesn't count against the pacing
+    assert dec.on_screen_at(decided + 20) == "a"                        # you were watching a all along
+    assert dec.user.manual_until == 0 or dec.user.manual_until < clock.t   # nobody pressed anything

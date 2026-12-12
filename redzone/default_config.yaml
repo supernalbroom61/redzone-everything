@@ -223,6 +223,7 @@ remote:                    # sharing the TV with Auto (needs the RedZone app on 
   resume_after_min: 0      # after backing off, turn Auto back on once you've been on a game this long; 0 = only when you tap Resume
   shortcuts: true          # hold Play/Pause on the remote to pause or resume Auto; hold Fast-forward to skip the game
   heads_up_s: 5            # banner on the TV before Auto switches ("press Back to stay"); 0 = off
+  heads_up_urgent_s: 0     # ...before an urgent cut (a score about to air elsewhere, crunch time); 0 = none, just the cover
 
 agent:                     # the RedZone app on the stick (android/): used instead of adb when set up
   overlay: true            # draw over the video at all: fantasy banners, the heads-up and the TV graphics below

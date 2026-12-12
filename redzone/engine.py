@@ -27,9 +27,9 @@ from redzone.highlights import HighlightFinder
 from redzone.scoring import plays as highlight_rules
 from redzone.scoring import players as bigplayers
 from redzone.scoring.importance import close_late
-from redzone.control import Controller, Cue
+from redzone.control import MAX_SAFE_WAIT_S, NO_SAFE_MOMENT, Controller, Cue
 from redzone.decider.decider import REDZONE, TUNE_SLACK_S, Candidate, Decider, FocusMode, Missed
-from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
+from redzone.decider.screen import AFTER_PLAY_BUFFER_S, PLAY_LEN_S, DelayBook, leave_gate
 from redzone.multiview import Multiview
 from redzone.models import COLLEGE, GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
@@ -45,6 +45,7 @@ from redzone.yttv_learn import ChannelLearner
 
 log = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
+URGENT_WAIT_S = 4.0   # an urgent cut that finds a play on screen waits this long for it to end, then is called off
 
 
 class Engine:
@@ -1269,45 +1270,74 @@ class Engine:
         event_ts = d.replay.t if d.replay else None
         dec = self.decider
         decided = dec.history[-1][0] if dec.history else cmd_ts    # when the decider took the TV off `before`
+        was = dec.on_screen_at(decided - 0.001)                     # what the screen showed until then
         label = "replay" if d.action == "replay" else d.target
-        cut: dict = {}
+        cost = dec._cost(target) if hasattr(dec, "_cost") else 5.0
+        urgency = getattr(d, "urgency", "")
         due = {"m": d.replay, "task": None} if d.action == "replay" and d.replay else None
+        # Until the cover goes up, the old picture is still on screen: the decider hears so (a play you watched
+        # while the switch waited is never offered back to you as a "catch-up" replay).
+        self._screen_was(decided, decided, (decided, was))
+
+        def cover(t):     # the cover is up: the old game has left the screen, the new one plays after the tune
+            self._screen_was(decided, decided, (decided, was), (t, None), (t + cost + TUNE_SLACK_S, label))
+
+        def called_off():   # no safe moment came: still on `before`, nothing happened on the TV, decide again
+            if due is not None and self._replay_due is due:
+                self._replay_due = None
+            dec.call_off(before, d.target, decided)
+            log.info("switch to %s called off: no safe moment to leave %s", d.target, before)
+            self.broadcast()
 
         def done(out):
             if due is not None:
                 if self._replay_due is due:
                     self._replay_due = None
-                self._replay_landed(d.replay, out)
-            if out.ok and not out.dry_run and out.confirmed_at and "at" in cut:
-                self._screen_was(decided, cut["at"], (cut["at"], None), (out.confirmed_at, label))
+                if out.ok or out.detail != NO_SAFE_MOMENT:
+                    self._replay_landed(d.replay, out)
+            self.tv.landed(d.target, out.ok)
+            if not out.ok and out.detail == NO_SAFE_MOMENT:
+                called_off()
+                return
+            if out.ok and not out.dry_run and out.confirmed_at and out.cut_at:
+                self._screen_was(decided, decided, (decided, was), (out.cut_at, None), (out.confirmed_at, label))
             self.store.switch(ts=cmd_ts, frm=before, to_game=d.target, target=target, kind=d.kind, reason=d.reason,
                               event_ts=event_ts, cmd_ts=cmd_ts, confirmed_ts=out.confirmed_at, ok=out.ok,
                               dry_run=out.dry_run,
-                              detail={"took": out.took, "detail": out.detail, "switch_s": out.switch_s})
+                              detail={"took": out.took, "detail": out.detail, "switch_s": out.switch_s,
+                                      "urgency": urgency})
             if not out.ok and not out.dry_run:
                 self.decider.note_error()
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
             self.broadcast()
 
-        def go():
-            cut["at"] = now = time.time()
-            if held:     # the heads-up kept `before` on screen until now: the cut (and its black) starts here
-                cost = dec._cost(target) if hasattr(dec, "_cost") else 5.0
-                self._screen_was(decided, now, (now, None), (now + cost + TUNE_SLACK_S, label))
-            self.control.submit(target, back, done, may_cut=lambda: self.safe_to_leave(before),
+        def go(wait_s: float = 0.0):
+            # A score cut leaves the play on screen on purpose: no check. Every other cut checks once more right
+            # before the cover goes up (and two sticks before their flip): never in the middle of a play.
+            may_cut = None if urgency == "cut" else (lambda: self.safe_to_leave(before))
+            self.control.submit(target, back, done, may_cut=may_cut,
                                 show=self._show(d.target, d.kind, d.replay if d.action == "replay" else None),
-                                game=self.merger.games.get(d.target), wait_safe=held)
+                                game=self.merger.games.get(d.target), wait_safe=may_cut is not None,
+                                max_wait_s=wait_s, on_cover=cover)
             if due is not None:
                 due["task"] = self.control._task
         if due is not None:
             due["go"] = go
             self._replay_due = due      # until it lands, the decider's own timer can't end it (decide())
         # Leaving a replay is no time to ask "stay?": staying would leave the TV on old footage. Go live now.
-        held = self.control.replay_on is None and self.tv.hold(d.target, before, go)
-        if held:
-            self._screen_was(decided, decided, (decided, before))
-        else:
+        # Urgent cuts don't ask either: the score won't wait for a countdown. The cover still goes up.
+        if self.control.replay_on is not None or urgency == "cut":
             go()
+            return
+        if urgency == "urgent":
+            secs = float(self.cfg.get("remote.heads_up_urgent_s", 0) or 0)
+            if not self.tv.hold(d.target, before, go, secs=secs, safe=lambda: self.safe_to_leave(before),
+                                call_off=called_off, max_wait_s=URGENT_WAIT_S):
+                go(URGENT_WAIT_S)
+            return
+        if not self.tv.hold(d.target, before, go, safe=lambda: self.safe_to_leave(before),
+                            safe_at=lambda t: not self._known_play_on_screen(before, t), call_off=called_off):
+            go(MAX_SAFE_WAIT_S)
 
     def _screen_was(self, decided: float, since: float, *entries) -> None:
         """Tell the decider what the screen really showed from `since` on. It assumes a cut starts the moment it
@@ -1477,6 +1507,19 @@ class Engine:
         gate = leave_gate(self.decider.timelines[gid], self.delays.get(target), time.time(),
                           self.cfg.get("decider.uncalibrated_sigma_s"))
         return gate.safe
+
+    def _known_play_on_screen(self, gid: str | None, t: float) -> bool:
+        """Will a play we already know of in this game be on screen at t (a moment soon)? Plays reach the data
+        well before they air, so this tells whether a heads-up started now would run out in the middle of one."""
+        tl = self.decider.timelines.get(gid or "")
+        if tl is None:
+            return False
+        if self.decider._ending_still_airing(gid, time.time()) > t - time.time():
+            return True
+        d = self.delays.get(getattr(self.where.get(gid), "target", None) or "unknown")
+        margin, play_len = 2 * d.current_sigma(t), PLAY_LEN_S.get(tl.league, 0.0)
+        return any(e.lo + d.mu - play_len - margin - 1.0 <= t <= e.seen + d.mu + margin + AFTER_PLAY_BUFFER_S
+                   for e in list(tl.events)[-30:] if e.kind == "play")
 
     def _preload_standby(self, cands: dict) -> None:
         """Two sticks: keep the hidden one on the most likely next game."""
@@ -1686,7 +1729,7 @@ class Engine:
             return True, f"Labeled: {value}"
         return False, f"Unknown action {action}"
 
-    def _act_manual(self, gid: str, replay: Missed | None = None) -> None:
+    def _act_manual(self, gid: str, replay: Missed | None = None, kind: str = "user") -> None:
         self.tv.pending = None   # you picked something yourself: that beats the switch Auto announced
         w = self.where.get(gid)
         target = getattr(w, "target", None)
@@ -1703,7 +1746,7 @@ class Engine:
                 self._replay_landed(replay, out)
             self.broadcast()
         self.control.submit(target, back, done,
-                            show=self._show(gid, "replay" if replay else "user", replay), game=self.merger.games.get(gid))
+                            show=self._show(gid, "replay" if replay else kind, replay), game=self.merger.games.get(gid))
 
     def _calibrate(self) -> tuple[bool, str]:
         """You tapped "I just saw it": match the tap to the play that just aired on your screen."""
@@ -1841,7 +1884,7 @@ class Engine:
             wg = self.merger.games.get(pend["game_id"])
             nxt = {"game_id": pend["game_id"], "matchup": pend["matchup"], "at": pend["at"], "headsup": True,
                    "reason": (self.scored[pend["game_id"]].reason if pend["game_id"] in self.scored else ""),
-                   "why_waiting": "",
+                   "why_waiting": "after this play" if pend["at"] is None or pend.get("after_play") else "",
                    "home": views.team(wg.home) if wg else None, "away": views.team(wg.away) if wg else None}
         elif d and d.action == "stay" and getattr(d, "want", None):
             wg = self.merger.games.get(d.want)

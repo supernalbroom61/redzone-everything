@@ -39,7 +39,8 @@ def kind_supported(st) -> bool:
     """The stick draws TV graphics (a Pulse app new enough to list them; Samsung and adb never do)."""
     return bool(getattr(st, "graphics", None)) and hasattr(st, "graphic")
 DEVICES = Path(__file__).resolve().parent.parent / "data" / "devices.json"
-MAX_SAFE_WAIT_S = 25.0   # how long a flip may wait for a safe moment before giving up
+MAX_SAFE_WAIT_S = 25.0   # how long a flip may wait for a safe moment before giving up (and keeping the game)
+NO_SAFE_MOMENT = "no safe moment to cut — kept the current game"
 
 
 SETTLE_S = 8.0   # after a tune, apps are still opening and moving focus: that isn't you using the TV
@@ -55,6 +56,7 @@ class Outcome:
     confirmed_at: float | None = None
     switch_s: float | None = None   # bumper up -> new stream playing (what the viewer waited), when measured
     replay_s: float | None = None    # a replay: how long it plays from confirmed_at (None = not known)
+    cut_at: float | None = None      # when the cover really went up (the old game was on screen until then)
 
 
 @dataclass
@@ -103,6 +105,10 @@ class Controller:
         self.note = ""
         self._held = None                        # the stick holding a bumper up while its stream loads
         self._cut_t0: float | None = None        # when the bumper went up for the switch in progress
+        self._cut_wall: float | None = None      # ...the same moment on the wall clock, for the decider
+        self._on_cover: Callable[[float], None] | None = None   # told the moment the cover goes up
+        self._next_show: dict | None = None      # the graphics of the newest command (does it bring a cover?)
+        self._cmd_n = 0                          # commands submitted so far (which one is the newest)
         self.switch_times: deque[float] = deque(maxlen=30)   # recent bumper-up -> playing times (seconds)
         self.replay_on: tuple[str, str | None] | None = None   # (target, game) the TV shows rewound right now
         self._replay_s: float | None = None      # the last rewind: how long that replay plays from when it landed
@@ -226,23 +232,39 @@ class Controller:
 
     def submit(self, target: str | None, replay_back_s: float | None = None, on_done=None,
                may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
-               wait_safe: bool = False) -> None:
+               wait_safe: bool = False, max_wait_s: float | None = None,
+               on_cover: Callable[[float], None] | None = None) -> None:
         """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut).
         game (the GameState) lets a Prime game with no link be found on screen. wait_safe: one stick too waits
-        for may_cut before the cut (a heads-up delayed it past the moment the decider judged safe)."""
+        for may_cut before the cut. max_wait_s: how long a wait for a safe moment may last (then the cut is called
+        off and the game kept). on_cover(t): called the moment the cover goes up, i.e. when the old game really
+        leaves the screen."""
         if self._task and not self._task.done():
             self._task.cancel()
         self.busy_until = float("inf")
-        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game, wait_safe))
+        self._next_show = show
+        self._cmd_n += 1
+        self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game, wait_safe,
+                                                   max_wait_s, on_cover, self._cmd_n))
 
-    async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None, wait_safe=False) -> None:
+    async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None, wait_safe=False,
+                   max_wait_s=None, on_cover=None, n: int = 0) -> None:
         async with self._lock:
+            self._on_cover = on_cover
             try:
-                out = await self.execute(target, replay_back_s, may_cut, show=show, game=game, wait_safe=wait_safe)
+                out = await self.execute(target, replay_back_s, may_cut, show=show, game=game, wait_safe=wait_safe,
+                                         max_wait_s=max_wait_s)
             except asyncio.CancelledError:
-                # A newer command took over: it brings its own bumper, but never leave this one held up.
-                if show and self._held is not None:
+                # A newer command took over. If it brings its own cover, this one stays up for it to replace (the
+                # viewer never sees the half-tuned picture in between); otherwise never leave it held up.
+                handoff = self._cmd_n != n and bool((self._next_show or {}).get("bumper"))
+                if show and self._held is not None and not handoff:
                     asyncio.get_running_loop().create_task(self._graphic(self._held, "clear", what="bumper"))
+                if self._cut_t0 is not None:
+                    # Cancelled mid-tune: the stick may be anywhere between the two channels now. Forget what it
+                    # was on, so going back to the old game really tunes it.
+                    self.on_target = self.on_game = None
+                    self._cut_t0 = None
                 self._held = None
                 raise
             except Exception as e:  # never let a tuner bug kill the app
@@ -392,8 +414,10 @@ class Controller:
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
                       may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
-                      wait_safe: bool = False) -> Outcome:
+                      wait_safe: bool = False, max_wait_s: float | None = None) -> Outcome:
         t0 = time.time()
+        self._cut_wall = None
+        limit = MAX_SAFE_WAIT_S if max_wait_s is None else max_wait_s
         if not target:
             return Outcome(False, None, 0.0, "no channel for this game", True)
         if not self.live_control:
@@ -406,18 +430,19 @@ class Controller:
             if out is not None:
                 return out
         if self.two_stick and not (replay_back_s and self._showing(target, game)):
-            out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
+            out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game, limit)
             if out is not None:
                 return out
-        return await self._execute_one(target, replay_back_s, t0, show, game, may_cut if wait_safe else None)
+        return await self._execute_one(target, replay_back_s, t0, show, game, may_cut if wait_safe else None, limit)
 
-    async def _execute_one(self, target, replay_back_s, t0, show=None, game=None, may_cut=None) -> Outcome:
+    async def _execute_one(self, target, replay_back_s, t0, show=None, game=None, may_cut=None,
+                           limit: float = MAX_SAFE_WAIT_S) -> Outcome:
         gid = self._gid(target, game)
         if self.on_target == target and self.on_game == gid and replay_back_s is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
         st = self.main
-        if may_cut is not None:
-            await self._wait_safe(may_cut)
+        if may_cut is not None and not await self._wait_safe(may_cut, limit):
+            return Outcome(False, target, time.time() - t0, NO_SAFE_MOMENT, False)
         await self._show_cut(st, show, target)
         if replay_back_s and self._showing(target, game):
             res = await self._replay_here(st, target, replay_back_s)
@@ -432,7 +457,7 @@ class Controller:
         self.on_game = gid
         self.replay_on = (target, gid) if replay_back_s else None
         return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time(), sw,
-                       replay_s=self._replay_s if replay_back_s else None)
+                       replay_s=self._replay_s if replay_back_s else None, cut_at=self._cut_wall)
 
     async def _back_to_live(self, target: str, t0: float, show: dict | None) -> Outcome | None:
         """A replay just ended and we're staying on that game: jump its player to the live edge (about a second
@@ -456,7 +481,8 @@ class Controller:
         self.on_target, self.on_game = on
         return Outcome(True, target, time.time() - t0, "back to live (jumped to the live edge)", False, time.time())
 
-    async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None) -> Outcome | None:
+    async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None,
+                           limit: float = MAX_SAFE_WAIT_S) -> Outcome | None:
         hid = self.hidden
         if hid is None:
             return None
@@ -473,11 +499,11 @@ class Controller:
         # Wait for a safe moment on what's visible, THEN flip. This is where "never mid-play" is enforced
         # to the second, because the cut happens at the flip.
         waited = 0.0
-        while may_cut is not None and not may_cut() and waited < MAX_SAFE_WAIT_S:
+        while may_cut is not None and not may_cut() and waited < limit:
             await asyncio.sleep(0.5)
             waited += 0.5
         if may_cut is not None and not may_cut():
-            return Outcome(False, target, time.time() - t0, "no safe moment to cut — kept the current game", False)
+            return Outcome(False, target, time.time() - t0, NO_SAFE_MOMENT, False)
         old = self.main
         await self._show_cut(hid, show, target)     # drawn on the stick that's about to be on screen
         if not await self._flip_to(hid):
@@ -499,19 +525,19 @@ class Controller:
         self.on_game = gid
         self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
         return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw,
-                       replay_s=self._replay_s if replay_back_s else None)
+                       replay_s=self._replay_s if replay_back_s else None, cut_at=self._cut_wall)
 
-    async def _wait_safe(self, may_cut: Callable[[], bool]) -> bool:
-        """One stick, after a heads-up: the decider judged the moment safe when it decided, but the countdown
-        has run since and a play may have started. Wait for it to end (as two sticks wait before their flip),
-        at most MAX_SAFE_WAIT_S; then cut anyway, as the heads-up promised. True = it was safe."""
+    async def _wait_safe(self, may_cut: Callable[[], bool], limit: float = MAX_SAFE_WAIT_S) -> bool:
+        """One stick: the decider judged the moment safe when it decided, but a play may have started since. Wait
+        for it to end (as two sticks wait before their flip), at most `limit`. True = safe now; False = none came:
+        the cut is called off (never a cut in the middle of a play)."""
         waited = 0.0
-        while not may_cut() and waited < MAX_SAFE_WAIT_S:
+        while not may_cut() and waited < limit:
             await asyncio.sleep(0.5)
             waited += 0.5
         ok = may_cut()
         if waited:
-            log.info("cut waited %.1fs for a safe moment%s", waited, "" if ok else " (none came: cutting anyway)")
+            log.info("cut waited %.1fs for a safe moment%s", waited, "" if ok else " (none came: kept the game)")
         return ok
 
     async def _flip_to(self, stick: Stick) -> bool:
@@ -554,6 +580,12 @@ class Controller:
         """The bumper goes up BEFORE the switch and stays (covering the picture: no black, no loading screen, no
         "Who's watching") until the new stream plays. The switch time is measured from here."""
         self._cut_t0 = time.monotonic()
+        self._cut_wall = time.time()
+        if self._on_cover is not None:
+            try:
+                self._on_cover(self._cut_wall)
+            except Exception:    # the decider's bookkeeping never gets in the way of a switch
+                log.exception("on_cover failed")
         b = (show or {}).get("bumper")
         if not b or not self.graphics_on(st):
             return

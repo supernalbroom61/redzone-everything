@@ -90,6 +90,33 @@ class Decision:
     kind: str = ""            # "better", "break_visit", "return", "chase", "must_see", "ended", "start", "replay", "crunch"
     replay: "Missed | None" = None
     want: str | None = None   # the game it wants to switch to while it waits for a safe moment
+    urgency: str = ""         # how the TV gets there: "cut", "urgent" or "" (see urgency_of)
+
+
+# How urgent a cut is. It decides how the TV gets there (engine._act):
+#   "cut"     cut in right now, in the middle of a play, on purpose (_score_cut): no heads-up, no waiting
+#             for a safe moment. The only time Pulse ever leaves a play on screen.
+#   "urgent"  something big is about to air elsewhere (catch it live, must-see, crunch time, a big snap coming
+#             up, a touchdown or turnover replay that has to land on its snap): no countdown. The decider only
+#             asks for these at a safe gap, so the cut goes at once; if a play has started since, it doesn't
+#             go at all (the decider looks again a second later).
+#   ""        everything else: the heads-up countdown, ending only on a safe moment.
+URGENT_KINDS = {"chase", "must_see", "crunch"}
+URGENT_REPLAYS = {"td", "turnover", "goal", "safety"}
+
+
+def urgency_of(d: "Decision") -> str:
+    if d.action not in ("switch", "replay"):
+        return ""
+    if d.urgency:
+        return d.urgency
+    if d.kind == "score_cut":
+        return "cut"
+    if d.kind in URGENT_KINDS:
+        return "urgent"
+    if d.action == "replay" and d.replay is not None and d.replay.kind in URGENT_REPLAYS:
+        return "urgent"
+    return ""
 
 
 @dataclass
@@ -185,6 +212,7 @@ class Decider:
         self._known_target: dict[str, str] = {}
         self._gone: tuple | None = None   # ((game, arrived at), when it vanished without a final)
         self._last_target = self._known_target   # (crunch-time code's name for the same memory)
+        self._undo: tuple | None = None   # (current, since, stack) before the last switch
 
     # ----- inputs -----------------------------------------------------------
 
@@ -218,6 +246,31 @@ class Decider:
         self._screen_log.append((now, prev))
         self.user.manual_until = now + self.cfg.get("decider.manual_pause_s")
 
+    def call_off(self, prev: str | None, target: str | None, decided: float) -> None:
+        """Pulse called its own switch off before the TV changed (no safe moment came in time): we're still on
+        prev, the switch never happened (it doesn't count against the pacing), and the next decide() looks again.
+        Unlike a Stay this is no hands-off: nobody pressed anything."""
+        if self.history and self.history[-1][0] == decided and self.history[-1][1] == target:
+            self.history.pop()
+        if self.replaying is not None and self.replaying.game_id == target:
+            m, self.replaying, self.replay_until = self.replaying, None, 0.0
+            m.replayed = False            # never shown: still waiting for its replay
+            if m not in self.queue:
+                self.queue.append(m)
+        if self._undo and self._undo[0] == prev:
+            self.since = self._undo[1]
+            self.stack.clear()
+            self.stack.extend(self._undo[2])
+        else:
+            self.since = decided
+        self.current = prev
+        self._undo = None
+        if self.home_break_visit == prev:     # the visit never started
+            self.home_break_visit, self.home_return_at = None, None
+        keep = [x for x in self._screen_log if x[0] < decided]
+        self._screen_log.clear()
+        self._screen_log.extend(keep + [(decided, prev)])
+
     def manual_switch(self, game_id: str) -> None:
         """You picked a game by hand: go there and keep hands off for a bit."""
         self._commit(game_id, kind="user")
@@ -236,6 +289,7 @@ class Decider:
             self.replaying = None
             self.after_replay = True
         d = self._decide(cands, now)
+        d.urgency = urgency_of(d)
         if d.action == "switch" and d.target:
             if d.target == self.current and not self.after_replay:
                 d = Decision(now, "stay", self.current, "already here", d.state)
@@ -464,6 +518,7 @@ class Decider:
         self.replay_until = now + self._replay_cost(m, cands) + self._replay_overrun(m, cands, now)
         if self.current and self.current != m.game_id and self.current != self.home_break_visit:
             self.stack.append(self.current)
+        self._undo = (self.current, self.since, list(self.stack))
         self.current = m.game_id
         self.since = now
         self.history.append((now, m.game_id, "replay"))
@@ -674,7 +729,7 @@ class Decider:
             return Decision(now, "stay", self.current, "switch limit — slowing down", state, gate_txt)
         if pre:
             return Decision(now, "switch", best, self._why(b, f"{b.scored.pre_moment} coming up"), state, gate_txt,
-                            kind="better")
+                            kind="better", urgency="urgent")    # the snap won't wait for a countdown
         return Decision(now, "switch", best, self._why(b, "better game"), state, gate_txt, kind="better")
 
     def _ending_still_airing(self, gid: str, now: float, cap_s: float = 150.0) -> float:
@@ -1206,6 +1261,7 @@ class Decider:
 
     def _commit(self, target: str, kind: str = "") -> None:
         now = self._clock()
+        undo = (self.current, self.since, list(self.stack))
         if self.current and self.current != target:
             if kind == "return" and self.stack and self.stack[-1] == target:
                 self.stack.pop()
@@ -1218,6 +1274,7 @@ class Decider:
             self.home_return_at = None
         if kind == "user":
             self.home_break_visit = None
+        self._undo = undo   # for call_off: a switch that never reached the TV
         self.current = target
         self.since = now
         self.history.append((now, target, kind))
