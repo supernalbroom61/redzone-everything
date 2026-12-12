@@ -11,6 +11,8 @@ interface Device {
     fun playback(pkg: String?): JSONObject      // {state, pkg, position, title, meta}
     fun foreground(): String
     fun screenText(): String
+    /** The screen with positions, shaped like `uiautomator dump` (what the brain's screen navigators read). */
+    fun uiXml(): String
     fun keys(codes: List<String>): Boolean
     /** Rewind `seconds` before the live edge of pkg's stream (null = whatever plays): {ok, exact, moved_s}. */
     fun seekBack(seconds: Double, key: String, stepS: Double, pkg: String? = null): JSONObject
@@ -78,6 +80,9 @@ class Router(private val token: () -> String, private val device: Device) {
             "GET /playback" -> Response.json(device.playback(r.query["package"]).toString())
             "GET /foreground" -> Response.json(JSONObject().put("activity", device.foreground()).toString())
             "GET /screen_text" -> Response.json(JSONObject().put("text", device.screenText()).toString())
+            "GET /ui" -> device.uiXml().let { x ->
+                Response.json(JSONObject().put("ok", x.isNotEmpty()).put("xml", x).toString())
+            }
             "POST /keys" -> {
                 val arr = body.optJSONArray("codes") ?: JSONArray()
                 val codes = (0 until minOf(arr.length(), 80)).map { arr.optString(it) }

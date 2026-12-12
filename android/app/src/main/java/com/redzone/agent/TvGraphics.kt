@@ -52,6 +52,9 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
     private lateinit var replay: Card
     private lateinit var scorebug: Card
     private lateinit var headsup: Card
+    private lateinit var mvLayer: FrameLayout     // Multiview's box labels, placed by the boxes, not the corners
+    private lateinit var kit: Card                // never shown: lends its tags, chips and text to the labels
+    private var height = 1080
     private var unit = 1f            // px per 1080p pixel
     private var width = 1920
     private var shown = Frame()
@@ -81,6 +84,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         scorebug.update(shown.scorebug, f.scorebug) { b, g -> b.scorebug(g) }
         headsup.update(shown.headsup, f.headsup) { b, g -> b.headsup(g, f.headsupLeft) }
         if (f.headsup != null && f.headsupLeft != shown.headsupLeft) headsup.headsup(f.headsup, f.headsupLeft)
+        if (f.multiview != shown.multiview) multiview(shown.multiview, f.multiview)
         shown = f
         program.nextChange()?.let { main.postAtTime(tick, it + 5) }
         if (f.empty) removeSoon()
@@ -95,6 +99,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         val w = metrics.widthPixels
         val h = metrics.heightPixels
         width = w
+        height = h
         unit = SafeArea.px(h, 1f)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else WindowManager.LayoutParams.TYPE_PHONE
@@ -108,6 +113,9 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         val r = FrameLayout(ctx).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
         cover = buildCover()
         r.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        mvLayer = FrameLayout(ctx).apply { visibility = View.GONE; alpha = 0f }
+        r.addView(mvLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        kit = Card(Gravity.TOP)
         val safe = FrameLayout(ctx)
         val ins = SafeArea.insets(w, h)
         safe.setPadding(ins[0], ins[1], ins[2], ins[3])
@@ -161,6 +169,67 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         } else {
             cover.animate().alpha(0f).setDuration(FADE_MS).setInterpolator(AccelerateInterpolator())
                 .withEndAction(done).start()
+        }
+    }
+
+    // --- Multiview: a small label in the corner of each box -----------------------------------
+
+    /** WSH 24 │ PHI 27  [RED ZONE] / 1st & Goal at PHI 4 · Q4 2:11, and a gold AUDIO tag + edge on the box
+     *  you hear. Redrawn whole when anything changes (scores, the box you hear); fades in and out. */
+    private fun multiview(was: Graphic?, now: Graphic?) {
+        mvLayer.animate().cancel()
+        if (now == null) {
+            mvLayer.animate().alpha(0f).setDuration(OUT_MS).setInterpolator(AccelerateInterpolator())
+                .withEndAction { mvLayer.removeAllViews(); mvLayer.visibility = View.GONE }.start()
+            return
+        }
+        mvLayer.removeAllViews()
+        val pad = px(14f)
+        for (b in now.boxes) {
+            val label = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(0xD90B0B0D.toInt())
+                    if (b.audio) setStroke(px(3f), GOLD)
+                }
+                setPadding(px(10f), px(6f), px(10f), px(6f))
+            }
+            val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            if (b.hasTeams) {
+                val g = Graphic(Kind.MULTIVIEW, away = b.away, home = b.home, awayScore = b.awayScore,
+                    homeScore = b.homeScore, awayColor = b.awayColor, homeColor = b.homeColor, poss = b.poss)
+                top.addView(kit.chips(g, 22f, 10f),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(34f)))
+            } else if (b.score.isNotEmpty()) {
+                top.addView(kit.text(b.score, 22f, WHITE, bold))
+            }
+            if (b.tag.isNotEmpty()) top.addView(kit.tag(b.tag, 18f, RED, WHITE, padX = 10f, padY = 6f),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = px(8f) })
+            if (b.audio) top.addView(kit.tag("AUDIO", 16f, GOLD, 0xFF0B0B0D.toInt(), padX = 8f, padY = 5f, font = bold),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = px(8f) })
+            label.addView(top)
+            val sub = listOf(b.line, b.meta).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (sub.isNotEmpty()) label.addView(kit.text(sub, 18f, if (b.line.isEmpty()) GOLD else GREY, medium))
+            val at = MvLayout.anchor(b, width, height, pad)
+            val maxW = MvLayout.maxWidth(b, width, height, pad)
+            if (maxW <= 0) continue
+            mvLayer.addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+                leftMargin = at[0]; topMargin = at[1]
+            })
+            label.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            if (label.measuredWidth > maxW) label.layoutParams.width = maxW
+        }
+        if (was == null) {
+            mvLayer.visibility = View.VISIBLE
+            mvLayer.alpha = 0f
+            mvLayer.animate().alpha(1f).setDuration(IN_MS).setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            mvLayer.visibility = View.VISIBLE
+            mvLayer.alpha = 1f
         }
     }
 
@@ -280,7 +349,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         }
 
         /** Away and home side by side: team-colored abbreviation, score on dark, a gold dot for the ball. */
-        private fun chips(g: Graphic, size: Float, padX: Float) = LinearLayout(ctx).apply {
+        fun chips(g: Graphic, size: Float, padX: Float) = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(CELL)
@@ -326,7 +395,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
 
-        private fun tag(s: String, size: Float, bg: Int, fg: Int, padX: Float, padY: Float,
+        fun tag(s: String, size: Float, bg: Int, fg: Int, padX: Float, padY: Float,
                         font: Typeface = boldItalic, edge: Int? = null) = TextView(ctx).apply {
             text = s.uppercase()
             setTextColor(fg)
@@ -351,7 +420,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
             if (gold) foreground = GoldRule(px(4f))
         }
 
-        private fun text(s: String, size: Float, color: Int, font: Typeface, spacing: Float = 0.02f) = TextView(ctx).apply {
+        fun text(s: String, size: Float, color: Int, font: Typeface, spacing: Float = 0.02f) = TextView(ctx).apply {
             text = s
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, size * unit)

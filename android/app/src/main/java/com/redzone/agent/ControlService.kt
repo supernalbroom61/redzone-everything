@@ -62,6 +62,27 @@ class ControlService : AccessibilityService() {
         return out.filter { it.isNotBlank() }.joinToString(" | ")
     }
 
+    /** Every view of the streaming app with its text, position and focus, in uiautomator's shape. */
+    fun uiXml(): String {
+        val roots = try { windows.mapNotNull { it.root }.filter { it.packageName != packageName } }
+            catch (e: Exception) { emptyList() }
+        val sb = StringBuilder(UiXml.HEAD)
+        var count = 0
+        val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (count++ > 3000 || depth > 40) return
+            n.getBoundsInScreen(r)
+            sb.append(UiXml.open(n.text?.toString(), n.contentDescription?.toString(), n.viewIdResourceName,
+                n.className?.toString(), r.left, r.top, r.right, r.bottom,
+                focused = n.isFocused || n.isAccessibilityFocused, focusable = n.isFocusable,
+                clickable = n.isClickable, selected = n.isSelected))
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+            sb.append(UiXml.CLOSE)
+        }
+        (roots.ifEmpty { listOfNotNull(rootInActiveWindow) }).forEach { walk(it, 0) }
+        return if (count == 0) "" else sb.append(UiXml.TAIL).toString()
+    }
+
     private fun collect(n: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
         if (out.size > 2000 || depth > 40) return
         n.text?.let { out.add(it.toString()) }
@@ -97,4 +118,30 @@ class ControlService : AccessibilityService() {
     }
 
     fun global(action: Int): Boolean = performGlobalAction(action)
+}
+
+/** uiautomator's dump format, so the brain reads the Pulse app's screen exactly as it reads adb's. */
+object UiXml {
+    const val HEAD = "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">"
+    const val TAIL = "</hierarchy>"
+    const val CLOSE = "</node>"
+
+    fun esc(s: String?): String {
+        if (s.isNullOrEmpty()) return ""
+        val b = StringBuilder(s.length)
+        for (c in s) when {
+            c == '&' -> b.append("&amp;"); c == '<' -> b.append("&lt;"); c == '>' -> b.append("&gt;")
+            c == '"' -> b.append("&quot;")
+            c == '\n' || c == '\t' -> b.append(' ')
+            c < ' ' -> {}            // control characters aren't allowed in XML
+            else -> b.append(c)
+        }
+        return b.toString()
+    }
+
+    fun open(text: String?, desc: String?, id: String?, cls: String?, l: Int, t: Int, r: Int, b: Int,
+             focused: Boolean, focusable: Boolean, clickable: Boolean, selected: Boolean): String =
+        "<node text=\"${esc(text)}\" resource-id=\"${esc(id)}\" class=\"${esc(cls)}\" " +
+            "content-desc=\"${esc(desc)}\" focusable=\"$focusable\" focused=\"$focused\" " +
+            "clickable=\"$clickable\" selected=\"$selected\" bounds=\"[$l,$t][$r,$b]\">"
 }
