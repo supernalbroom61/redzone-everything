@@ -17,7 +17,7 @@ What it measures (per hour of the slate, summed over every Sunday):
   dead air          time a commercial / timeout / review was on screen
   black             time the screen was black mid-switch (slow TVs pay a lot here)
   left red zone     cuts away from a red-zone drive while play was live (not for a score elsewhere)
-  ping-pong         A -> B -> A within 90 s (replays and the trip back from one don't count)
+  ping-pong         A -> B -> A within 90 s (not counting replays, or a whip to a score / crunch and back)
   red-zone snaps    snaps from inside the 20, any game, that were on screen live
 """
 from __future__ import annotations
@@ -40,6 +40,7 @@ from redzone.sources import espn
 
 TVS = {"firestick": 3.0, "samsung": 17.0}   # seconds a switch leaves the screen black
 FEED_LAG = 8.0
+RECALIBRATE_S = 1800.0   # you tap "I just saw it" about every half hour
 DISCRETIONARY = {"better", "return", "start", "ended", "must_see"}
 
 
@@ -134,7 +135,7 @@ def _watching(rep) -> list[tuple[float, str]]:
 
 def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = False) -> Grade:
     mine, me = stakes(replays)
-    rep = backtest.run(replays, cfg, mine, me=me, tv_tune_s=tv_s, feed_lag=FEED_LAG)
+    rep = backtest.run(replays, cfg, mine, me=me, tv_tune_s=tv_s, feed_lag=FEED_LAG, recalibrate_s=RECALIBRATE_S)
     lag = rep.lag_total
     watching = _watching(rep)
     g = Grade(hours=rep.hours, switches=len(rep.switches), cuts=len(rep.mid_play_cuts),
@@ -160,7 +161,7 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
             tag = "LIVE" if live else "replay" if seen else "RedZone" if on == REDZONE else "MISSED"
             events.append((w + lag, f"   {tag:7} {r.matchup}: {(p.get('text') or '')[:60]}"))
     by_id = {r.gid: r for r in replays}
-    hops: list[tuple[float, str]] = []
+    hops: list[tuple[float, str, str]] = []
     after_replay = False
     for s in rep.switches:
         r = by_id.get(s.frm or "")
@@ -171,10 +172,12 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
             if st and ytg is not None and ytg <= 20 and st.stoppage not in REAL_BREAKS and st.situation.down:
                 g.left_redzone += 1
         if s.kind != "replay" and not after_replay:
-            hops.append((s.t, s.to))
+            hops.append((s.t, s.to, s.kind))
         after_replay = s.kind == "replay"
     for i in range(2, len(hops)):
-        if hops[i][1] == hops[i - 2][1] != hops[i - 1][1] and hops[i][0] - hops[i - 2][0] < 90:
+        # Whipping over for a score (or crunch time) and straight back is the job, not a flip-flop.
+        if hops[i][1] == hops[i - 2][1] != hops[i - 1][1] and hops[i][0] - hops[i - 2][0] < 90 \
+                and hops[i - 1][2] not in ("chase", "score_cut", "crunch"):
             g.ping_pong += 1
     for r in replays:
         prev = None

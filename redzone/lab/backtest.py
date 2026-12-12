@@ -202,7 +202,7 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
         targets: dict[str, str] | None = None,
         true_delay: float | None = None, sigma: float = 3.0, lag_jitter: tuple[float, float] | None = None,
         drop: float = 0.0, late_plays: float = 0.0, no_wallclock: float = 0.0, seed: int = 0,
-        me: Personal | None = None, tv_tune_s: float | None = None) -> Report:
+        me: Personal | None = None, tv_tune_s: float | None = None, recalibrate_s: float | None = None) -> Report:
     """Realism knobs (all off by default, so the scorecard is unchanged):
       targets       game_id -> tuner target (default youtubetv:<id>), e.g. Prime for League Pass
       true_delay    the stream's real delay; `delay` is only the app's estimate of it
@@ -214,6 +214,8 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
       me            your stakes (bets, fantasy) on top of my_teams
       tv_tune_s     how long this TV takes to switch (Samsung ~17 s, Fire TV ~3 s): the decider
                     is told, as if it had learned it, and the grader shows black that long
+      recalibrate_s you press "I just saw it" this often, so the delay stays calibrated (default:
+                    once, at the start; doubt then grows until only official breaks are safe)
     """
     step = step or cfg.get("polling.live_s", 10)
     clock = _Clock()
@@ -245,7 +247,12 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
     idx = {r.gid: -1 for r in replays}
     clock.t = t0
     rz_ok = bool(cfg.get("sunday_ticket", False))
+    next_cal = t0 + (recalibrate_s or float("inf"))
     while clock.t <= t1:
+        if clock.t >= next_cal:
+            for d in delays.book.values():
+                d.calibrated_at = clock.t
+            next_cal += recalibrate_s
         cands = {}
         states = {}
         for r in replays:
