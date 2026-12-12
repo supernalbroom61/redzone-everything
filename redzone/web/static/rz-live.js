@@ -1,11 +1,11 @@
 /* Pulse — Scores, top to bottom: the main players in the game on TV, your fantasy team, big plays, live games,
    Fantasy Premier League and your sports. Bets live on their own tab. The full Games screen opens from here. */
 
-import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=55";
-import { patch } from "./rz-dom.js?v=55";
-import { sec, screenHead, skel, logo, icon, avatar } from "./rz-ui.js?v=55";
-import { fantasyCard, fplCard } from "./rz-cards.js?v=55";
-import { homeSports, fantasyBoard, bigPlays } from "./rz-home.js?v=55";
+import { app, attr, esc, num, get, arr, games, status, fmtStart } from "./rz-core.js?v=56";
+import { patch } from "./rz-dom.js?v=56";
+import { sec, screenHead, skel, logo, icon, avatar } from "./rz-ui.js?v=56";
+import { fantasyCard, fplCard } from "./rz-cards.js?v=56";
+import { homeSports, fantasyBoard, bigPlays } from "./rz-home.js?v=56";
 
 export function renderLive(root) {
   const S = app.S;

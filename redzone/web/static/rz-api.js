@@ -1,11 +1,11 @@
 /* RedZone Everything — server API + live stream (SSE with backoff). ?mock=1 swaps in rz-mock.js. */
 
-import { MOCK, vibrate } from "./rz-core.js?v=55";
-import { toast } from "./rz-sheet.js?v=55";
+import { MOCK, vibrate } from "./rz-core.js?v=56";
+import { toast } from "./rz-sheet.js?v=56";
 
 let mock = null;
 async function mockApi() {
-  if (!mock) mock = await import("./rz-mock.js?v=55");
+  if (!mock) mock = await import("./rz-mock.js?v=56");
   return mock;
 }
 

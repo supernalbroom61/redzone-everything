@@ -3,12 +3,12 @@
    2. Today's games: each with its Auto switch and a Must watch star (rz-auto.js).
    3. Everything you follow, with a one-tap remove. */
 
-import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=55";
-import { patch } from "./rz-dom.js?v=55";
-import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=55";
-import { toast } from "./rz-sheet.js?v=55";
-import { api } from "./rz-api.js?v=55";
-import { autoCtl } from "./rz-auto.js?v=55";
+import { app, ACTIONS, INPUTS, hooks, attr, esc, get, arr, games, status, phase, LEAGUE_NAME, initials, vibrate } from "./rz-core.js?v=56";
+import { patch } from "./rz-dom.js?v=56";
+import { icon, logo, leagueImg, sec, screenHead, empty } from "./rz-ui.js?v=56";
+import { toast } from "./rz-sheet.js?v=56";
+import { api } from "./rz-api.js?v=56";
+import { autoCtl } from "./rz-auto.js?v=56";
 
 const ui = app.ui;
 ui.fq = ui.fq || "";

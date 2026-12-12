@@ -1,10 +1,10 @@
 /* RedZone Everything — Games screen: Scores (live / up next / final) and Teams (every team, star yours). */
 
-import { app, ACTIONS, INPUTS, store, attr, esc, num, games, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=55";
-import { patch } from "./rz-dom.js?v=55";
-import { icon, logo, leagueImg, empty, skel, seg, screenHead } from "./rz-ui.js?v=55";
-import { gameCard } from "./rz-cards.js?v=55";
-import { loadTeams, teamList } from "./rz-detail.js?v=55";
+import { app, ACTIONS, INPUTS, store, attr, esc, num, games, LEAGUES, TEAM_LEAGUES, LEAGUE_NAME, raw, lum, onColor, todayLabel, fmtTime } from "./rz-core.js?v=56";
+import { patch } from "./rz-dom.js?v=56";
+import { icon, logo, leagueImg, empty, skel, seg, screenHead } from "./rz-ui.js?v=56";
+import { gameCard } from "./rz-cards.js?v=56";
+import { loadTeams, teamList } from "./rz-detail.js?v=56";
 
 const ui = app.ui;
 ui.gview = store.get("gview", "scores");

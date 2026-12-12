@@ -5,15 +5,15 @@
 import {
   app, ACTIONS, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtAgo, fmtTime, fmtStart, nowS,
   reduceMotion, SPRING, EASE_OUT, ink, teamBy, whereLabel,
-} from "./rz-core.js?v=55";
-import { patch } from "./rz-dom.js?v=55";
-import { icon, logo, avatar, empty, skel, sec, seg, ART, hotBadge } from "./rz-ui.js?v=55";
-import { heroCard } from "./rz-cards.js?v=55";
-import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=55";
-import { act } from "./rz-api.js?v=55";
-import { suggestCards } from "./rz-alerts.js?v=55";
-import { tvsOf } from "./rz-tvsetup.js?v=55";
-import { autoMode } from "./rz-auto.js?v=55";
+} from "./rz-core.js?v=56";
+import { patch } from "./rz-dom.js?v=56";
+import { icon, logo, avatar, empty, skel, sec, seg, ART, hotBadge } from "./rz-ui.js?v=56";
+import { heroCard } from "./rz-cards.js?v=56";
+import { openSheet, closeSheet, sheetById, confirmSheet } from "./rz-sheet.js?v=56";
+import { act } from "./rz-api.js?v=56";
+import { suggestCards } from "./rz-alerts.js?v=56";
+import { tvsOf } from "./rz-tvsetup.js?v=56";
+import { autoMode } from "./rz-auto.js?v=56";
 
 const STATE_LABEL = { idle: "Idle", watching: "Watching", locked: "Locked in", break: "On a break", paused: "Paused",
   frozen: "Holding still", safe: "Safe mode", replay: "Replay" };

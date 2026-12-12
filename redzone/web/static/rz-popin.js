@@ -2,9 +2,9 @@
    The TV stays on your game. The clip plays here (muted until you tap it), on any tab.
    "Got it" = you saw it, so the TV won't replay it; "On TV" = replay it on the TV now; × = later. */
 
-import { app, ACTIONS, attr, esc, arr, vibrate } from "./rz-core.js?v=55";
-import { icon } from "./rz-ui.js?v=55";
-import { act } from "./rz-api.js?v=55";
+import { app, ACTIONS, attr, esc, arr, vibrate } from "./rz-core.js?v=56";
+import { icon } from "./rz-ui.js?v=56";
+import { act } from "./rz-api.js?v=56";
 
 const seen = new Set();   // pop-ins already announced (buzz once)
 let shown = null;         // id + video now in the box: the player isn't rebuilt while it plays
