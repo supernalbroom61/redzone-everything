@@ -1253,6 +1253,9 @@ details.adv[open] > summary .ico { transform: rotate(180deg); }
 .bp-tag { flex: none; font: 800 10.5px/1 var(--font-ui); letter-spacing: .05em; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; background: var(--surface-2); color: var(--text-1); }
 .bp-tag.k-td, .bp-tag.k-goal, .bp-tag.k-penalty_goal, .bp-tag.k-hr { background: color-mix(in srgb, var(--success) 22%, transparent); }
 .bp-tag.k-turnover, .bp-tag.k-red_card { background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.bp-tag.k-mine { background: color-mix(in srgb, var(--mine) 28%, transparent); color: var(--text-1); }
+.bp-row .bp-top b.t1 { font-size: 15px; font-weight: 700; }
+.ontv-pts { flex: none; align-self: center; font: 800 15px/1 var(--font-ui); color: var(--mine); }
 .bp-txt { font-weight: 600; font-size: 14.5px; line-height: 1.3; margin-top: 4px; }
 /* top players */
 .tpl { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 4px; scroll-snap-type: x mandatory; }

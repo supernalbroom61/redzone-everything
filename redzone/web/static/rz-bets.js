@@ -1,11 +1,10 @@
 /* RedZone Everything — Bets: sweat meters, add-bet flow (sheet), delete with confirm. */
 
-import { app, ACTIONS, INPUTS, CHANGES, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=54";
-import { patch } from "./rz-dom.js?v=54";
-import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=54";
-import { fantasyCard } from "./rz-cards.js?v=54";
-import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=54";
-import { api } from "./rz-api.js?v=54";
+import { app, ACTIONS, INPUTS, CHANGES, hooks, attr, esc, num, get, arr, games, gameById, status, pairInks, fmtStart, vibrate } from "./rz-core.js?v=55";
+import { patch } from "./rz-dom.js?v=55";
+import { icon, logo, empty, sec, seg, screenHead, meter, odo } from "./rz-ui.js?v=55";
+import { openSheet, closeSheet, sheetById, confirmSheet, toast } from "./rz-sheet.js?v=55";
+import { api } from "./rz-api.js?v=55";
 
 const ui = app.ui;
 ui.bet = ui.bet || { game: null, kind: "spread", team: null, line: "", side: "over", note: "" };
@@ -33,14 +32,13 @@ export function renderBets(root) {
   const list = !S ? `<div class="skel skel--card"></div>`
     : bets.length ? `<div class="list" data-key="bets" data-flip>${slips.map((x) => slipCard(x, bets)).join("")}${singles.map(betCard).join("")}</div>`
       : `<div class="card" data-key="bets-empty">${empty("ticket", "No bets yet", "Add one and autopilot gives that game a big boost while it's close.", "", "", "bets")}</div>`;
-  const fan = S && S.fantasy ? `${sec("Fantasy", { key: "sec-fan" })}${fantasyCard(S.fantasy)}` : "";
   const fol = (S && S.bet_follow) || "helps";
   const follow = `<div class="card set" data-key="bet-follow" style="margin-top:12px"><div class="set-r set-r--col"><div class="t1">In games you bet on, switch the TV for</div>
     ${seg([["helps", "Plays that help my bet"], ["big", "Every big play"], ["off", "Neither"]].map(([v, l]) => ({ v, html: esc(l) })), fol, { act: "bet-follow", label: "In games you bet on, switch the TV for" })}
     <div class="t2">${fol === "helps" ? "Your side scoring or taking the ball away, any score for an over, a stop for an under, your prop player's plays." : fol === "big" ? "Every score, turnover and big gain in those games, whichever way it goes." : "Bet games still rank higher, but Pulse won't jump to them for single plays."}</div></div></div>`;
   patch(root, `${screenHead("Bets", "Money on the line jumps the queue")}${tiles}${follow}${sec("Your bets", { n: bets.length || "", key: "sec-bets" })}${list}
     <div class="bet-add" data-key="add"><button class="btn btn--primary btn--lg" data-act="slip-open">${icon("camera")}Scan a bet slip</button>
-    <button class="btn btn--lg" data-act="add-bet">${icon("plus")}Type it in</button></div>${fan}`);
+    <button class="btn btn--lg" data-act="add-bet">${icon("plus")}Type it in</button></div>`);
 }
 
 function betCard(b) {
