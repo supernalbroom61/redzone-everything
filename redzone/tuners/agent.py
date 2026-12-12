@@ -64,6 +64,11 @@ class AgentStick:
         return self.state == "connected"
 
     @property
+    def clips(self) -> bool:
+        """The app plays highlight clips in its own box over the game (it lists "clip" in its features)."""
+        return "clip" in self.features
+
+    @property
     def base(self) -> str:
         return f"http://{self.host}"
 
@@ -218,6 +223,39 @@ class AgentStick:
         d = await self._call("POST", "/overlay", json={"kind": "multiview", "seconds": 0, "boxes": clean}, timeout=4)
         return bool(d and d.get("ok"))
 
+    # --- the clip box (Pulse TV app with "clip" in its features; see docs/STICK_PRODUCTION.md) -----------
+
+    async def clip(self, spec: dict) -> bool:
+        """Play a highlight in Pulse's own box over the full-screen game. spec: {id, url, start_s, dur_s, title,
+        sub, color, team, game, chip, box: {x, y, w, h}, audio, enter, exit}. A new clip while one plays
+        crossfades. False if this app has no clip box, or the spec has no id or http(s) link."""
+        if not self.clips:
+            return False
+        body = clip_body(spec)
+        if body is None:
+            return False
+        d = await self._call("POST", "/clip", json=body, timeout=4)
+        return bool(d and d.get("ok"))
+
+    async def clip_stop(self, id: str, exit: str = "slide") -> bool:
+        """Take clip `id` away (a no-op on the TV if it isn't the one up)."""
+        if not self.clips:
+            return False
+        d = await self._call("POST", "/clip/stop", json={"id": str(id), "exit": exit if exit in CLIP_MOTIONS else "slide"},
+                             timeout=4)
+        return bool(d and d.get("ok"))
+
+    async def clip_state(self) -> dict:
+        """{id, state: idle|loading|playing|ended|error, pos_s, dur_s, err}; idle if unknown."""
+        if not self.clips:
+            return dict(CLIP_IDLE)
+        d = await self._call("GET", "/clip", timeout=3)
+        if not d or d.get("state") not in CLIP_STATES:
+            return dict(CLIP_IDLE)
+        num = lambda k: float(d[k]) if isinstance(d.get(k), (int, float)) else 0.0  # noqa: E731
+        return {"id": d.get("id") if isinstance(d.get("id"), str) else None, "state": d["state"],
+                "pos_s": num("pos_s"), "dur_s": num("dur_s"), "err": str(d.get("err") or "")}
+
     async def ui_xml(self) -> str:
         """The screen with positions, in uiautomator's shape (Pulse TV 0.6+, from its accessibility service):
         what the screen navigators read. '' when this app can't (older app, or accessibility off)."""
@@ -238,6 +276,38 @@ class AgentStick:
         if not d or "events" not in d:
             return since_ms, []
         return int(d.get("now") or since_ms), [e for e in d["events"] if isinstance(e, dict)]
+
+
+CLIP_STATES = ("idle", "loading", "playing", "ended", "error")
+CLIP_MOTIONS = ("slide", "scale", "fade", "cut")
+CLIP_IDLE = {"id": None, "state": "idle", "pos_s": 0.0, "dur_s": 0.0, "err": ""}
+_CLIP_TEXT = ("title", "sub", "color", "team", "game", "chip")
+
+
+def clip_body(spec: dict) -> dict | None:
+    """The POST /clip body for a spec, cleaned: None without an id or an http(s) link."""
+    if not isinstance(spec, dict):
+        return None
+    cid, url = str(spec.get("id") or "").strip(), str(spec.get("url") or "").strip()
+    if not cid or not url.startswith(("https://", "http://")):
+        return None
+    body: dict = {"id": cid, "url": url, "audio": bool(spec.get("audio", False))}
+    for k in ("start_s", "dur_s"):
+        if isinstance(spec.get(k), (int, float)) and not isinstance(spec.get(k), bool):
+            body[k] = float(spec[k])
+    for k in _CLIP_TEXT:
+        if spec.get(k) not in (None, ""):
+            body[k] = tv_text(spec[k])
+    for k in ("enter", "exit"):
+        if spec.get(k) in CLIP_MOTIONS:
+            body[k] = spec[k]
+    box = spec.get("box")
+    if isinstance(box, dict):
+        b = {k: float(box[k]) for k in ("x", "y", "w", "h")
+             if isinstance(box.get(k), (int, float)) and not isinstance(box.get(k), bool)}
+        if b:
+            body["box"] = b
+    return body
 
 
 def _fields(fields: dict) -> dict:

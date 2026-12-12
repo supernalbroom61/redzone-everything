@@ -76,6 +76,40 @@ engine._scorebug() every decide (only when changed, refreshed every 60 s):
   accessibility, and the screen reader skips it, so Pulse never mistakes its own `LIVE` tag for a
   "Watch live" button. The window is removed whenever nothing is showing.
 
+## The clip box (highlights over the game)
+
+Pulse TV apps that list `"clip"` in `GET /info` features play a highlight clip (mp4 or HLS, no DRM) in
+Pulse's own box on top of the full-screen game. YouTube TV's video is never shrunk; the box sits over it.
+
+* **Look:** a thin team-color frame, the video (16:9), and a slim strip under it: a team-color chip with the
+  abbreviation, one short word (`TD`, `GOAL`, `HR`), the score, a small `HIGHLIGHT` / `REPLAY` tag, and a
+  progress line. Few words: the picture tells the story (the spec's `sub` is accepted but not drawn).
+* **Motion:** the box slides in from its nearest side edge over 350 ms (ease-out), or scales or fades
+  (`enter`). While the clip loads it shows a team-color card with the abbreviation and the word, never a
+  black box or spinner. The card fades to video only once the first frame is on screen. At the end the last
+  frame holds 0.5 s and the box leaves (`exit`). A new clip while one plays loads behind it and crossfades.
+* **Never in the way:** the box is the bottom layer of the graphics window, so the bumper cover and cards
+  always draw above it. While it is in the top-right corner the score strip steps aside; while it is in the
+  bottom-right corner the heads-up card moves to the bottom left. The window never takes focus, the player
+  has no media session and never asks for audio focus, and sound is off unless `audio: true`.
+* **Errors:** a 404, a decoder that won't start, or no first frame within 6 s: the box leaves quietly and
+  `GET /clip` reports `state: "error"` with the reason in `err`.
+
+```
+POST /clip       {id, url, start_s, dur_s, title, sub, color, team, game, chip, box:{x,y,w,h}, audio, enter, exit}
+POST /clip/stop  {id, exit}              (a no-op when that id isn't up; blank id = whatever is up)
+GET  /clip       {id|null, state: idle|loading|playing|ended|error, pos_s, dur_s, err}
+```
+
+`box` is in fractions of the screen; the app keeps the box inside the TV-safe area and hugs the nearest
+edges. Brain side: `AgentStick.clip(spec)`, `clip_stop(id, exit)`, `clip_state()`; check
+`getattr(stick, "clips", False)` first (adb sticks and Samsung answer False / idle). The e2e fake TV
+(`tests/pulse_tv_sim.py`) plays clips with the same states, and `PulseTV.clip_at(t)` says which clip showed
+when. Code: `ClipBox.kt` (spec, layout, state; unit-tested in `ClipBoxTest.kt`) and `TvClip.kt`
+(drawing and ExoPlayer). The field test (`firetv-test.bat`) plays two sample clips back to back and asks
+about the slide, the crossfade and the remote. Unverified on a real TV: smoothness, decoding a clip while
+YouTube TV decodes the game (two clips at once during a crossfade), and the type sizes.
+
 ## Testing on a real Fire TV
 
 1. Build and install the 0.5 app: `cd android && ./gradlew assembleDebug`, then

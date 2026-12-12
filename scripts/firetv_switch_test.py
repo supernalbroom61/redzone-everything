@@ -195,6 +195,8 @@ async def run(ft: ftm.FieldTest) -> None:
             rep.result("TV graphics", ft.ask("Did you see the game card, the REPLAY tag and the score strip "
                                              "over the video?"))
         await ft.step("TV graphics", graphics, 90)
+        if a and yt_pkg:
+            await ft.step("Clip box", lambda: ftm.clip_box(ft, st), 120)
 
     if a and yt_pkg:
         await ft.step("YouTube TV channel learning",

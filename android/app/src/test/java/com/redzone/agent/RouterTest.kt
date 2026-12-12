@@ -43,6 +43,11 @@ class FakeDevice : Device {
     val drawn = mutableListOf<Graphic>()
     var banners = 0
     override fun graphic(g: Graphic): Boolean { drawn += g; return true }
+    val clips = ClipMachine { 0L }
+    val stops = mutableListOf<Pair<String, String>>()
+    override fun clip(c: ClipSpec): Boolean { clips.start(c); return true }
+    override fun clipStop(id: String, exit: String): Boolean { stops += id to exit; clips.stop(id); return true }
+    override fun clipState() = clips.status().json()
 }
 
 class RouterTest {
@@ -204,6 +209,35 @@ class RouterTest {
         val no = JSONObject(router.handle(req("POST", "/seek_live")).body)
         assertFalse(no.getBoolean("ok"))     // the brain re-sends the channel instead
         assertEquals(403, router.handle(req("POST", "/seek_live", """{"package":"com.android.settings"}""")).status)
+    }
+
+    @Test fun clipRoutes() {
+        val idle = JSONObject(router.handle(req("GET", "/clip")).body)
+        assertEquals("idle", idle.getString("state"))
+        assertTrue(idle.isNull("id"))
+        val r = router.handle(req("POST", "/clip", """{"id":"c-1","url":"https://cdn.example/td.mp4","dur_s":18,
+            "title":"td","team":"KC","color":"#E31837","box":{"x":0.62,"y":0.06,"w":0.35,"h":0.35}}"""))
+        assertEquals(200, r.status)
+        assertTrue(JSONObject(r.body).getBoolean("ok"))
+        val st = JSONObject(router.handle(req("GET", "/clip")).body)
+        assertEquals("c-1", st.getString("id"))
+        assertEquals("loading", st.getString("state"))
+        assertEquals(18.0, st.getDouble("dur_s"), 0.01)
+        assertEquals("TD", dev.clips.current!!.title)
+        // stopping another id is a no-op, but still ok
+        assertTrue(JSONObject(router.handle(req("POST", "/clip/stop", """{"id":"other"}""")).body).getBoolean("ok"))
+        assertEquals("loading", JSONObject(router.handle(req("GET", "/clip")).body).getString("state"))
+        router.handle(req("POST", "/clip/stop", """{"id":"c-1","exit":"bogus"}"""))
+        assertEquals("c-1" to "slide", dev.stops.last())     // unknown motion -> slide
+        assertEquals("idle", JSONObject(router.handle(req("GET", "/clip")).body).getString("state"))
+    }
+
+    @Test fun clipNeedsIdAndHttpLink() {
+        assertEquals(400, router.handle(req("POST", "/clip", """{"url":"https://x.example/a.mp4"}""")).status)
+        assertEquals(400, router.handle(req("POST", "/clip", """{"id":"a","url":"file:///sdcard/a.mp4"}""")).status)
+        assertEquals(400, router.handle(req("POST", "/clip", """{"id":"a","url":"content://x/a"}""")).status)
+        assertEquals(401, router.handle(req("GET", "/clip", token = null)).status)
+        assertEquals(401, router.handle(req("POST", "/clip", """{"id":"a","url":"https://x.example/a.mp4"}""", token = null)).status)
     }
 }
 

@@ -1,0 +1,339 @@
+{
+ "_note": "Recorded-style sample: statsapi.mlb.com /api/v1/game/813024/content, built from the API's known shape (highlights.highlights.items[].playbacks[]); NOT a live capture. Plays and times are the real ones from espn_mlb_summary_401809303.json (World Series game 7).",
+ "copyright": "Copyright 2025 MLB Advanced Media, L.P.",
+ "link": "/api/v1/game/813024/content",
+ "editorial": {},
+ "media": {},
+ "highlights": {
+  "scoreboard": null,
+  "gameCenter": null,
+  "milestone": null,
+  "highlights": {
+   "items": [
+    {
+     "type": "video",
+     "state": "A",
+     "date": "2025-11-02T02:51:40.000Z",
+     "id": "a1b2c3d4-muncy",
+     "slug": "max-muncy's-solo-homer",
+     "headline": "Max Muncy's solo homer",
+     "blurb": "Max Muncy crushes a solo home run to right field in the 8th inning to cut the deficit",
+     "description": "Max Muncy crushes a solo home run to right field in the 8th inning to cut the deficit",
+     "duration": "00:00:28",
+     "guid": "guid-muncy",
+     "keywordsAll": [
+      {
+       "type": "taxonomy",
+       "value": "home-run",
+       "displayName": "home run"
+      },
+      {
+       "type": "taxonomy",
+       "value": "highlight",
+       "displayName": "highlight"
+      },
+      {
+       "type": "player_id",
+       "value": "571970",
+       "displayName": "Max Muncy"
+      },
+      {
+       "type": "game_pk",
+       "value": "813024",
+       "displayName": "813024"
+      }
+     ],
+     "image": {
+      "title": "Max Muncy's solo homer",
+      "cuts": [
+       {
+        "aspectRatio": "16:9",
+        "width": 1280,
+        "height": 720,
+        "src": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/a1b2c3d4-muncy.jpg"
+       }
+      ]
+     },
+     "playbacks": [
+      {
+       "name": "mp4Avc",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy_1280x720_59_4000K.mp4",
+       "width": "1280",
+       "height": "720"
+      },
+      {
+       "name": "highBit",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy_1920x1080_59_16000K.mp4",
+       "width": "1920",
+       "height": "1080"
+      },
+      {
+       "name": "hlsCloud",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy/master_desktop_complete.m3u8",
+       "width": "",
+       "height": ""
+      },
+      {
+       "name": "4K",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy_3840x2160_59_32000K.mp4",
+       "width": "3840",
+       "height": "2160"
+      }
+     ]
+    },
+    {
+     "type": "video",
+     "state": "A",
+     "date": "2025-11-02T02:55:02.000Z",
+     "id": "a1b2c3d4-muncy-2",
+     "slug": "muncy's-homer,-statcast",
+     "headline": "Muncy's homer, Statcast",
+     "blurb": "Statcast breaks down Max Muncy's home run",
+     "description": "Statcast breaks down Max Muncy's home run",
+     "duration": "00:00:31",
+     "guid": "guid-muncy",
+     "keywordsAll": [
+      {
+       "type": "taxonomy",
+       "value": "home-run",
+       "displayName": "home run"
+      },
+      {
+       "type": "taxonomy",
+       "value": "statcast",
+       "displayName": "statcast"
+      },
+      {
+       "type": "player_id",
+       "value": "571970",
+       "displayName": "Max Muncy"
+      },
+      {
+       "type": "game_pk",
+       "value": "813024",
+       "displayName": "813024"
+      }
+     ],
+     "image": {
+      "title": "Muncy's homer, Statcast",
+      "cuts": [
+       {
+        "aspectRatio": "16:9",
+        "width": 1280,
+        "height": 720,
+        "src": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/a1b2c3d4-muncy-2.jpg"
+       }
+      ]
+     },
+     "playbacks": [
+      {
+       "name": "mp4Avc",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy2_1280x720_59_4000K.mp4",
+       "width": "1280",
+       "height": "720"
+      },
+      {
+       "name": "highBit",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy2_1920x1080_59_16000K.mp4",
+       "width": "1920",
+       "height": "1080"
+      },
+      {
+       "name": "hlsCloud",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy2/master_desktop_complete.m3u8",
+       "width": "",
+       "height": ""
+      },
+      {
+       "name": "4K",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/muncy2_3840x2160_59_32000K.mp4",
+       "width": "3840",
+       "height": "2160"
+      }
+     ]
+    },
+    {
+     "type": "video",
+     "state": "A",
+     "date": "2025-11-02T03:19:30.000Z",
+     "id": "e5f6-rojas",
+     "slug": "miguel-rojas-ties-it-with-a-homer",
+     "headline": "Miguel Rojas ties it with a homer",
+     "blurb": "Miguel Rojas launches a game-tying solo home run in the 9th",
+     "description": "Miguel Rojas launches a game-tying solo home run in the 9th",
+     "duration": "00:00:25",
+     "guid": "guid-rojas",
+     "keywordsAll": [
+      {
+       "type": "taxonomy",
+       "value": "home-run",
+       "displayName": "home run"
+      },
+      {
+       "type": "player_id",
+       "value": "500743",
+       "displayName": "Miguel Rojas"
+      },
+      {
+       "type": "game_pk",
+       "value": "813024",
+       "displayName": "813024"
+      }
+     ],
+     "image": {
+      "title": "Miguel Rojas ties it with a homer",
+      "cuts": [
+       {
+        "aspectRatio": "16:9",
+        "width": 1280,
+        "height": 720,
+        "src": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/e5f6-rojas.jpg"
+       }
+      ]
+     },
+     "playbacks": [
+      {
+       "name": "dashDrm",
+       "url": "https://mlb-drm.mlb.com/rojas/manifest.mpd",
+       "width": "1920",
+       "height": "1080"
+      },
+      {
+       "name": "4K",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/rojas_3840x2160_59_32000K.mp4",
+       "width": "3840",
+       "height": "2160"
+      }
+     ]
+    },
+    {
+     "type": "video",
+     "state": "A",
+     "date": "2025-11-02T04:10:55.000Z",
+     "id": "g7h8-smith",
+     "slug": "will-smith's-go-ahead-homer-in-the-11th",
+     "headline": "Will Smith's go-ahead homer in the 11th",
+     "blurb": "Will Smith gives the Dodgers the lead with a solo shot to left in the 11th",
+     "description": "Will Smith gives the Dodgers the lead with a solo shot to left in the 11th",
+     "duration": "00:00:30",
+     "guid": "guid-smith",
+     "keywordsAll": [
+      {
+       "type": "taxonomy",
+       "value": "home-run",
+       "displayName": "home run"
+      },
+      {
+       "type": "player_id",
+       "value": "669257",
+       "displayName": "Will Smith"
+      },
+      {
+       "type": "game_pk",
+       "value": "813024",
+       "displayName": "813024"
+      }
+     ],
+     "image": {
+      "title": "Will Smith's go-ahead homer in the 11th",
+      "cuts": [
+       {
+        "aspectRatio": "16:9",
+        "width": 1280,
+        "height": 720,
+        "src": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/g7h8-smith.jpg"
+       }
+      ]
+     },
+     "playbacks": [
+      {
+       "name": "mp4Avc",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/smith_1280x720_59_4000K.mp4",
+       "width": "1280",
+       "height": "720"
+      },
+      {
+       "name": "highBit",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/smith_1920x1080_59_16000K.mp4",
+       "width": "1920",
+       "height": "1080"
+      },
+      {
+       "name": "hlsCloud",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/smith/master_desktop_complete.m3u8",
+       "width": "",
+       "height": ""
+      },
+      {
+       "name": "4K",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/smith_3840x2160_59_32000K.mp4",
+       "width": "3840",
+       "height": "2160"
+      }
+     ]
+    },
+    {
+     "type": "video",
+     "state": "A",
+     "date": "2025-11-02T04:40:00.000Z",
+     "id": "i9j0-recap",
+     "slug": "dodgers-vs.-blue-jays-game-7-highlights",
+     "headline": "Dodgers vs. Blue Jays Game 7 Highlights",
+     "blurb": "Condensed recap of the Dodgers' 5-4 win in 11 innings",
+     "description": "Condensed recap of the Dodgers' 5-4 win in 11 innings",
+     "duration": "00:08:12",
+     "guid": "",
+     "keywordsAll": [
+      {
+       "type": "taxonomy",
+       "value": "game-recap",
+       "displayName": "game recap"
+      },
+      {
+       "type": "game_pk",
+       "value": "813024",
+       "displayName": "813024"
+      }
+     ],
+     "image": {
+      "title": "Dodgers vs. Blue Jays Game 7 Highlights",
+      "cuts": [
+       {
+        "aspectRatio": "16:9",
+        "width": 1280,
+        "height": 720,
+        "src": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/i9j0-recap.jpg"
+       }
+      ]
+     },
+     "playbacks": [
+      {
+       "name": "mp4Avc",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/recap_1280x720_59_4000K.mp4",
+       "width": "1280",
+       "height": "720"
+      },
+      {
+       "name": "highBit",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/recap_1920x1080_59_16000K.mp4",
+       "width": "1920",
+       "height": "1080"
+      },
+      {
+       "name": "hlsCloud",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/recap/master_desktop_complete.m3u8",
+       "width": "",
+       "height": ""
+      },
+      {
+       "name": "4K",
+       "url": "https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-11/01/recap_3840x2160_59_32000K.mp4",
+       "width": "3840",
+       "height": "2160"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

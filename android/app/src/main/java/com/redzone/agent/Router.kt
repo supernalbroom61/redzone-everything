@@ -25,6 +25,12 @@ interface Device {
     /** Remote presses after `since` (ms since the epoch): {t, key, long, captured}. waitMs > 0: when there are
      *  none yet, wait up to that long for one (so the brain hears a press the moment it happens). */
     fun remoteEvents(since: Long, waitMs: Long = 0L): JSONArray
+    /** A highlight in the clip box over the game (ClipBox.kt). False = can't draw now. */
+    fun clip(c: ClipSpec): Boolean = false
+    /** Take clip `id` away (a no-op when it isn't up). */
+    fun clipStop(id: String, exit: String): Boolean = true
+    /** {id, state, pos_s, dur_s, err}. */
+    fun clipState(): JSONObject = ClipStatus.IDLE.json()
 }
 
 object Apps {
@@ -130,6 +136,12 @@ class Router(private val token: () -> String, private val device: Device) {
                 // "now" is read after the wait, so the brain can tell how long ago each press was
                 Response.json(JSONObject().put("now", System.currentTimeMillis()).put("events", events).toString())
             }
+            "POST /clip" -> {
+                val c = ClipSpec.parse(body) ?: return Response.error(400, "a clip needs an id and an http(s) link")
+                ok(device.clip(c), "")
+            }
+            "POST /clip/stop" -> ok(device.clipStop(body.optString("id").trim(), ClipSpec.motion(body.optString("exit"))), "")
+            "GET /clip" -> Response.json(device.clipState().toString())
             "POST /cec_wake" -> ok(false, "apps can't send HDMI-CEC; use the TV's network remote")
             else -> Response.error(404, "no such endpoint: ${r.method} ${r.path}")
         }

@@ -244,6 +244,17 @@ class Stick:
     async def graphic(self, kind: str, seconds: float = 0.0, **fields) -> bool:
         return False   # TV graphics (bumper, REPLAY bug): only the on-stick agent
 
+    clips = False      # only the Pulse TV app has the clip box
+
+    async def clip(self, spec: dict) -> bool:
+        return False
+
+    async def clip_stop(self, id: str, exit: str = "slide") -> bool:
+        return False
+
+    async def clip_state(self) -> dict:
+        return {"id": None, "state": "idle", "pos_s": 0.0, "dur_s": 0.0, "err": ""}
+
     async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
         return since_ms, []   # only the on-stick agent sees the remote
 

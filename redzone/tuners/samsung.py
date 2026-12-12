@@ -515,5 +515,16 @@ class SamsungStick:
     async def overlay(self, text: str, seconds: float = 8.0, capture_back: bool = False) -> bool:
         return False    # Tizen has no way for another device to draw over the video
 
+    clips = False      # only the Pulse TV app has the clip box
+
+    async def clip(self, spec: dict) -> bool:
+        return False
+
+    async def clip_stop(self, id: str, exit: str = "slide") -> bool:
+        return False
+
+    async def clip_state(self) -> dict:
+        return {"id": None, "state": "idle", "pos_s": 0.0, "dur_s": 0.0, "err": ""}
+
     async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
         return since_ms, []

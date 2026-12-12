@@ -138,6 +138,7 @@ data class Frame(
     val headsup: Graphic? = null,
     val headsupLeft: Int = 0,      // whole seconds left on the countdown
     val multiview: Graphic? = null,
+    val headsupMoved: Boolean = false,  // the clip box is in the heads-up's corner: it sits bottom left instead
 ) {
     val empty: Boolean get() = bumper == null && !dim && replay == null && scorebug == null && headsup == null &&
         multiview == null
@@ -154,6 +155,9 @@ class Program(private val clock: () -> Long) {
     private var scorebug: Slot? = null
     private var headsup: Slot? = null
     private var multiview: Slot? = null
+
+    /** Where the clip box is (fractions x, y, w, h; ClipLayout.area), or null: the corner graphics steer around it. */
+    @Volatile var clipArea: DoubleArray? = null
 
     private fun ms(s: Double) = (s * 1000).toLong()
 
@@ -214,8 +218,12 @@ class Program(private val clock: () -> Long) {
         // While the cover is up the bumper card has the score: the strip steps aside and comes back after.
         // In Multiview each box has its own score: the strip steps aside then too.
         val mv = if (cover) null else multiview?.g
-        return Frame(bumper?.g, cover, replay?.g, if (cover || mv != null) null else scorebug?.g, h?.g,
-            if (h != null) ceil((h.until - now) / 1000.0).toInt() else 0, mv)
+        // A clip box in a corner: the score bug steps aside, the heads-up card moves to the other side.
+        val clip = clipArea
+        val bug = if (cover || mv != null || ClipLayout.hidesScorebug(clip)) null else scorebug?.g
+        return Frame(bumper?.g, cover, replay?.g, bug, h?.g,
+            if (h != null) ceil((h.until - now) / 1000.0).toInt() else 0, mv,
+            headsupMoved = h != null && ClipLayout.movesHeadsup(clip))
     }
 
     /** When the picture next changes on its own (ms, same clock), or null if nothing is timed. */

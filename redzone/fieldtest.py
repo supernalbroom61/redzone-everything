@@ -397,6 +397,68 @@ async def replays(ft: FieldTest, st, pkg: str, key: str, step_s: float) -> None:
         rep.result("replay: back to live", None, "this stick can't; Pulse re-sends the channel")
 
 
+# Two small public sample videos (no DRM), from the ExoPlayer project's own test media on Google Cloud Storage.
+CLIP_SAMPLES = (
+    {"id": "ft-clip-1", "url": "https://storage.googleapis.com/exoplayer-test-media-1/mp4/android-screens-10s.mp4",
+     "dur_s": 8.0, "title": "TD", "team": "KC", "color": "#E31837", "game": "KC 21 – BUF 17", "chip": "HIGHLIGHT"},
+    {"id": "ft-clip-2", "url": "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4",
+     "start_s": 30.0, "dur_s": 8.0, "title": "GOAL", "team": "PHI", "color": "#004C54", "game": "PHI 2 – NYR 1",
+     "chip": "REPLAY"},
+)
+
+
+async def _clip_until(st, cid: str, states: tuple[str, ...], limit: float, log: list) -> dict:
+    """Poll GET /clip until clip `cid` is in one of `states` (or the time runs out); every change goes in `log`."""
+    t0 = time.monotonic()
+    s: dict = {}
+    while time.monotonic() - t0 < limit:
+        s = await st.clip_state()
+        if not log or (log[-1][1], log[-1][2]) != (s.get("id"), s.get("state")):
+            log.append((round(time.monotonic() - t0, 2), s.get("id"), s.get("state"), s.get("err", "")))
+        if s.get("id") == cid and s.get("state") in states:
+            break
+        await asyncio.sleep(0.25)
+    return s
+
+
+async def clip_box(ft: FieldTest, st, hold_s: float = 4.0) -> None:
+    """Two clips in Pulse's own box over YouTube TV: slide in, crossfade to the second, slide out."""
+    rep = ft.report
+    if not getattr(st, "clips", False):
+        rep.add(f"this Pulse TV app ({getattr(st, 'version', '') or '?'}) has no clip box")
+        rep.result("clip box", None, "update the Pulse TV app")
+        return
+    ft.say("  Two clips will play in a box over the game. Press play/pause on the remote while they play.")
+    a, b = CLIP_SAMPLES
+    log: list = []
+    t0 = time.monotonic()
+    ok1 = await st.clip({**a, "enter": "slide", "exit": "slide"})
+    s1 = await _clip_until(st, a["id"], ("playing", "error"), 8.0, log)
+    first_s = time.monotonic() - t0
+    await asyncio.sleep(hold_s)
+    ok2 = await st.clip({**b, "enter": "slide", "exit": "slide"})
+    s2 = await _clip_until(st, b["id"], ("playing", "error"), 8.0, log)
+    await asyncio.sleep(hold_s)
+    stopped = await st.clip_stop(b["id"], "slide")
+    await asyncio.sleep(1.0)
+    log.append((round(time.monotonic() - t0, 2), "stop", stopped, ""))
+    rep.add(f"clip 1: sent={ok1} state={s1.get('state')} first picture after {first_s:.1f}s {s1.get('err') or ''}")
+    rep.add(f"clip 2: sent={ok2} state={s2.get('state')} {s2.get('err') or ''}")
+    rep.block("clip states", "\n".join(f"{t:>6}s {i} {st_} {e}" for t, i, st_, e in log), 2000)
+    answers = {
+        "slid in": ft.ask("Box slid in smoothly?"),
+        "no black flash": ft.ask("Video started without a black flash?"),
+        "crossfade": ft.ask("Second clip crossfaded in?"),
+        "slid out": ft.ask("Box slid out?"),
+        "remote ok": ft.ask("Remote still controlled YouTube TV?"),
+    }
+    rep.add("answers: " + ", ".join(f"{k}={'?' if v is None else 'y' if v else 'n'}" for k, v in answers.items()))
+    bad = [k for k, v in answers.items() if v is False]
+    played = s1.get("state") == "playing" and s2.get("state") == "playing"
+    rep.result("clip box", bool(played and not bad and all(v is not None for v in answers.values())),
+               ", ".join(bad) if bad else ("" if played else "a clip didn't play"))
+
+
 async def channel_learning(ft: FieldTest, st, adb, pkg: str, expected: str, key: str, custom: dict) -> None:
     """What the stick tells us about the YouTube TV channel playing now, and whether the Live guide opens."""
     rep = ft.report
