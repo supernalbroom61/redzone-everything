@@ -131,7 +131,7 @@ class TvWatch:
         self._stayed = (now, p["before"])
         self.e.decider.cancel_switch(p["before"])
         name = self.e._name(p["before"])
-        self._banner(f"Staying on {name}" + (" (from the phone)" if by == "phone" else ""), 4)
+        self._banner(("📱 " if by == "phone" else "") + f"Staying on {name}", 4)
         self.e.broadcast()
         return True, f"Staying on {name}"
 
@@ -215,7 +215,7 @@ class TvWatch:
         Pulse app answers the moment a key comes in), so there's no need to wait before asking again."""
         st = self.stick
         get = getattr(st, "remote_events", None) if st is not None else None
-        if get is None:
+        if get is None or st.kind not in ("agent", "relay"):   # a Samsung or plain adb stick can't see the remote
             await asyncio.sleep(1.0)
             return True
         t0 = time.time()
