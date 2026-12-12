@@ -239,6 +239,7 @@ def test_where_each_game_streams_from_its_schedule():
     assert services_for(game(("A", "a"), ("B", "b"), broadcasts=["ESPN", "ABC"])) == ["espn"]
     assert services_for(game(("A", "a"), ("B", "b"), broadcasts=["NFL Net"])) == ["nflplus"]
     assert services_for(game(("A", "a"), ("B", "b"), broadcasts=["TNT"])) == ["max"]
+    assert services_for(game(("A", "a"), ("B", "b"), broadcasts=["Fox One"])) == ["foxone"]
     assert services_for(game(("A", "a"), ("B", "b"), broadcasts=["Netflix"])) == ["netflix"]
     assert services_for(game(("A", "a"), ("B", "b"), League.SOCCER, competition="usa.1")) == ["appletv"]
     assert services_for(game(("A", "a"), ("B", "b"), League.SOCCER, competition="uefa.champions")) == ["paramount"]
@@ -274,3 +275,70 @@ def test_every_service_has_a_tuner():
 def test_profile_picker_wordings(words):
     assert any(w in nav.screen_text([nav.UiNode(words, "", "", "", (0, 0, 1, 1))]) for w in nav.PROFILE_WORDS)
 
+
+# --- which app each game goes to, and the controller remembering links ---------------------------------------
+
+def test_a_stick_with_the_apps_makes_streaming_games_tunable_and_a_learned_link_wins(cfg, tmp_path):
+    import json
+
+    from redzone import control as ctl
+    from redzone.channels import ChannelMap
+    dev = tmp_path / "devices.json"
+    dev.write_text(json.dumps({"sticks": [{"host": "1.2.3.4:5555",
+                                           "packages": {"peacock": "com.peacock.peacockfiretv", "max": "com.wbd.stream",
+                                                        "youtubetv": "yttv.pkg", "prime": "com.amazon.firebat"}}]}))
+    ch = ChannelMap(tmp_path / "ch.json", builtin=None)
+    ctl.Controller(cfg, ch, devices_path=dev).load_devices()
+    assert ch.nav_apps == {"peacock", "max"}
+    g = game(("ARS", "Arsenal"), ("CHE", "Chelsea"), League.SOCCER, gid="pl1", broadcasts=["Peacock"])
+    w = ch.where(g)
+    assert w.target == "peacock:find" and w.tunable and "on screen" in w.label
+    ch.learn_link("pl1", "peacock", "https://www.peacocktv.com/watch/playback/event/abc")
+    assert ch.where(g).target == "peacock:https://www.peacocktv.com/watch/playback/event/abc"
+    # No YouTube TV code for TNT here: the game is found in HBO Max instead of being untunable.
+    nhl = game(("NYR", "Rangers"), ("BOS", "Bruins"), League.NHL, gid="h1", broadcasts=["TNT"])
+    assert ch.where(nhl).target == "max:find"
+    # An app the stick doesn't have stays a "paste the link" reminder.
+    ucl = game(("RMA", "Real Madrid"), ("LIV", "Liverpool"), League.SOCCER, gid="c1", broadcasts=["Paramount+"])
+    assert ch.where(ucl).target == "paramount:" and not ch.where(ucl).tunable
+
+
+def test_controller_caches_the_link_per_game_and_uses_it_next_time(cfg, tmp_path, monkeypatch):
+    from redzone import control as ctl
+    from redzone.channels import ChannelMap
+    from redzone.tuners.tuners import TuneResult
+    cfg.update({"mode": {"dry_run": False}})
+    ch = ChannelMap(tmp_path / "ch.json")
+    c = ctl.Controller(cfg, ch)
+    c.sticks = [app("peacock", "peacock_home", {}, "com.peacock.peacockfiretv")]
+    calls = []
+
+    class Fake(NavTuner):
+        def __init__(self):
+            super().__init__("peacock")
+
+        async def tune(self, stick, ref, target, game=None):
+            calls.append((ref, getattr(game, "game_id", None)))
+            return TuneResult(True, target, 0.01, ["playing"], link="https://www.peacocktv.com/x/" + game.game_id)
+    monkeypatch.setitem(ctl.TUNERS, "peacock", Fake())
+    g1, g2 = BILLS_CHIEFS, game(("ARS", "Arsenal"), ("CHE", "Chelsea"), League.SOCCER, gid="g2")
+    assert run(c.execute("peacock:find", game=g1)).ok
+    assert ChannelMap(tmp_path / "ch.json").game_links["g1"]["peacock"] == "https://www.peacocktv.com/x/g1"
+    out = run(c.execute("peacock:find", game=g2))          # same words, another game: tune again
+    assert out.detail != "already on it"
+    run(c.execute("peacock:find", game=g1))
+    assert calls == [("find", "g1"), ("find", "g2"), ("https://www.peacocktv.com/x/g1", "g1")]
+
+
+def test_sunday_afternoon_cbs_games_never_go_to_the_paramount_app(tmp_path):
+    import time
+
+    from redzone.channels import ChannelMap
+    ch = ChannelMap(tmp_path / "ch.json", builtin=None)
+    ch.nav_apps = {"paramount"}
+    sunday_1pm = time.mktime((2026, 12, 13, 13, 0, 0, 0, 0, -1))       # a Sunday
+    g = game(("BUF", "Bills"), ("MIA", "Dolphins"), gid="s1", broadcasts=["CBS"])
+    g.start_time = sunday_1pm
+    assert not (ch.where(g).target or "").startswith("paramount")     # regional: Sunday Ticket's job
+    g.start_time = sunday_1pm + 4 * 86400                              # Thursday: CBS is national
+    assert ch.where(g).target == "paramount:find"

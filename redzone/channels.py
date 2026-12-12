@@ -46,6 +46,7 @@ NETWORKS = {
     "usa network": "usa", "paramount plus": "paramount", "cbs sports golazo network": "paramount",
     "apple tv+": "appletv", "mls season pass": "appletv", "apple mls season pass": "appletv",
     "peacock premium": "peacock",
+    "fox one": "foxone", "nfl+": "nflplus", "nfl plus": "nflplus", "netflix live": "netflix",
     "sec network": "secn", "secn": "secn", "acc network": "accn", "accn": "accn",
     "big ten network": "btn", "btn": "btn", "the cw": "cw", "cw network": "cw", "cw": "cw",
     "pac-12 network": "pac12", "espnu ": "espnu",
@@ -53,12 +54,15 @@ NETWORKS = {
 # Where each channel key is watchable for you.
 APP_FOR = {
     "prime": "prime", "leaguepass": "prime", "monumental": "prime",
-    "netflix": None, "max": None, "espnplus": "youtubetv_event",
-    # Streaming-only (most Premier League on Peacock, Champions League on Paramount+, MLS on Apple TV):
-    # tunable once you paste the game's link on the phone (they publish no schedule we can read).
-    "peacock": "stream", "paramount": "stream", "appletv": "stream",
+    "espnplus": "youtubetv_event",
+    # Streaming-only (most Premier League on Peacock, Champions League on Paramount+, MLS on Apple TV, live
+    # events on Netflix, TNT Sports on HBO Max): tunable once you paste the game's link on the phone, or, on a
+    # Fire TV that can read its screen, by finding the game in the app (tuners/screen_nav.py).
+    "peacock": "stream", "paramount": "stream", "appletv": "stream", "netflix": "stream", "max": "stream",
+    "foxone": "stream", "nflplus": "stream",
 }
-STREAM_APPS = {"peacock": "Peacock", "paramount": "Paramount+", "appletv": "Apple TV"}
+STREAM_APPS = {"peacock": "Peacock", "paramount": "Paramount+", "appletv": "Apple TV", "netflix": "Netflix",
+               "max": "HBO Max", "foxone": "Fox One", "nflplus": "NFL+", "espn": "ESPN"}
 # Regional sports networks: blacked out here, so out-of-market games go to League Pass (NBA) / ESPN+ (NHL).
 RSN_HINTS = ("sn", "sports net", "sportsnet", "fanduel", "nesn", "msg", "scripps", "dsn", "marquee", "yes",
              "spectrum", "altitude", "root", "bally", "chsn", "kunpd", "victory", "kcop", "kmcc", "gulf coast")
@@ -112,6 +116,8 @@ class ChannelMap:
         self.st_codes: list[str] = []          # YouTube TV codes of "NFL Sunday Ticket 1..16" (fixed)
         self.link_notes: dict[str, str] = {}   # game_id -> "blacked out here" etc.
         self.custom: dict[str, str] = {}       # channel key -> name, for channels you added yourself (c-...)
+        self.game_links: dict[str, dict[str, str]] = {}   # game_id -> {app: the deep link that played it}
+        self.nav_apps: set[str] = set()        # apps the TV can find a game in by reading its screen (not saved)
         self.load()
 
     def load(self) -> None:
@@ -131,6 +137,7 @@ class ChannelMap:
             self.code_how = d.get("code_how", {})
             self.confirmed = d.get("confirmed", {})
             self.shared_sent = d.get("shared_sent", {})
+            self.game_links = d.get("game_links", {})
             PRETTY.update(self.custom)
         self.load_shared()
 
@@ -151,7 +158,8 @@ class ChannelMap:
                                    "st_slots": self.st_slots, "espn_ids": self.espn_ids,
                                    "st_codes": self.st_codes, "custom": self.custom,
                                    "code_how": self.code_how, "confirmed": self.confirmed,
-                                   "shared_sent": self.shared_sent, "saved": time.time()}, indent=1))
+                                   "shared_sent": self.shared_sent, "game_links": self.game_links,
+                                   "saved": time.time()}, indent=1))
         tmp.replace(self.path)
 
     # --- user input -----------------------------------------------------------
@@ -294,7 +302,46 @@ class ChannelMap:
 
     # --- lookup -----------------------------------------------------------------
 
+    def learn_link(self, game_id: str, app: str, link: str) -> bool:
+        """A deep link just played this game in this app: next time, go straight there. True if new."""
+        if not (game_id and app and link) or self.game_links.get(game_id, {}).get(app) == link:
+            return False
+        self.game_links.setdefault(game_id, {})[app] = link
+        if len(self.game_links) > 400:              # old games' links are useless: keep the newest
+            for old in list(self.game_links)[:-300]:
+                self.game_links.pop(old, None)
+        return True
+
     def where(self, g: GameState, sunday_ticket: bool = True, golf_channel: str = "golf") -> Where:
+        w = self._where(g, sunday_ticket, golf_channel)
+        if w.tunable or g.game_id in self.overrides:
+            return w
+        nets = {NETWORKS.get(b.lower().strip()) for b in g.broadcasts}
+        if g.league == League.NFL and nets & {"cbs", "fox"} and _is_sunday_afternoon(g):
+            return w           # regional: the CBS / FOX app shows your local game, not this one
+        # Not watchable the usual way (no YouTube TV code, no pasted link): another app on the TV that
+        # streams it and where the game can be found on screen, from what the schedule says it's on.
+        from redzone.tuners.services import services_for
+        for app in services_for(g):
+            if app == "prime":
+                continue           # Prime has its own rules (_prime): local blackouts, League Pass
+            alt = self._stream(g, app)
+            if alt.tunable:
+                return alt
+        return w
+
+    def _stream(self, g: GameState, app: str) -> Where:
+        """A streaming app's target for this game: its cached or pasted link, else "find it on screen" when
+        the TV can read that app's screen, else a reminder to paste the link."""
+        name = STREAM_APPS.get(app, app)
+        link = self.game_links.get(g.game_id, {}).get(app)
+        if link:
+            return Where(f"{app}:{link}", name, "sure", True)
+        if app in self.nav_apps:
+            return Where(f"{app}:find", f"{name} (finds the game on screen)", "likely", True)
+        return Where(f"{app}:", f"{name} (paste the game's link on the phone)", "likely", False)
+
+    def _where(self, g: GameState, sunday_ticket: bool = True, golf_channel: str = "golf") -> Where:
         if g.game_id in self.overrides:
             t = self.overrides[g.game_id]
             return Where(t, describe(t), "you set it", self._tunable(t))
@@ -319,7 +366,7 @@ class ChannelMap:
                 return self._prime(g, n, describe(f"prime:{n}"), "sure" if n == "prime" else "likely")
         for n in nets:
             if APP_FOR.get(n) == "stream" and not any(APP_FOR.get(x, "youtubetv") == "youtubetv" for x in nets):
-                return Where(f"{n}:", f"{STREAM_APPS[n]} (paste the game's link on the phone)", "likely", False)
+                return self._stream(g, n)
         if "espnplus" in nets or (lg == League.NHL and not nets):
             return self._espnplus(g)
 
@@ -408,7 +455,7 @@ class ChannelMap:
         if app == "prime":
             return rest.startswith("amzn1.") or (self.prime_bare and bool(rest))
         if app == "espn" or app in STREAM_APPS:
-            return bool(rest)
+            return bool(rest) and (rest != "find" or app in self.nav_apps)
         return False
 
     def yttv_code(self, target: str) -> str | None:
@@ -454,7 +501,7 @@ def describe(target: str | None) -> str:
         return f"{PRETTY.get(rest, rest.upper())} · YouTube TV"
     if app == "prime":
         return {"leaguepass": "NBA League Pass · Prime", "monumental": "Monumental · Prime"}.get(rest, "Prime Video")
-    if app == "espn":
+    if app == "espn" and rest != "find":
         return "ESPN+ · ESPN app"
     if app in STREAM_APPS:
         return STREAM_APPS[app]

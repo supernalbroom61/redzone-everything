@@ -27,7 +27,8 @@ from redzone.channels import ChannelMap
 from redzone.tuners.adb import Stick, adb_available
 from redzone.tuners.agent import AgentStick
 from redzone.tuners.samsung import SamsungStick
-from redzone.tuners.tuners import TUNERS, TuneResult
+from redzone.tuners.services import SERVICES
+from redzone.tuners.tuners import TUNERS, NavTuner, TuneResult
 from redzone.tv import SamsungTV
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,10 @@ class Controller:
         self.channels.prime_bare = any((getattr(s, "kind", "") == "samsung"
                                         and str(s.deeplink.get("prime", "")).startswith("none"))
                                        or getattr(s, "kind", "") == "adb" for s in self.sticks)
+        # The same goes for the other streaming apps on a stick that can read its screen (over adb, or the
+        # Pulse TV app with ADB debugging on): Peacock, Paramount+, ESPN, NFL+, HBO Max, Fox One, Netflix...
+        self.channels.nav_apps = {role for s in self.sticks if getattr(s, "kind", "") in ("adb", "agent")
+                                  for role in (s.packages or {}) if role in SERVICES and role != "prime"}
 
     async def start(self) -> None:
         self.adb_ok = await adb_available()
@@ -256,26 +261,40 @@ class Controller:
 
     @staticmethod
     def _gid(target: str | None, game) -> str | None:
-        """Which game a linkless Prime target is for (None for every other target: the target says it all)."""
-        if game is None or not target or not target.startswith("prime:") or target.startswith("prime:amzn1."):
+        """Which game a linkless target is for ("prime:prime", "peacock:find": the same words for every game).
+        None for every other target: the target says it all."""
+        if game is None or not target:
             return None
-        return getattr(game, "game_id", None)
+        app, _, ref = target.partition(":")
+        if app == "prime" and not ref.startswith("amzn1."):
+            return getattr(game, "game_id", None)
+        if app in SERVICES and app != "prime" and ref in ("", "find"):
+            return getattr(game, "game_id", None)
+        return None
 
     async def _tune(self, stick: Stick, target: str, replay_back_s: float | None, game=None) -> TuneResult:
         app, ref = self._ref(target)
         tuner = TUNERS.get(app)
         if tuner is None or not ref:
             return TuneResult(False, target, 0.0, [], "channel link not set up yet" if tuner else f"no tuner for {app}")
-        if app == "prime" and game is not None:
+        gid = getattr(game, "game_id", None) if game is not None else None
+        if gid and ref == "find":
+            ref = self.channels.game_links.get(gid, {}).get(app) or ref    # the link that played last time
+        if game is not None and (app == "prime" or isinstance(tuner, NavTuner)):
             res = await tuner.tune(stick, ref, target, game=game)
         else:
             res = await tuner.tune(stick, ref, target)
-        if res.ok and app == "prime" and game is not None and getattr(res, "gti", ""):
+        if res.ok and app == "prime" and gid and getattr(res, "gti", ""):
             # Found on screen and the stick showed its link: next time, open it straight away.
-            gid = getattr(game, "game_id", None)
-            if gid and self.channels.prime_gti.get(gid) != res.gti:
+            if self.channels.prime_gti.get(gid) != res.gti:
                 self.channels.prime_gti[gid] = res.gti
                 self.channels.save()
+        elif res.ok and app != "prime" and gid and getattr(res, "link", ""):
+            try:      # the link that played this game: the next switch to it is direct
+                if self.channels.learn_link(gid, app, res.link):
+                    self.channels.save()
+            except Exception:
+                log.exception("couldn't save the game's link")
         if res.ok:
             self._learn(stick, app, res.took)
             if app == "youtubetv":
