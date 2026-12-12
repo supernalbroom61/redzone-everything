@@ -505,3 +505,17 @@ def test_slow_tv_sits_through_a_short_timeout(dec, clock, tune_s, visits):
     clock.t += 45   # on screen now, ~45 s of it left
     d = dec.decide(cands(a=sc("a", 70, is_break=True), b=55))
     assert (d.action == "switch" and d.kind == "break_visit") is visits
+
+
+def test_a_goal_line_snap_elsewhere_is_worth_going_early(dec, clock):
+    # 3rd & goal about to be snapped in c: go at the next gap, even before the usual dwell is up.
+    for g in "abc":
+        calibrate(dec, f"youtubetv:{g}")
+        dec.timeline(g, League.NFL)
+    start_on(dec, clock, "a", {})
+    assert dec.decide(cands(a=40, b=70)).target == "b"
+    clock.t += 25                                     # inside min_dwell (45), past chase_min_dwell (20)
+    goal = Scored("c", League.NFL, 50, 50, 50, 1.0, 0.0, "c 3rd & goal at the 2", [], False, None, "3rd & goal", 1.0)
+    assert dec.decide(cands(a=10, b=45, c=50)).action == "stay"
+    d = dec.decide(cands(a=10, b=45, c=goal))
+    assert d.action == "switch" and d.target == "c" and "3rd & goal coming up" in d.reason

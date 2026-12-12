@@ -149,6 +149,7 @@ decider:
   break_destination_min: 25   # anything at least this good beats watching a commercial
   break_visit_min_s: 20    # visit another game in a break only if this much of it is left after both switches
   chase_min_dwell_s: 20
+  pre_moment_bonus: 12     # a big snap about to happen (4th & goal, 4th down, power play) counts this much more
   chase_max_deficit: 15
   must_see_score: 92
   must_see_lead: 20

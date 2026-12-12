@@ -623,7 +623,12 @@ class Decider:
         dwell_ok = now - self.since >= c.get("decider.min_dwell_s")
         margin = c.get("decider.switch_margin") + (5 if now < self.margin_bump_until else 0)
         cost = self._cost(b.target)
-        lead = b.scored.score - s_cur.score
+        lead = self._eff(b) - self._eff(cur)
+        # A 4th & goal (or another big snap) about to happen elsewhere: go now, don't sit out the
+        # rest of the dwell and arrive after the snap. Still only at a gap, still rate-limited.
+        pre = bool(b.scored.pre_moment) and not cur.scored.pre_moment
+        if pre and not dwell_ok:
+            dwell_ok = now - self.since >= c.get("decider.chase_min_dwell_s")
 
         # Catch-up between plays: a missed big play is worth more than this ordinary moment.
         if gate_ok and not s_cur.lock and dwell_ok and self._rate_ok(now):
@@ -654,6 +659,9 @@ class Decider:
             return Decision(now, "stay", self.current, "just got here — giving it a moment", state, gate_txt)
         if not self._rate_ok(now):
             return Decision(now, "stay", self.current, "switch limit — slowing down", state, gate_txt)
+        if pre:
+            return Decision(now, "switch", best, self._why(b, f"{b.scored.pre_moment} coming up"), state, gate_txt,
+                            kind="better")
         return Decision(now, "switch", best, self._why(b, "better game"), state, gate_txt, kind="better")
 
     def _ending_still_airing(self, gid: str, now: float, cap_s: float = 150.0) -> float:
@@ -1043,8 +1051,14 @@ class Decider:
         snap = resume_play(tl) if tl else None
         return bool(x.scored.lock in CRUNCH_LOCKS or (snap and snap.big))
 
+    def _eff(self, x: Candidate) -> float:
+        """A game's score as a destination: a big snap about to happen there (4th & goal, 4th down,
+        a power play...) is worth more than its score alone says -- get there before it, not after."""
+        s = x.scored
+        return s.score + (self.cfg.get("decider.pre_moment_bonus", 0) if s.pre_moment and not s.is_break else 0.0)
+
     def _best(self, watchable: dict[str, Candidate], exclude: str | None) -> str | None:
-        options = [(x.scored.score, gid) for gid, x in watchable.items()
+        options = [(self._eff(x), gid) for gid, x in watchable.items()
                    if gid != exclude and not x.scored.is_break and gid not in self._screen_break]
         return max(options)[1] if options else None
 
