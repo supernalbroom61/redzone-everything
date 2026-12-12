@@ -147,6 +147,7 @@ decider:
   min_gap_s: 20
   return_tolerance: 5      # go back to the previous game if it's within this many points
   break_destination_min: 25   # anything at least this good beats watching a commercial
+  break_visit_min_s: 20    # visit another game in a break only if this much of it is left after both switches
   chase_min_dwell_s: 20
   chase_max_deficit: 15
   must_see_score: 92

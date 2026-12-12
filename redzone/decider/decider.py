@@ -566,7 +566,7 @@ class Decider:
                 if rp:
                     self.home_break_visit = focus
                     return self._replay_decision(rp, state, gate_txt, now)
-                if dest:
+                if dest and self._visit_pays(focus, dest, cands, now):
                     self.home_break_visit = focus
                     return Decision(now, "switch", dest, self._why(cands[dest], f"{_short(s_cur)} on a break → "),
                                     state, gate_txt, kind="break_visit")
@@ -602,7 +602,7 @@ class Decider:
             if rp:
                 self.home_break_visit = visit_home
                 return self._replay_decision(rp, state, gate_txt, now)
-            if dest and gate_ok and self._rate_ok(now):
+            if dest and gate_ok and self._rate_ok(now) and self._visit_pays(self.current, dest, cands, now):
                 self.home_break_visit = visit_home
                 return Decision(now, "switch", dest, self._why(cands[dest], f"{_short(s_cur)} on a break → "),
                                 state, gate_txt, kind="break_visit")
@@ -1019,7 +1019,19 @@ class Decider:
             return False
         tl = self.timelines.get(self.current)
         return tl is not None and break_on_arrival(tl, self.delays.get(cur.target or "unknown"), now, now) \
-            and not self._must_see_resume(self.current, cur)
+            and not self._must_see_resume(self.current, cur) \
+            and self._visit_pays(self.current, REDZONE, {self.current: cur}, now, until_snap_aired=True)
+
+    def _visit_pays(self, home: str, dest: str, cands, now: float, until_snap_aired: bool = False) -> bool:
+        """Is there enough break left to go somewhere and come back with something to show for it?
+        A visit is two switches. On a Fire TV (~3 s each) nearly any break pays; on a Samsung that
+        restarts YouTube TV (~17 s each) a 45-second team timeout is mostly black screen both ways,
+        so we sit through it instead. until_snap_aired: we'd come back after the snap that ends the
+        break has aired (a routine snap), not before it."""
+        left = self._break_remaining(home, cands, now) + (PLAY_LEN_S.get(League.NFL) if until_snap_aired else 0.0)
+        cost = self._cost(self._target_of.get(dest) or (cands[dest].target if dest in cands else None)) \
+            + self._cost(self._target_of.get(home) or (cands[home].target if home in cands else None))
+        return left >= cost + self.cfg.get("decider.break_visit_min_s", 20)
 
     def _must_see_resume(self, gid: str, x: Candidate) -> bool:
         """Is the first snap after this game's break worth a few seconds of ad to see live?

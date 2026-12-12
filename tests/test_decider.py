@@ -488,3 +488,20 @@ def test_break_visit_from_crunch_time_waits_out_the_stoppage(dec, clock):
     tl.events.append(Event(clock.t + 5, "play", "pass for 9"))
     d = dec.decide(cands(a=csc("a", 60), b=50))
     assert d.action == "switch" and d.target == "a", d.reason
+
+
+@pytest.mark.parametrize("tune_s, visits", [(3.0, True), (17.0, False)])
+def test_slow_tv_sits_through_a_short_timeout(dec, clock, tune_s, visits):
+    # A 45-second team timeout: two 3-second Fire TV switches leave plenty to watch; two
+    # 17-second Samsung restarts leave nothing but black screen, so stay put.
+    dec.cfg.data["break_lengths_s"]["nfl"]["timeout"] = 50
+    dec.learned_cost = lambda app: tune_s
+    calibrate(dec, "youtubetv:a")
+    calibrate(dec, "youtubetv:b")
+    dec.timeline("b", League.NFL)
+    start_on(dec, clock, "a", {})
+    tl = dec.timeline("a", League.NFL)
+    tl.events.append(Event(clock.t, "stop_start", "timeout"))
+    clock.t += 45   # on screen now, ~45 s of it left
+    d = dec.decide(cands(a=sc("a", 70, is_break=True), b=55))
+    assert (d.action == "switch" and d.kind == "break_visit") is visits
