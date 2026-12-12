@@ -34,9 +34,7 @@ class AndroidDevice(private val ctx: Context) : Device {
 
     override fun info(): JSONObject {
         val pk = JSONObject()
-        for ((role, cands) in Apps.ROLES) {
-            pk.put(role, cands.firstOrNull { installed(it) } ?: "")
-        }
+        for ((role, pkg) in Apps.resolve(installedApps())) pk.put(role, pkg)
         return JSONObject()
             .put("model", Build.MODEL)
             .put("name", Settings.Global.getString(ctx.contentResolver, "device_name") ?: Build.MODEL)
@@ -62,6 +60,17 @@ class AndroidDevice(private val ctx: Context) : Device {
     private fun installed(pkg: String): Boolean = try {
         ctx.packageManager.getPackageInfo(pkg, 0); true
     } catch (e: Exception) { false }
+
+    /** The known streaming apps that are installed, plus every app on the TV launcher (how Fox One, whose
+     *  package name isn't known yet, is found by its name). */
+    private fun installedApps(): Set<String> {
+        val out = Apps.ALLOWED.filter { installed(it) }.toMutableSet()
+        try {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+            ctx.packageManager.queryIntentActivities(i, 0).forEach { out += it.activityInfo.packageName }
+        } catch (e: Exception) { /* the known ones will do */ }
+        return out
+    }
 
     @android.annotation.SuppressLint("PrivateApi")   // Fire OS's version name only lives in a system property
     private fun fireOs(): String {
@@ -267,5 +276,5 @@ class AndroidDevice(private val ctx: Context) : Device {
 }
 
 object BuildConfigVersion {
-    const val NAME = "0.5.0"
+    const val NAME = "0.6.0"
 }

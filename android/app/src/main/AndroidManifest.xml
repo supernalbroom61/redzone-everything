@@ -26,6 +26,24 @@
         <package android:name="com.espn.score_center" />
         <package android:name="com.espn.androidtv" />
         <package android:name="com.espn.espnplus" />
+        <package android:name="com.peacocktv.peacockandroid" />
+        <package android:name="com.peacock.peacockfiretv" />
+        <package android:name="com.peacock.firetv" />
+        <package android:name="com.cbs.ott" />
+        <package android:name="com.cbs.app" />
+        <package android:name="com.cbs.tve" />
+        <package android:name="com.apple.atve.amazon.appletv" />
+        <package android:name="com.apple.atve.androidtv.appletv" />
+        <package android:name="com.gotv.nflgamecenter.us.lite" />
+        <package android:name="com.wbd.stream" />
+        <package android:name="com.hbo.hbonow" />
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.netflix.mediaclient" />
+        <!-- TV launcher apps: how an app whose package name isn't known yet (Fox One) is found by its name. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
     </queries>
 
     <application
