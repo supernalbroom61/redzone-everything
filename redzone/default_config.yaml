@@ -87,6 +87,17 @@ score:
     fantasy_live_cap: 12     # most an NBA/NHL game gets from fantasy players
     fantasy_swing: 6         # a close fantasy matchup: boost for the live games with the players who decide it
     manual_boost: 15
+    star_goal_line: 18       # a player in your bets (anytime TD/goal leg) is at the goal line / has a penalty coming
+    star_red_zone: 12        # ...his team is in the red zone / on the power play
+    star_near_line: 14       # a player's leg is close to its line late (needs 6 yds, 3 pts, 1 hit), scaled by lateness
+    star_involved: 5         # a player in your bets is on the field with the ball or just made a play
+    star_last_leg: 1.3       # all of it times this when he's the last leg of your parlay
+  moments:                 # key moments the league models don't already weigh (redzone/scoring/moments.py)
+    end_of_quarter: 6      # basketball: the last 24 seconds of a quarter or half (a heave at the buzzer)
+    risp_two_outs: 6       # baseball, 7th on, within 2: runners in scoring position with two out
+    save_situation: 5      # baseball, 9th on: the fielding team up 1-3 (the closer's in)
+    tying_run: 5           # baseball, 8th on: the tying run on base or at the plate
+    var_review: 15         # soccer: a VAR check (a goal, a penalty or a red card hangs on it)
   nfl:
     time: {q1: 5, q2: 10, q2_two_min: 25, q3: 15, q4_early: 25, q4_mid: 35, q4_late: 55, ot: 60}
     field: {own: 5, opp_mid: 12, opp_deep: 20, red_zone: 30, inside_10: 38, goal_to_go: 7}
@@ -246,6 +257,11 @@ highlights:                # Pulse judges each play itself: score swing, late & 
   clip_max_s: 60           # a longer clip (a whole recap) is cut here; shorter ones end when the clip does
   youtube_app: false       # Samsung without rewind: play the league's clip in the YouTube app (off: clips come
                            # late, and the app over YouTube TV starts the TV's split screen)
+  grades:                  # highlight grades, sport by sport (redzone/scoring/plays.py, docs/HIGHLIGHTS_AND_MOMENTS.md)
+    A: {floor: 80, replay_scale: 1.0}   # must-see: TDs, turnovers, goals, homers, walk-offs, red cards, eagles
+    B: {floor: 60, replay_scale: 1.0}   # worth a replay when there's time: 4th-down stops, clutch dunks, RISP Ks
+    C: {floor: 40, replay_scale: 1.0}   # reel filler: shown on the phone, never worth leaving live action for
+  regrade: {}              # regrade a play type or switch it off, e.g. {fight: "off", dunk: "B", sack: "off"}
 
 bets:                      # games you bet on
   follow: helps            # chase single plays: helps (plays that help your bet) | big (every big play) | off

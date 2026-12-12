@@ -103,6 +103,8 @@ class Missed:
     seen_live: bool = False   # True = "instant replay" of something you did see
     replayed: bool = False
     why: str = ""             # why it matters ("go-ahead TD, 0:40 left"), for the phone and the TV banner
+    grade: str = ""           # highlight grade A / B / C (scoring/plays.py)
+    replay_s: float = 0.0     # how long the play's replay should run (0 = replay.clip_s)
 
     def back_s(self, now: float, delay_mu: float, play_len: float, lead_s: float = 3.0) -> float:
         """How far to rewind from the live edge (which shows real time now - delay)."""
@@ -308,7 +310,8 @@ class Decider:
                 if e.follow:
                     kind = kind if kind in REPLAY_BASE else "fantasy"
                     value += self.cfg.get("replay.fantasy_bonus", 15) * (1.0 if e.follow.startswith("your") else 0.5)
-                m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen, why=e.why or e.follow)
+                m = Missed(gid, e.pid or e.label, e.label, kind, e.seen, value, seen_live=seen, why=e.why or e.follow,
+                           grade=getattr(e, "grade", ""), replay_s=getattr(e, "replay_s", 0.0))
                 if seen:
                     self.done_replays.append(m)  # eligible only as an "instant replay" when all else is dead
                 elif self._replayable(x):

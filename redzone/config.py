@@ -81,7 +81,7 @@ def validate(cfg: dict, defaults: dict, path: str = "") -> None:
         p = f"{path}.{k}" if path else k
         if k not in defaults:
             # Team lists and league toggles are open-ended; everything else must exist.
-            if not path.startswith(("teams", "mode.leagues", "replay.apps", "score.golf.round")):
+            if not path.startswith(("teams", "mode.leagues", "replay.apps", "score.golf.round", "highlights.regrade")):
                 raise ConfigError(f"Unknown setting '{p}'")
             continue
         d = defaults[k]

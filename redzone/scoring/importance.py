@@ -10,8 +10,11 @@ It also gives a short reason ("go-ahead TD, 0:40 left") for the phone and the TV
 """
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
+
 from redzone.models import GameState, League, Play
-from redzone.scoring import garbage
+from redzone.scoring import garbage, plays
 
 REPLAY_BASE = {"td": 75, "goal": 75, "safety": 70, "turnover": 65, "hr": 60, "fg": 35}
 OTHER = 40.0
@@ -67,8 +70,24 @@ def _short(kind: str, league: League) -> str:
             "turnover": "takeaway"}.get(kind, "basket" if league in HOOPS else "score")
 
 
-def judge(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None) -> tuple[float, str]:
+@dataclass
+class Verdict:
+    """The judge's full answer: importance and why, plus the highlight grade and replay length."""
+    importance: float
+    why: str
+    grade: str = ""        # A / B / C (scoring/plays.py), "" = not a highlight
+    replay_s: float = 0.0  # how long its replay should run (0 = the decider's default)
+    key: str = ""          # which highlight rule ("pick_six")
+
+
+def judge(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None, cfg=None) -> tuple[float, str]:
     """How much this play matters (0-100) and why, in a few words. g is the game right after the play."""
+    v = assess(g, play, prev_diff, prev_wp, cfg)
+    return v.importance, v.why
+
+
+def assess(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None, cfg=None) -> Verdict:
+    """judge(), with the highlight's grade and replay length (scoring/plays.py)."""
     text = (play.text or "").lower()
     kind = play.kind or ""
     hoops = g.league in HOOPS
@@ -80,9 +99,12 @@ def judge(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None
     why = ""
     late = is_late(g)
 
-    # extra points and early field goals are routine
-    if g.league in FOOTBALL and ("extra point" in text or "two-point" in text or "two point" in text or "extra_point" in kind):
-        return 15.0, "extra point"
+    # extra points are routine (ESPN's touchdown text names the extra point after it: that's still a TD)
+    td = kind == "td" or "touchdown" in text
+    if g.league in FOOTBALL and not td and ("extra point" in text or "two-point" in text or "two point" in text
+                                            or "extra_point" in kind):
+        return Verdict(15.0, "extra point")
+    hl = plays.classify(g, play, prev_diff, cfg)
 
     # win-chance swing
     if play.wp is not None and prev_wp is not None:
@@ -134,17 +156,31 @@ def judge(g: GameState, play: Play, prev_diff: int | None, prev_wp: float | None
         v += 10
         why = why or "red card"
 
+    # the highlight's grade sets a floor (a 4th-down stop, a clutch three, a pick-six), never in garbage time:
+    # once a game is decided only what the play itself shows counts
+    # (golf: its plays reach the feed after they've aired, so they're graded for the banner, never chased)
+    junk = garbage.is_garbage(g)
+    if hl is not None and not junk and g.league != League.GOLF:
+        v = max(v, plays.floor(hl, cfg))
+    # the highlight's own name beats a generic one ("pick-six" over "48-yd TD"); the score's story
+    # ("go-ahead TD, 0:40 left", "walk-off", "game-winner", "lead change") beats both
+    generic = not why or why.startswith("swung") or bool(re.match(r"\d+-yd (TD|gain)$", why)) or why in (
+        "pick-six", "return TD", "defensive TD", "blocked kick", "fourth-down stop", "red card")
+    if hl is not None and generic:
+        why = hl.label
+
     # less: garbage time, empty nets
     if "empty net" in text or "empty-net" in text:
         v -= 25
         why = why or "empty-net goal"
-    if garbage.is_garbage(g):
+    if junk:
         v -= 30
-    if kind == "fg" and not late:
-        v = min(v, 30.0)   # an early field goal stays routine whatever else it did
+    if kind == "fg" and not late and not (hl and hl.key == "long_fg"):
+        v = min(v, 30.0)   # an early field goal stays routine whatever else it did (a 50-yarder is a B)
     if not why and scored:
         why = f"{_short(kind, g.league)}{', ' + _clock(g) if late else ''}"
-    return max(0.0, min(100.0, v)), why[:40]
+    return Verdict(max(0.0, min(100.0, v)), why[:40], hl.grade if hl else "", plays.replay_s(hl, cfg),
+                   hl.key if hl else "")
 
 
 CLOSE = {League.NFL: 8, League.NCAAF: 8, League.NBA: 7, League.NCAAM: 7, League.NCAAW: 7,
