@@ -336,3 +336,22 @@ def test_silent_feed_is_not_nothing_live(dec, clock):
     cs["a"].stale = True
     d = dec.decide(cs)
     assert d.action == "stay"
+
+
+def test_a_timeout_that_runs_into_halftime_becomes_halftime(clock):
+    """A field goal at 0:00 (score break) or a timeout, then "End of Half" with no play between:
+    still one stoppage, but now a long one (plan a visit), started as early as before (stay safe)."""
+    tl = Timeline(League.NFL, clock=clock)
+    p1, p2 = P(1, w=clock.t - 100), P(2, w=clock.t - 20)
+    feed(tl, clock, [p1])
+    clock.t += 10
+    feed(tl, clock, [p1, p2], stoppage=Stoppage.TIMEOUT)
+    started = tl.last("stop_start").seen
+    clock.t += 10
+    feed(tl, clock, [p1, p2], stoppage=Stoppage.HALFTIME)
+    start = tl.last("stop_start")
+    assert start.label == "halftime" and start.seen == started
+    assert sum(e.kind == "stop_start" for e in tl.events) == 1
+    clock.t += 10
+    feed(tl, clock, [p1, p2], stoppage=Stoppage.TIMEOUT)   # never downgraded
+    assert tl.last("stop_start").label == "halftime"

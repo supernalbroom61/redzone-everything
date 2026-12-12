@@ -258,6 +258,12 @@ class Timeline:
         stopped = g.stoppage not in (Stoppage.NONE, Stoppage.UNKNOWN)
         if stopped and not self._stopped:
             self.events.append(Event(at, "stop_start", g.stoppage.value))
+        elif stopped and last_start is not None and \
+                MIN_BREAK_S.get(g.stoppage, 0.0) > MIN_BREAK_S.get(_stoppage(last_start.label), 0.0):
+            # A timeout that runs into the end of the half is halftime now: same start (so every
+            # "has it ended yet?" guess stays on the early, safe side), longer label (so a halftime
+            # visit gets planned instead of sitting through 15 minutes of ads).
+            last_start.label = g.stoppage.value
         elif not stopped and self._stopped and g.stoppage == Stoppage.NONE:
             # [mid-play guard] Resumed with no play to time it by. It was still stopped in the data at the
             # last fresh poll; assume the EARLIEST resume consistent with that (was now - 6 - lead,
