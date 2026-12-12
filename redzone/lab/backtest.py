@@ -200,7 +200,8 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
         focus: str | None = None, start: float | None = None, end: float | None = None,
         targets: dict[str, str] | None = None,
         true_delay: float | None = None, sigma: float = 3.0, lag_jitter: tuple[float, float] | None = None,
-        drop: float = 0.0, late_plays: float = 0.0, no_wallclock: float = 0.0, seed: int = 0) -> Report:
+        drop: float = 0.0, late_plays: float = 0.0, no_wallclock: float = 0.0, seed: int = 0,
+        me: Personal | None = None, tv_tune_s: float | None = None) -> Report:
     """Realism knobs (all off by default, so the scorecard is unchanged):
       targets       game_id -> tuner target (default youtubetv:<id>), e.g. Prime for League Pass
       true_delay    the stream's real delay; `delay` is only the app's estimate of it
@@ -209,6 +210,9 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
       drop          source goes silent 60-120 s, this many times per game-minute on average
       late_plays    fraction of plays that arrive one poll late (so out of order)
       no_wallclock  fraction of plays delivered without a wallclock
+      me            your stakes (bets, fantasy) on top of my_teams
+      tv_tune_s     how long this TV takes to switch (Samsung ~17 s, Fire TV ~3 s): the decider
+                    is told, as if it had learned it, and the grader shows black that long
     """
     step = step or cfg.get("polling.live_s", 10)
     clock = _Clock()
@@ -217,7 +221,10 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
     delays = DelayBook({"youtubetv": lag_total}, sigma_default=sigma, clock=clock)
     scorer = Scorer(cfg, clock=clock)
     dec = Decider(cfg, delays, clock=clock)
-    me = Personal(my_teams={lg: set(my_teams) for lg in League})
+    me = me or Personal(my_teams={lg: set(my_teams) for lg in League})
+    if tv_tune_s is not None:
+        tune_s = tv_tune_s
+        dec.learned_cost = lambda app: tv_tune_s
     if focus:
         dec.user.focus_game, dec.user.focus_mode = focus, FocusMode.FOCUS
     t0 = start or min(r.wall[0] for r in replays) - 60
