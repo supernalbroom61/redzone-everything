@@ -19,6 +19,18 @@ What it measures (per hour of the slate, summed over every Sunday):
   left red zone     cuts away from a red-zone drive while play was live (not for a score elsewhere)
   ping-pong         A -> B -> A within 90 s (not counting replays, or a whip to a score / crunch and back)
   red-zone snaps    snaps from inside the 20, any game, that were on screen live
+  urgent scores     scores that aired within a minute of an urgent cut to their game (catch it live, cut in for
+                    a score, must-see, crunch time, a big snap coming up), and how many of those were on screen;
+                    urgent lead: on average, how many seconds before the snap the new game was up
+  called off        switches dropped because no safe moment came in time (the game was kept)
+
+The TV model (--tv): how each decision reaches the screen. "pulse" (default) is what Pulse does: urgent cuts go
+straight out under the cover, other cuts sit through the heads-up countdown, which starts only once it can end
+on a safe moment; no safe moment in time = the switch is called off. "legacy" is how it worked before: every cut
+sat through the countdown, then waited up to 25 s for a safe moment and cut anyway. "none" sends every cut out
+the moment it's decided (an optimistic model that ignores the heads-up).
+
+    python -m redzone.lab.sim --compare             # legacy vs pulse, side by side
 """
 from __future__ import annotations
 
@@ -39,6 +51,8 @@ from redzone.scoring.engine import Personal
 from redzone.sources import espn
 
 TVS = {"firestick": 3.0, "samsung": 17.0}   # seconds a switch leaves the screen black
+TV_MODELS = ("pulse", "legacy", "none")
+URGENT = {"cut", "urgent"}
 FEED_LAG = 8.0
 RECALIBRATE_S = 1800.0   # you tap "I just saw it" about every half hour
 DISCRETIONARY = {"better", "return", "start", "ended", "must_see"}
@@ -85,6 +99,12 @@ class Grade:
     replays: int = 0
     rz_snaps: int = 0
     rz_snaps_live: int = 0
+    urgent_scores: int = 0
+    urgent_scores_live: int = 0
+    urgent_lead_s: float = 0.0      # summed: how long before the snap aired the new game was up (urgent cuts)
+    score_cut_scores: int = 0
+    score_cut_scores_live: int = 0
+    called_off: int = 0
     dead_causes: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
@@ -114,6 +134,11 @@ class Grade:
                 "left_red_zone_per_hour": round(self.left_redzone / h, 2),
                 "ping_pong": self.ping_pong,
                 "replays_per_hour": round(self.replays / h, 1),
+                "urgent_scores_live": f"{self.urgent_scores_live}/{self.urgent_scores}",
+                "urgent_scores_live_pct": pct(self.urgent_scores_live, self.urgent_scores),
+                "urgent_lead_s": round(self.urgent_lead_s / max(1, self.urgent_scores), 1),
+                "score_cut_scores_live": f"{self.score_cut_scores_live}/{self.score_cut_scores}",
+                "called_off": self.called_off,
                 "dead_air_min_by_cause": {k: round(v / 60, 1) for k, v in sorted(self.dead_causes.items())}}
 
 
@@ -133,9 +158,10 @@ def _watching(rep) -> list[tuple[float, str]]:
     return [(s.t, f"replay:{s.to}" if s.kind == "replay" else s.to) for s in rep.switches]
 
 
-def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = False) -> Grade:
+def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = False, tv_model: str = "pulse") -> Grade:
     mine, me = stakes(replays)
-    rep = backtest.run(replays, cfg, mine, me=me, tv_tune_s=tv_s, feed_lag=FEED_LAG, recalibrate_s=RECALIBRATE_S)
+    rep = backtest.run(replays, cfg, mine, me=me, tv_tune_s=tv_s, feed_lag=FEED_LAG, recalibrate_s=RECALIBRATE_S,
+                       tv_model=tv_model)
     lag = rep.lag_total
     watching = _watching(rep)
     g = Grade(hours=rep.hours, switches=len(rep.switches), cuts=len(rep.mid_play_cuts),
@@ -144,6 +170,7 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
               crunch_live=rep.crunch_live, replays=sum(1 for s in rep.switches if s.kind == "replay"))
     g.black_s = tv_s * len(rep.switches)
     g.score_cuts = len(rep.score_cuts)
+    g.called_off = rep.called_off
     events = []
     for r in replays:
         for w, p in zip(r.wall, r.plays):
@@ -160,6 +187,23 @@ def grade(replays: list[Replay], cfg: Config, tv_s: float, timeline: bool = Fals
             g.scores_shown += seen or on == REDZONE
             tag = "LIVE" if live else "replay" if seen else "RedZone" if on == REDZONE else "MISSED"
             events.append((w + lag, f"   {tag:7} {r.matchup}: {(p.get('text') or '')[:60]}"))
+    # Urgent cuts: did the score they were for make it to the screen live? Each score counts once.
+    counted: set[tuple[str, int]] = set()
+    for s in rep.switches:
+        if s.urgency not in URGENT or s.to not in {r.gid for r in replays}:
+            continue
+        r = next(x for x in replays if x.gid == s.to)
+        for w, p in zip(r.wall, r.plays):
+            air = w + lag - 7.0
+            if p.get("scoringPlay") and s.decided <= air <= s.decided + 60 and (r.gid, round(w)) not in counted:
+                counted.add((r.gid, round(w)))
+                live = backtest._on_screen_game(watching, air, tv_s) == r.gid
+                g.urgent_scores += 1
+                g.urgent_scores_live += live
+                g.urgent_lead_s += air - (s.t + tv_s)
+                if s.kind == "score_cut":
+                    g.score_cut_scores += 1
+                    g.score_cut_scores_live += live
     by_id = {r.gid: r for r in replays}
     hops: list[tuple[float, str, str]] = []
     after_replay = False
@@ -211,14 +255,14 @@ def load_games(folder: Path) -> list[Replay]:
 
 
 def simulate(seeds, tvs, overrides: dict | None = None, games: Path | None = None,
-             timeline: bool = False) -> dict[str, Grade]:
+             timeline: bool = False, tv_model: str = "pulse") -> dict[str, Grade]:
     cfg = _Settings(overrides)
     out = {}
     for tv in tvs:
         total = Grade()
         for seed in seeds:
             reps = load_games(games) if games else synth.slate(seed)
-            g = grade(reps, cfg, TVS[tv], timeline)
+            g = grade(reps, cfg, TVS[tv], timeline, tv_model)
             total.add(g)
             if timeline:
                 print(f"\n=== {tv}, Sunday #{seed} ===")
@@ -243,13 +287,16 @@ def main(argv=None) -> int:
     ap.add_argument("--timeline", action="store_true")
     ap.add_argument("--games", type=Path, help="folder of recorded ESPN NFL summary JSON files")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    ap.add_argument("--model", choices=TV_MODELS, default="pulse", help="how decisions reach the TV (see above)")
+    ap.add_argument("--compare", action="store_true", help="legacy vs pulse TV model, side by side")
     a = ap.parse_args(argv)
     seeds = [a.seed] if a.seed is not None else list(range(1, a.seeds + 1))
     tvs = list(TVS) if a.tv == "both" else [a.tv]
     over = {k: _value(v) for k, v in (x.split("=", 1) for x in a.set)}
-    res = simulate(seeds, tvs, over, a.games, a.timeline)
-    for tv, g in res.items():
-        print(f"{tv:9}", json.dumps(g.row()))
+    for model in (("legacy", "pulse") if a.compare else (a.model,)):
+        res = simulate(seeds, tvs, over, a.games, a.timeline, model)
+        for tv, g in res.items():
+            print(f"{tv:9} {model:6}", json.dumps(g.row()))
     return 0
 
 

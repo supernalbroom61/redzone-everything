@@ -83,6 +83,8 @@ class SwitchLog:
     to: str
     kind: str
     reason: str
+    decided: float = 0.0      # when the decider asked for it (t is when the cut really went out on the TV)
+    urgency: str = ""
 
 
 @dataclass
@@ -105,6 +107,7 @@ class Report:
     my_crunch_live: int = 0
     dead_causes: dict[str, float] = field(default_factory=dict)  # seconds of dead air by cause
     score_cuts: list[tuple[float, str]] = field(default_factory=list)  # cut in mid-play on purpose, for a score
+    called_off: int = 0         # switches the TV model called off: no safe moment came in time
 
     @property
     def summary(self) -> dict:
@@ -202,7 +205,8 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
         targets: dict[str, str] | None = None,
         true_delay: float | None = None, sigma: float = 3.0, lag_jitter: tuple[float, float] | None = None,
         drop: float = 0.0, late_plays: float = 0.0, no_wallclock: float = 0.0, seed: int = 0,
-        me: Personal | None = None, tv_tune_s: float | None = None, recalibrate_s: float | None = None) -> Report:
+        me: Personal | None = None, tv_tune_s: float | None = None, recalibrate_s: float | None = None,
+        tv_model: str = "none") -> Report:
     """Realism knobs (all off by default, so the scorecard is unchanged):
       targets       game_id -> tuner target (default youtubetv:<id>), e.g. Prime for League Pass
       true_delay    the stream's real delay; `delay` is only the app's estimate of it
@@ -216,6 +220,11 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
                     is told, as if it had learned it, and the grader shows black that long
       recalibrate_s you press "I just saw it" this often, so the delay stays calibrated (default:
                     once, at the start; doubt then grows until only official breaks are safe)
+      tv_model      how a decision reaches the TV (see TvModel): "none" = the cut goes out the moment it's
+                    decided (the old simulator); "legacy" = every cut sits through the heads-up, then waits up to
+                    25 s for a safe moment and cuts anyway; "pulse" = what Pulse does now (urgent cuts skip the
+                    countdown, the countdown starts only when it can end on a safe moment, no safe moment = call
+                    it off)
     """
     step = step or cfg.get("polling.live_s", 10)
     clock = _Clock()
@@ -248,7 +257,10 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
     clock.t = t0
     rz_ok = bool(cfg.get("sunday_ticket", False))
     next_cal = t0 + (recalibrate_s or float("inf"))
+    tv = TvModel(tv_model, replays, cfg, feed_lag, lag_true, play_len, tune_s)
+    prev_replay = False
     while clock.t <= t1:
+        tv.due(clock.t, dec)
         if clock.t >= next_cal:
             for d in delays.book.values():
                 d.calibrated_at = clock.t
@@ -286,27 +298,136 @@ def run(replays: list[Replay], cfg: Config, my_teams: set[str], *, feed_lag: flo
         before = dec.current
         decision = dec.decide(cands, REDZONE_TARGET if rz_ok and redzone_on(states.values()) else None)
         decisions.append(decision)
-        _record(decision, before, clock.t, switches, watching, replayed)
+        if decision.action in ("switch", "replay") and decision.target:
+            tv.supersede(clock.t, switches, watching)
+            cut = tv.cut_at(decision, before, clock.t, leaving_replay=prev_replay)
+            if cut is None:
+                tv.call_off_later(decision, before, clock.t, dec)
+            else:
+                _record(decision, before, cut, switches, watching, replayed, decided=clock.t)
+                tv.tell_decider(dec, decision, before, clock.t, cut)
+            prev_replay = decision.action == "replay" and cut is not None
         clock.t += step
 
     rep = _grade(replays, switches, watching, my_teams, lag_true, play_len, tune_s, t0, t1, replayed)
+    rep.called_off = tv.called_off
     rep.decisions = decisions
     rep.replayed, rep.t0, rep.t1, rep.lag_total = replayed, t0, t1, lag_total
     return rep
 
 
 def _record(decision, before: str | None, t: float, switches: list[SwitchLog],
-            watching: list[tuple[float, str | None]], replayed: set[tuple[str, int]]) -> None:
+            watching: list[tuple[float, str | None]], replayed: set[tuple[str, int]],
+            decided: float | None = None) -> None:
     """Log what the TV did. Any "switch" that survives decide() is a real tune — including one back
     to the same game after a replay (kind "home"/"break_visit"/"live"): when that went unlogged the
     grader thought the replay ran on forever AND skipped mid-play checks on the next cut."""
+    decided = t if decided is None else decided
+    urg = getattr(decision, "urgency", "")
     if decision.action == "switch" and decision.target:
-        switches.append(SwitchLog(t, before, decision.target, decision.kind, decision.reason))
+        switches.append(SwitchLog(t, before, decision.target, decision.kind, decision.reason, decided, urg))
         watching.append((t, decision.target))
     elif decision.action == "replay" and decision.replay:
-        switches.append(SwitchLog(t, before, decision.target, "replay", decision.reason))
+        switches.append(SwitchLog(t, before, decision.target, "replay", decision.reason, decided, urg))
         watching.append((t, f"replay:{decision.target}"))
         replayed.add((decision.target, round(decision.replay.t)))
+
+
+class TvModel:
+    """How a decision becomes a cut on the TV: the heads-up countdown and the wait for a safe moment
+    (engine._act, tvwatch.TvWatch.hold). The truth about what's on screen comes from the real plays."""
+    STEP = 0.5
+    BUFFER_S = 3.0      # a beat after a play ends before it's safe to leave (screen.AFTER_PLAY_BUFFER_S)
+    URGENT_WAIT_S = 4.0
+    SAFE_WAIT_S = 25.0
+
+    def __init__(self, mode: str, replays, cfg, feed_lag: float, lag: float, play_len: float, tune_s: float):
+        self.mode, self.lag, self.feed_lag, self.play_len, self.tune_s = mode, lag, feed_lag, play_len, tune_s
+        self.heads_up = float(cfg.get("remote.heads_up_s", 5) or 0)
+        self.urgent_heads_up = float(cfg.get("remote.heads_up_urgent_s", 0) or 0)
+        self.plays: dict[str, list[float]] = {}
+        for r in replays:
+            ws = []
+            for w, p in zip(r.wall, r.plays):
+                t = (espn._get(p, "type", "text") or "").lower()
+                if t in _NOT_PLAYS or espn.stoppage_for(r.league, p) in REAL_BREAKS and not p.get("scoringPlay"):
+                    continue
+                ws.append(w)
+            self.plays[r.gid] = ws
+        self.offs: list[tuple[float, object, str | None, float]] = []   # (when, decision, before, decided)
+        self.called_off = 0
+        self.last_cut: float | None = None
+
+    def _play_on(self, gid: str | None, t: float, known_by: float | None = None) -> bool:
+        """Is a play of this game on screen at t? known_by: only plays already in the data by then."""
+        for w in self.plays.get(gid or "", ()):
+            if known_by is not None and w + self.feed_lag > known_by:
+                break
+            if w - self.play_len - 1.0 <= t - self.lag <= w + self.BUFFER_S:
+                return True
+        return False
+
+    def _first_safe(self, gid, start: float, limit: float) -> float | None:
+        t = start
+        while t <= start + limit:
+            if not self._play_on(gid, t):
+                return t
+            t += self.STEP
+        return None
+
+    def cut_at(self, d, before: str | None, now: float, leaving_replay: bool = False) -> float | None:
+        """When the cut really goes out, or None: called off (no safe moment in time)."""
+        if self.mode == "none" or not before or before == REDZONE or before == d.target or leaving_replay:
+            return now
+        urg = getattr(d, "urgency", "")
+        if self.mode == "legacy":
+            at = now + self.heads_up
+            safe = self._first_safe(before, at, self.SAFE_WAIT_S)
+            return safe if safe is not None else at + self.SAFE_WAIT_S     # then it cut anyway
+        if urg == "cut":
+            return now
+        if urg == "urgent":
+            return self._first_safe(before, now + self.urgent_heads_up, self.URGENT_WAIT_S)
+        s, t = self.heads_up, now
+        while self._play_on(before, t + s, known_by=t):      # start the countdown when it can end safely
+            t += self.STEP
+            if t > now + self.SAFE_WAIT_S:
+                return None
+        return self._first_safe(before, t + s, max(0.0, now + self.SAFE_WAIT_S - t))
+
+    def supersede(self, now: float, switches, watching) -> None:
+        """A newer decision replaces a cut that hasn't gone out yet (the newest command wins)."""
+        while switches and switches[-1].t > now:
+            switches.pop()
+            watching.pop()
+        self.offs = []
+
+    def call_off_later(self, d, before, now: float, dec) -> None:
+        wait = self.URGENT_WAIT_S if getattr(d, "urgency", "") == "urgent" else self.SAFE_WAIT_S
+        self.offs.append((now + wait, d, before, now))
+
+    def due(self, now: float, dec) -> None:
+        for off in [o for o in self.offs if o[0] <= now]:
+            self.offs.remove(off)
+            _, d, before, decided = off
+            if dec.current == d.target:
+                dec.call_off(before, d.target, decided)
+                self.called_off += 1
+
+    def tell_decider(self, dec, d, before, decided: float, cut: float) -> None:
+        """As the engine does: the old picture stayed on until the cover went up."""
+        if cut <= decided or self.mode == "none":
+            return
+        log = dec._screen_log
+        was = dec.on_screen_at(decided - 0.001)
+        keep = [x for x in log if x[0] < decided]
+        label = "replay" if d.action == "replay" else d.target
+        log.clear()
+        log.extend(keep + [(decided, was), (cut, None), (cut + self.tune_s + 3.0, label)])
+
+
+_NOT_PLAYS = ("timeout", "official timeout", "end period", "end of half", "two-minute warning",
+              "end of regulation", "end of game", "coin toss")
 
 
 def _poll(replays: list[Replay], idx: dict[str, int], now: float, feed_lag: float, dec: Decider) -> dict:
