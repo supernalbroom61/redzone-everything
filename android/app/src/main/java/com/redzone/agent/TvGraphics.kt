@@ -45,6 +45,9 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
     }
 
     val program = Program { SystemClock.uptimeMillis() }
+    val clips = ClipMachine { SystemClock.uptimeMillis() }
+    private var clip: TvClip? = null              // the clip box (TvClip.kt), in the bottom layer
+    private val clipShowing: Boolean get() = clip?.showing == true
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var root: FrameLayout? = null
     private lateinit var cover: FrameLayout
@@ -70,10 +73,28 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         render()
     }
 
+    /** A highlight in the clip box (main thread). False = the window can't be drawn. */
+    fun playClip(c: ClipSpec): Boolean {
+        if (!ensureWindow()) return false
+        main.removeCallbacks(remover)
+        clip?.play(c)
+        return true
+    }
+
+    /** Main thread. A no-op when that clip isn't up. */
+    fun stopClip(id: String, exit: String) {
+        clip?.stop(id, exit)
+    }
+
+    private fun clipMoved(area: DoubleArray?) {
+        program.clipArea = area
+        render()
+    }
+
     private fun render() {
         main.removeCallbacks(tick)
         val f = program.frame()
-        if (f.empty && shown.empty) { removeSoon(); return }
+        if (f.empty && shown.empty) { if (!clipShowing) removeSoon(); return }
         if (!ensureWindow()) return
         if (f.dim != shown.dim) {
             // Lifting while the card is still up = the new stream plays: wipe. Otherwise it timed out: fade.
@@ -82,12 +103,13 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         bumper.update(shown.bumper, f.bumper) { b, g -> b.bumper(g) }
         replay.update(shown.replay, f.replay) { b, g -> b.replayBug(g) }
         scorebug.update(shown.scorebug, f.scorebug) { b, g -> b.scorebug(g) }
+        if (f.headsupMoved != shown.headsupMoved) headsup.side(if (f.headsupMoved) Gravity.START else Gravity.END)
         headsup.update(shown.headsup, f.headsup) { b, g -> b.headsup(g, f.headsupLeft) }
         if (f.headsup != null && f.headsupLeft != shown.headsupLeft) headsup.headsup(f.headsup, f.headsupLeft)
         if (f.multiview != shown.multiview) multiview(shown.multiview, f.multiview)
         shown = f
         program.nextChange()?.let { main.postAtTime(tick, it + 5) }
-        if (f.empty) removeSoon()
+        if (f.empty && !clipShowing) removeSoon()
     }
 
     // --- the window -----------------------------------------------------------------------
@@ -111,6 +133,10 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         lp.gravity = Gravity.TOP or Gravity.START
         lp.title = "Pulse graphics"
         val r = FrameLayout(ctx).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+        // The clip box goes in first, so the cover, the cards and the labels are all drawn above it.
+        val clipLayer = FrameLayout(ctx)
+        r.addView(clipLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        clip = TvClip(ctx, main, clipLayer, clips, { intArrayOf(width, height) }, { unit }, ::clipMoved)
         cover = buildCover()
         r.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         mvLayer = FrameLayout(ctx).apply { visibility = View.GONE; alpha = 0f }
@@ -129,6 +155,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
             root = r
             true
         } catch (e: Exception) {
+            clip = null
             false   // "Display over other apps" is off
         }
     }
@@ -234,7 +261,10 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
     }
 
     private val remover = Runnable {
-        if (program.frame().empty) {
+        if (program.frame().empty && !clipShowing) {
+            val c = clip
+            clip = null
+            c?.removeNow()
             root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
             root = null
             shown = Frame()
@@ -251,7 +281,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
 
     // --- one graphic on screen --------------------------------------------------------------
 
-    private inner class Card(gravity: Int, val fromX: Float = 0f, val fromY: Float = 0f, fullWidth: Boolean = false) {
+    private inner class Card(gravity: Int, var fromX: Float = 0f, val fromY: Float = 0f, fullWidth: Boolean = false) {
         val view = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             this.gravity = Gravity.CENTER_VERTICAL
@@ -261,6 +291,13 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         val lp = FrameLayout.LayoutParams(
             if (fullWidth) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT, gravity)
+
+        /** Move the card to the other side (START or END), sliding in from that side from now on. */
+        fun side(horizontal: Int) {
+            lp.gravity = (lp.gravity and Gravity.VERTICAL_GRAVITY_MASK) or horizontal
+            fromX = if (horizontal == Gravity.START) -kotlin.math.abs(fromX) else kotlin.math.abs(fromX)
+            view.layoutParams = lp
+        }
 
         fun <T> update(was: T?, now: T?, draw: (Card, T) -> Unit) {
             if (now != null && now != was) draw(this, now)

@@ -10,7 +10,9 @@ runs a whole Sunday window in a blink.
                 rewinds and jumps back to live; the media session's id lags its title. Graphics follow the
                 same rules as the app's own rundown (Graphics.kt Program). Every request, every picture
                 change and every graphic is recorded with its time, so a test can ask what the viewer saw
-                at any moment.
+                at any moment. The clip box (POST /clip, /clip/stop, GET /clip) plays like the app's
+                (ClipBox.kt ClipMachine): loading, playing after `clip_load_s`, ended at dur_s, error on a
+                link in `clip_fail` (after `clip_fail_s`); `clip_at(t)` says which clip showed when.
 
 Nothing here talks to a network or a real stick.
 """
@@ -81,6 +83,7 @@ class Frame:
     scorebug: dict | None = None
     headsup: dict | None = None
     banner: str = ""
+    clip: str | None = None         # the clip box's clip id while it shows (loading, playing or holding)
 
 
 class Program:
@@ -190,11 +193,53 @@ class PulseTV:
     overlays: list = field(default_factory=list)       # (t, body)
     remote: list = field(default_factory=list)         # scripted presses: (t, key, long, captured)
     fg: str | None = None
+    clips: bool = True                         # the app has the clip box ("clip" in its features)
+    clip_load_s: float = 0.6                   # a clip's first frame comes this long after POST /clip
+    clip_fail: set = field(default_factory=set)   # clip links that never play (404, bad file)
+    clip_fail_s: float = 1.0                   # ... reported as an error this long after (6.0 = the timeout)
+    clip_hold_s: float = 0.5                   # the last frame holds this long, then the box exits
+    clip_log: list = field(default_factory=list)  # (t, "start" | "stop", body)
 
     def __post_init__(self):
         self.players: dict[str, Player] = {}
         self._pending: list[tuple[float, str, dict]] = []
         self.allowed = set(self.allowed) if self.allowed is not None else set(self.packages.values())
+        self._clip: dict | None = None     # {spec, at, stopped}
+
+    # -- the clip box (same states as ClipBox.kt ClipMachine) --
+    def _clip_status(self, now: float) -> dict:
+        c = self._clip
+        if c is None:
+            return {"id": None, "state": "idle", "pos_s": 0.0, "dur_s": 0.0, "err": ""}
+        spec, t = c["spec"], now - c["at"]
+        dur = float(spec.get("dur_s") or 0.0) or 30.0
+        out = {"id": spec["id"], "pos_s": 0.0, "dur_s": float(spec.get("dur_s") or 0.0), "err": ""}
+        if spec["url"] in self.clip_fail:
+            if t < self.clip_fail_s:
+                return {**out, "state": "loading"}
+            return {**out, "state": "error", "err": "ERROR_CODE_IO_BAD_HTTP_STATUS"}
+        if t < self.clip_load_s:
+            return {**out, "state": "loading"}
+        pos = t - self.clip_load_s
+        if pos < dur:
+            return {**out, "state": "playing", "pos_s": round(pos, 1), "dur_s": dur}
+        return {**out, "state": "ended", "pos_s": dur, "dur_s": dur}
+
+    def clip_at(self, t: float) -> str | None:
+        """The id of the clip in the box at time t (loading, playing or holding its last frame), or None."""
+        cur = None
+        for at, what, body in self.clip_log:
+            if at > t:
+                break
+            cur = (at, body) if what == "start" else (None if cur is None or body.get("id") in ("", cur[1]["id"]) else cur)
+        if cur is None:
+            return None
+        at, spec = cur
+        dt = t - at
+        if spec["url"] in self.clip_fail:
+            return spec["id"] if dt < self.clip_fail_s else None
+        dur = float(spec.get("dur_s") or 0.0) or 30.0
+        return spec["id"] if dt < self.clip_load_s + dur + self.clip_hold_s else None
 
     # -- clock --
     @staticmethod
@@ -270,7 +315,9 @@ class PulseTV:
                 break
             prog.frame(at)
             prog.apply(body, at)
-        return prog.frame(t)
+        f = prog.frame(t)
+        f.clip = self.clip_at(t)
+        return f
 
     def graphics_log(self) -> list[tuple[float, str]]:
         return [(at, b.get("kind") or "banner") for at, b in self.overlays]
@@ -305,6 +352,7 @@ class PulseTV:
         if path == "/info":
             return httpx.Response(200, json={"ok": True, "model": "AFTKM", "name": "Living Room",
                                              "packages": self.packages, "graphics": list(self.graphics),
+                                             "features": ["ui"] + (["clip"] if self.clips else []),
                                              "perms": {"accessibility": True, "notifications": True}})
         if path == "/view":
             if body.get("package") not in self.allowed:
@@ -356,6 +404,24 @@ class PulseTV:
             evs = [{"t": int((BASE + t) * 1000), "key": k, "long": lg, "captured": cap}
                    for t, k, lg, cap in self.remote if since < int((BASE + t) * 1000) <= ms]
             return httpx.Response(200, json={"now": ms, "events": evs})
+        if path.startswith("/clip") and not self.clips:
+            return httpx.Response(404, json={"ok": False, "out": f"no such endpoint: {path}"})
+        if path == "/clip" and req.method == "POST":
+            url = str(body.get("url", ""))
+            if not body.get("id") or not url.startswith(("https://", "http://")):
+                return httpx.Response(400, json={"ok": False, "out": "a clip needs an id and an http(s) link"})
+            self._clip = {"spec": body, "at": now}
+            self.clip_log.append((now, "start", body))
+            return httpx.Response(200, json={"ok": True, "out": ""})
+        if path == "/clip/stop":
+            st = self._clip_status(now)
+            cid = str(body.get("id", ""))
+            if st["state"] in ("loading", "playing") and cid in ("", st["id"]):
+                self._clip = None
+                self.clip_log.append((now, "stop", body))
+            return httpx.Response(200, json={"ok": True, "out": ""})
+        if path == "/clip" and req.method == "GET":
+            return httpx.Response(200, json=self._clip_status(now))
         if path == "/cec_wake":
             return httpx.Response(200, json={"ok": False, "out": "apps can't send HDMI-CEC"})
         return httpx.Response(404, json={"ok": False, "out": f"no such endpoint: {path}"})

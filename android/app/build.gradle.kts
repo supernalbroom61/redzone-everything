@@ -58,6 +58,9 @@ android {
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")   // WebSocket to the cloud server
     implementation("com.google.zxing:core:3.5.3")          // the QR code on the TV's first screen
+    // The clip box: plays a highlight (mp4 or HLS) in Pulse's own overlay window. 1.4.x still builds on SDK 34.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // the real org.json for JVM unit tests (Android's is a stub)
 }

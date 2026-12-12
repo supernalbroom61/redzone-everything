@@ -44,7 +44,7 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("packages", pk)
             .put("perms", perms())
             .put("graphics", org.json.JSONArray(Graphic.KINDS))
-            .put("features", org.json.JSONArray(listOf("ui")))
+            .put("features", org.json.JSONArray(listOf("ui", "clip")))
     }
 
     fun perms(): JSONObject = JSONObject()
@@ -247,6 +247,22 @@ class AndroidDevice(private val ctx: Context) : Device {
         }
         return true
     }
+
+    // --- the clip box ----------------------------------------------------------------------
+
+    override fun clip(c: ClipSpec): Boolean {
+        if (!overlayOn()) return false
+        graphics.clips.start(c)     // GET /clip says "loading" at once; the box itself goes up on the main thread
+        main.post { if (!graphics.playClip(c)) graphics.clips.failed(c.id, "can't draw over the video") }
+        return true
+    }
+
+    override fun clipStop(id: String, exit: String): Boolean {
+        main.post { graphics.stopClip(id, exit) }
+        return true
+    }
+
+    override fun clipState(): JSONObject = graphics.clips.status().json()
 
     @Suppress("DEPRECATION")
     private fun showBanner(text: String, ms: Long, icon: BannerIcon? = null) {
