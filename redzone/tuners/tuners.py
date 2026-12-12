@@ -2,6 +2,11 @@
 
 Every tune is: send the deep link -> clear any prompts -> confirm video is actually
 playing (the stick's own playback report) -> retry once -> report how long it took.
+
+"Playing" has to mean the NEW stream. When YouTube TV changes channel it is often still playing the old
+one for a moment, so on a stick that reports media sessions (the Pulse app, adb) we only count it once we
+see the change: a gap in playback, a new title, or a playback state the app set after our link went out.
+A Samsung TV can't tell us any of that, so there an app on screen still counts as playing.
 """
 from __future__ import annotations
 
@@ -33,6 +38,35 @@ class TuneResult:
     steps: list[str] = field(default_factory=list)
     error: str = ""
     gti: str = ""          # Prime: the game's link, when one was learned while finding it on screen
+    how: str = ""          # how we knew the new stream plays (see landed())
+
+
+STALE_S = 4.0          # a stick that never shows us the change: still playing this long after the link counts
+PROMPT_FIRST_S = 2.0   # Pulse app: first look for "Who's watching" and friends (cheap to read there)
+PROMPT_EVERY_S = 2.5   # ... and again this often while we wait
+
+
+def landed(before: dict | None, now: dict, since_s: float, saw_gap: bool, stale_s: float = STALE_S) -> str:
+    """Is the NEW stream playing? '' = not yet; otherwise how we know (it goes in the log).
+
+    before: the playback report just before the link went out. since_s: seconds since then. saw_gap: a
+    report since then showed the app not playing (it stopped to load the new channel)."""
+    if now.get("state") != "playing":
+        return ""
+    if not before or before.get("state") != "playing" or before.get("pkg") != now.get("pkg"):
+        return "started"                 # the app wasn't already playing: this is the new stream
+    if saw_gap:
+        return "reloaded"
+    if before.get("title") and now.get("title") and before["title"] != now["title"]:
+        return "new title"
+    b_age, n_age = before.get("age_ms"), now.get("age_ms")
+    # The app set a fresh playback state after our link (and doesn't refresh it all the time on its own).
+    if isinstance(b_age, (int, float)) and isinstance(n_age, (int, float)) and b_age > 3000 \
+            and n_age < since_s * 1000:
+        return "new state"
+    if since_s >= stale_s:
+        return "assumed"                 # couldn't see the change; playing well after the link will do
+    return ""
 
 
 class Tuner:
@@ -50,30 +84,49 @@ class Tuner:
         if not pkg:
             return TuneResult(False, target, 0.0, steps, f"{self.app} app not found on {stick.name or stick.host}")
         await stick.key("KEYCODE_WAKEUP")
+        # What was playing before the link, so the old channel is never taken for the new one.
+        seen = {"before": await stick.playback(pkg) if getattr(stick, "reports_media", False) else None,
+                "sent": time.monotonic(), "how": ""}
         for attempt in (1, 2):
+            # The link goes to the running app (no restart, never closed first): it changes channel in place.
             r = await stick.view(self.url(ref), pkg)
             steps.append(f"deep link #{attempt}: {('ok, ' + r.out[:80]) if r.ok else r.out[:80]}")
-            if await self._confirm(stick, pkg, steps):
-                return TuneResult(True, target, time.monotonic() - t0, steps)
+            if await self._confirm(stick, pkg, steps, seen):
+                return TuneResult(True, target, time.monotonic() - t0, steps, how=seen["how"] or "playing")
         return TuneResult(False, target, time.monotonic() - t0, steps, "video never started")
 
-    async def _confirm(self, stick: Stick, pkg: str, steps: list[str]) -> bool:
-        deadline = time.monotonic() + self.confirm_timeout
-        checked_text = False
+    async def _confirm(self, stick: Stick, pkg: str, steps: list[str], seen: dict | None = None) -> bool:
+        """seen: {before, sent, how} from tune(); how is filled in when the new stream plays."""
+        start = time.monotonic()
+        deadline = start + self.confirm_timeout
+        watch = getattr(stick, "reports_media", False)
+        seen = seen if seen is not None else {}
+        before, sent = seen.get("before"), seen.get("sent", start)
+        poll = float(getattr(stick, "poll_s", 1.0))
+        # The Pulse app reads the screen in a blink: look for prompts early and keep looking. adb's screen dump
+        # is slow and a Samsung can't read its screen, so they look once, as before.
+        fast = getattr(stick, "kind", "") == "agent"
+        next_text = start + (PROMPT_FIRST_S if fast else 4.0)
+        saw_gap = bool(seen.get("gap"))
         while time.monotonic() < deadline:
             pb = await stick.playback(pkg)
             if pb["state"] == "playing":
-                steps.append(f"playing (confirmed by stick) at {time.monotonic():.1f}")
-                return True
-            if not checked_text and time.monotonic() > deadline - self.confirm_timeout + 4:
-                checked_text = True
+                how = landed(before, pb, time.monotonic() - sent, saw_gap) if watch else "playing"
+                if how:
+                    seen["how"] = how
+                    steps.append(f"playing ({how}, confirmed by stick) after {time.monotonic() - sent:.1f}s")
+                    return True
+            else:
+                saw_gap = True
+            if next_text is not None and time.monotonic() >= next_text:
+                next_text = time.monotonic() + PROMPT_EVERY_S if fast else None
                 text = (await stick.screen_text()).lower()
                 for prompt, keys in PROMPTS.items():
                     if prompt in text:
                         steps.append(f"cleared prompt: {prompt}")
                         await stick.key(*keys)
                         break
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(poll)
         return False
 
 
@@ -128,14 +181,22 @@ class PrimeTuner(Tuner):
             steps.append(f"learned the game's link {gti}")
         return TuneResult(True, target, time.monotonic() - t0, steps, gti=gti)
 
-    async def _confirm(self, stick: Stick, pkg: str, steps: list[str]) -> bool:
+    async def _confirm(self, stick: Stick, pkg: str, steps: list[str], seen: dict | None = None) -> bool:
         # Prime opens a detail page; press through profile picker and "Watch Live".
+        seen = seen if seen is not None else {}
+        watch = getattr(stick, "reports_media", False)
         for _ in range(3):
             await asyncio.sleep(3.0)
             pb = await stick.playback(pkg)
             if pb["state"] == "playing":
-                steps.append("playing")
-                return True
+                how = landed(seen.get("before"), pb, time.monotonic() - seen.get("sent", time.monotonic()),
+                             seen.get("gap", False)) if watch else "playing"
+                if how:
+                    seen["how"] = how
+                    steps.append(f"playing ({how})" if watch else "playing")
+                    return True
+            else:
+                seen["gap"] = True
             text = (await stick.screen_text()).lower()
             if "regional restriction" in text or "not available in your location" in text or "blackout" in text:
                 steps.append("blackout: this game isn't available in your area on Prime")
@@ -150,7 +211,7 @@ class PrimeTuner(Tuner):
             if not pressed and re.search(r"\blive\b", text):
                 steps.append("pressed the focused Live button")
                 await stick.key("KEYCODE_DPAD_CENTER")
-        return await super()._confirm(stick, pkg, steps)
+        return await super()._confirm(stick, pkg, steps, seen)
 
 
 class EspnTuner(Tuner):

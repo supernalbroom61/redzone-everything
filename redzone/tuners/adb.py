@@ -93,6 +93,8 @@ class Stick:
     state: str = "unknown"         # connected | offline | unauthorized | unknown
     last_ok: float = 0.0
     kind: str = "adb"
+    reports_media = True           # `dumpsys media_session`: state, title and when the app last set it
+    poll_s = 0.5                   # a dumpsys takes a few hundred ms anyway
     _next_retry: float = 0.0
     _backoff: float = 10.0
 
@@ -176,23 +178,10 @@ class Stick:
     # --- playback ground truth ---------------------------------------------------
 
     async def playback(self, package: str | None = None) -> dict:
-        """What the stick says is playing: {state: playing|paused|buffering|stopped|none, pkg, position}."""
-        r = await self.shell("dumpsys media_session", timeout=6)
-        best = {"state": "none", "pkg": None, "position": None}
-        block_pkg = None
-        for line in r.out.splitlines():
-            m = re.search(r"package=([\w.]+)", line)
-            if m:
-                block_pkg = m.group(1)
-            m = re.search(r"state=PlaybackState \{state=(\d+), position=(-?\d+)", line)
-            if m and (package is None or block_pkg == package):
-                code = int(m.group(1))
-                st = {3: "playing", 2: "paused", 6: "buffering", 8: "connecting", 1: "stopped", 0: "none",
-                      7: "error"}.get(code, f"state{code}")
-                best = {"state": st, "pkg": block_pkg, "position": int(m.group(2))}
-                if st == "playing":
-                    break
-        return best
+        """What the stick says is playing: {state: playing|paused|buffering|stopped|none, pkg, position},
+        plus title and age_ms (ms since the app last set its playback state) when the stick says."""
+        r = await self.shell("dumpsys media_session; echo RZ_UPTIME; cat /proc/uptime", timeout=6)
+        return parse_media_sessions(r.out, package)
 
     async def foreground(self) -> str:
         r = await self.shell("dumpsys activity activities | grep -m1 -E 'mResumedActivity|topResumedActivity'",
@@ -246,8 +235,47 @@ class Stick:
         return since_ms, []   # only the on-stick agent sees the remote
 
     async def view(self, url: str, package: str) -> RunResult:
+        """The link goes to the app that's already running (single top): it changes channel in place, with no
+        restart and no loading screen. Never force-stopped first."""
         url = url.replace("'", "")
-        return await self.shell(f"am start -W -a android.intent.action.VIEW -d '{url}' {package}", timeout=15)
+        return await self.shell(f"am start -W --activity-single-top --activity-clear-top "
+                                f"-a android.intent.action.VIEW -d '{url}' {package}", timeout=15)
+
+
+_STATES = {3: "playing", 2: "paused", 6: "buffering", 8: "connecting", 1: "stopped", 0: "none", 7: "error"}
+
+
+def parse_media_sessions(out: str, package: str | None = None) -> dict:
+    """`dumpsys media_session` (+ /proc/uptime after RZ_UPTIME) -> the best session for this package."""
+    uptime_ms = None
+    if "RZ_UPTIME" in out:
+        out, _, tail = out.partition("RZ_UPTIME")
+        m = re.search(r"(\d+(?:\.\d+)?)", tail)
+        uptime_ms = float(m.group(1)) * 1000 if m else None
+    best = {"state": "none", "pkg": None, "position": None}
+    block_pkg = None
+    titles: dict[str, str] = {}
+    for line in out.splitlines():
+        m = re.search(r"package=([\w.]+)", line)
+        if m:
+            block_pkg = m.group(1)
+        m = re.search(r"metadata:.*?description=([^,\n]*)", line)
+        if m and block_pkg and m.group(1).strip() not in ("", "null"):
+            titles.setdefault(block_pkg, m.group(1).strip())
+            if best.get("pkg") == block_pkg and not best.get("title"):
+                best["title"] = titles[block_pkg]
+        m = re.search(r"state=PlaybackState \{state=(\d+), position=(-?\d+)", line)
+        if m and (package is None or block_pkg == package):
+            if best["state"] == "playing":
+                continue      # the first playing session wins
+            code = int(m.group(1))
+            best = {"state": _STATES.get(code, f"state{code}"), "pkg": block_pkg, "position": int(m.group(2))}
+            if block_pkg in titles:
+                best["title"] = titles[block_pkg]
+            u = re.search(r"updated=(\d+)", line)
+            if u and uptime_ms is not None:
+                best["age_ms"] = max(0, int(uptime_ms - int(u.group(1))))
+    return best
 
 
 async def _adb(*args: str, timeout: float = 8.0) -> RunResult:

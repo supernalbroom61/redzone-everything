@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -51,6 +52,7 @@ class Outcome:
     detail: str
     dry_run: bool
     confirmed_at: float | None = None
+    switch_s: float | None = None   # bumper up -> new stream playing (what the viewer waited), when measured
 
 
 class Controller:
@@ -82,6 +84,8 @@ class Controller:
         self.busy_until = 0.0                    # tuning, or just finished: the stick's screen is ours to move
         self.note = ""
         self._held = None                        # the stick holding a bumper up while its stream loads
+        self._cut_t0: float | None = None        # when the bumper went up for the switch in progress
+        self.switch_times: deque[float] = deque(maxlen=30)   # recent bumper-up -> playing times (seconds)
 
     # --- devices -----------------------------------------------------------------
 
@@ -315,10 +319,10 @@ class Controller:
             await self._cut_failed(st, show)
             self._blackout_check(target, res)
             return Outcome(False, target, time.time() - t0, res.error + " | " + "; ".join(res.steps[-3:]), False)
-        await self._cut_landed(st, show, replay_back_s)
+        sw = await self._cut_landed(st, show, replay_back_s, target, res.how)
         self.on_target = None if replay_back_s else target
         self.on_game = gid
-        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time())
+        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time(), sw)
 
     async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None) -> Outcome | None:
         hid = self.hidden
@@ -349,7 +353,7 @@ class Controller:
             self.note = f"Two-stick mode off: couldn't switch TV input ({self.tv.last_error or 'unknown'})"
             log.warning(self.note)
             return None  # fall back to single-stick for this command
-        await self._cut_landed(hid, show, replay_back_s)
+        sw = await self._cut_landed(hid, show, replay_back_s, target, "flipped")
         if show and old is not None and old is not hid:
             await self._graphic(old, "clear", what="all")   # it goes on standby: nothing left over for next time
         old_target, old_game = self.on_target, self.on_game
@@ -357,7 +361,7 @@ class Controller:
         self.on_target = None if replay_back_s else target
         self.on_game = gid
         self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
-        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time())
+        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw)
 
     async def _flip_to(self, stick: Stick) -> bool:
         """Make the TV show this stick. CEC one-touch-play from the stick first (no tokens needed),
@@ -390,29 +394,48 @@ class Controller:
         asyncio.get_running_loop().create_task(self._graphic(st, kind, seconds, **fields))
 
     async def _show_cut(self, st, show: dict | None) -> None:
-        """The bumper goes up as the switch starts and stays (dimming the picture) until the new stream plays."""
+        """The bumper goes up BEFORE the switch and stays (covering the picture: no black, no loading screen, no
+        "Who's watching") until the new stream plays. The switch time is measured from here."""
+        self._cut_t0 = time.monotonic()
         b = (show or {}).get("bumper")
         if not b or not self.graphics_on(st):
             return
-        if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 1.5)), hold=True,
+        if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 3.0)), hold=True,
                                hold_s=45, dim=bool(self.cfg.get("agent.dim", True)), **b):
             self._held = st
 
-    async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None) -> None:
-        """The stream is up (and rewound, for a replay): let the bumper go, put the REPLAY bug up or take it down."""
+    async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None, target: str = "",
+                          how: str = "") -> float | None:
+        """The stream is up (and rewound, for a replay): the cover wipes away, the "next game" lower third stays
+        a beat, and the REPLAY bug goes up or comes down. Returns the switch time (bumper up -> playing)."""
+        sw = None
+        if self._cut_t0 is not None:
+            sw = round(time.monotonic() - self._cut_t0, 2)
+            self._cut_t0 = None
+            self.switch_times.append(sw)
+            log.info("switch to %s: bumper up -> playing in %.2fs (%s)", target or "?", sw, how or "confirmed")
         if not show or not self.graphics_on(st):
-            return
+            return sw
         self._held = None
         r = show.get("replay")
         if replay_back_s and r:
             await self._graphic(st, "replay", float(show.get("replay_s") or 30), **r)
         else:
             await self._graphic(st, "live")      # also ends any REPLAY bug: we're back to live
+        return sw
 
     async def _cut_failed(self, st, show: dict | None) -> None:
+        self._cut_t0 = None
         if show and self.graphics_on(st):
             self._held = None
             await self._graphic(st, "clear", what="bumper")
+
+    def switch_stats(self) -> dict:
+        """Recent switch times on the TV (bumper up -> playing): for the log, the phone and tests."""
+        t = list(self.switch_times)
+        if not t:
+            return {"n": 0, "last": None, "avg": None, "worst": None}
+        return {"n": len(t), "last": t[-1], "avg": round(sum(t) / len(t), 2), "worst": max(t)}
 
     def announce(self, text: str, seconds: float = 8.0) -> None:
         """A banner over the video (agent sticks only; dry run too, it doesn't change the channel)."""

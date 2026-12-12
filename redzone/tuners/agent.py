@@ -37,6 +37,8 @@ class AgentStick:
     last_ok: float = 0.0
     kind: str = "agent"
     can_rewind: bool = True        # replays rewind the game's own live stream (never the YouTube app)
+    reports_media = True           # playback comes from the stick's media sessions (title, state age)
+    poll_s = 0.3                   # a playback check is one quick local request: look often, cut sooner
     _next_retry: float = 0.0
     _backoff: float = 10.0
     _client: httpx.AsyncClient | None = None
@@ -118,8 +120,11 @@ class AgentStick:
         d = await self._call("GET", "/playback", params={"package": package} if package else None, timeout=4)
         if not d or "state" not in d:
             return {"state": "none", "pkg": None, "position": None}
-        return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
-                "title": d.get("title")}
+        out = {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
+               "title": d.get("title")}
+        if isinstance(d.get("age_ms"), (int, float)):
+            out["age_ms"] = d["age_ms"]    # ms since the app last set its playback state (Pulse TV 0.5+)
+        return out
 
     async def foreground(self) -> str:
         d = await self._call("GET", "/foreground", timeout=4)

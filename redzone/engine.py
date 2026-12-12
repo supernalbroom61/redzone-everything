@@ -1178,7 +1178,8 @@ class Engine:
         def done(out):
             self.store.switch(ts=cmd_ts, frm=before, to_game=d.target, target=target, kind=d.kind, reason=d.reason,
                               event_ts=event_ts, cmd_ts=cmd_ts, confirmed_ts=out.confirmed_at, ok=out.ok,
-                              dry_run=out.dry_run, detail={"took": out.took, "detail": out.detail})
+                              dry_run=out.dry_run,
+                              detail={"took": out.took, "detail": out.detail, "switch_s": out.switch_s})
             if not out.ok and not out.dry_run:
                 self.decider.note_error()
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
