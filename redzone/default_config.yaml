@@ -218,6 +218,35 @@ agent:                     # the RedZone app on the stick (android/): used inste
   replay_bug: true         # "REPLAY" in the corner while a rewound play is on, gone when Pulse is back to live
   scorebug: false          # a small score strip with what's up next, always on screen
 
+multiview:                 # several games at once (see docs/MULTIVIEW.md). Off until you turn it on (phone: "Show several games at once")
+  enabled: false
+  route: auto              # auto | youtubetv (YouTube TV's own Multiview on the Fire TV stick) | samsung (the TV's Multi View, blind)
+  labels: true             # Pulse app on the stick: teams, score, situation and a RED ZONE tag on each box, and which box you hear
+  full_screen: true        # a lone scoring chance (red zone, penalty, 5-on-3) goes full screen, back to the boxes after
+  max_games: 4             # YouTube TV shows up to 4
+  min_score: 45            # a game worth a box: close, or at least this exciting (0-100)
+  close_at: 0.6            # how close counts as close (the scorer's closeness, 0-1)
+  enter_confirm_s: 20      # the reason to share the screen must hold this long first
+  exit_confirm_s: 30       # ... and the reason to stop sharing it
+  min_single_s: 60         # one game at least this long before going to Multiview
+  min_multi_s: 90          # Multiview at least this long before leaving it (crunch time leaves sooner)
+  crunch_exit_s: 15        # crunch time in a box: leave Multiview after at least this long in it
+  full_after_s: 8          # in Multiview this long before a box may go full screen
+  min_full_s: 20           # full screen at least this long
+  full_hold_s: 12          # back to the boxes this long after the scoring chance ends
+  full_min_other_s: 8      # a scoring chance in another box takes you back to the boxes after this long
+  audio_min_s: 15          # keep the box you hear at least this long ...
+  audio_margin: 10         # ... and switch only to a box this much more exciting
+  audio_threat_s: 4        # a scoring chance in another box takes the sound after this long
+  rebuild_min_s: 90        # a game in a box ended: new lineup no sooner than this into Multiview
+  max_changes_5min: 6      # Multiview on/off and full screen changes per 5 minutes, at most
+  fail_cooldown_s: 600     # couldn't open it: don't try again for this long
+  settle_s: 0.7            # wait after each press before reading the stick's screen
+  max_reads: 12            # screen reads per step of opening it
+  wake_key: ""             # a key that only shows the faded highlight (set by the field test if the first press doesn't move it)
+  samsung_keys: []         # Samsung route: remote keys that open Multi View on your TV (from scripts/multiview_test.py --samsung)
+  samsung_close_keys: []   # ... and close it (empty = the same keys)
+
 two_stick:
   enabled: true            # with two Fire OS sticks: tune the hidden one, flip the TV input at a safe moment
 

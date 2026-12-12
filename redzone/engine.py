@@ -27,6 +27,7 @@ from redzone.scoring.importance import close_late
 from redzone.control import Controller, Cue
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
+from redzone.multiview import Multiview
 from redzone.models import COLLEGE, GameState, League, Phase
 from redzone.scoring.engine import Personal, Scored, Scorer
 from redzone.sources import espn, leagues
@@ -76,6 +77,7 @@ class Engine:
         self._clip_hunts: set[str] = set()      # play ids being looked for now
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
         self.yttv = ChannelLearner(self)  # YouTube TV channel codes read off the stick (no typing)
+        self.multiview = Multiview(self)  # several games at once (opt-in: multiview.enabled)
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
         self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
@@ -864,7 +866,9 @@ class Engine:
             self._last_logged_reason = d.reason
         self._check_popins()
         self._scorebug()
-        if d.action in ("switch", "replay") and d.target:
+        if self.multiview.tick(cands):
+            pass   # several games are on screen: Multiview has the TV, the one-game switch waits
+        elif d.action in ("switch", "replay") and d.target:
             self._act(d, before, cands)
         else:
             self._preload_standby(cands)
@@ -1661,6 +1665,7 @@ class Engine:
             "suggest": self._suggest_view(),
             "queue": [self._queue_item(m) for m in sorted(dec.queue, key=lambda m: -m.value)[:10]],
             "popins": self.popins,
+            "multiview": self.multiview.view(),
             "log": self._log(),
             "server_time": time.time(),
             "delays": [{"target": t, "label": describe(t), "mu": round(x.mu, 1), "sigma": round(x.sigma, 1),

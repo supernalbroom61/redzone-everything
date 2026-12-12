@@ -33,6 +33,7 @@ class AgentStick:
     packages: dict[str, str] = field(default_factory=dict)
     perms: dict[str, bool] = field(default_factory=dict)  # accessibility / notifications / overlay
     graphics: set[str] = field(default_factory=set)        # TV graphics the app draws (bumper, replay, ...)
+    features: set[str] = field(default_factory=set)        # other things it can do ("ui": the screen with positions)
     state: str = "unknown"         # connected | offline | unauthorized | unknown
     version: str = ""              # the Pulse TV app's version (e.g. "0.5.0"), as it reports itself
     last_ok: float = 0.0
@@ -107,6 +108,7 @@ class AgentStick:
         self.version = str(d.get("agent") or self.version)
         # Agent apps from before the TV graphics don't list any: they only draw the plain banner.
         self.graphics = {str(k) for k in (d.get("graphics") or []) if isinstance(k, str)}
+        self.features = {str(k) for k in (d.get("features") or []) if isinstance(k, str)}
 
     async def identify(self) -> None:
         d = await self._call("GET", "/info", timeout=6)
@@ -191,6 +193,23 @@ class AgentStick:
         body = {"kind": kind, "seconds": seconds, **_fields(fields)}
         d = await self._call("POST", "/overlay", json=body, timeout=4)
         return bool(d and d.get("ok"))
+
+    async def multiview_labels(self, boxes: list[dict]) -> bool:
+        """Labels on each box of YouTube TV's Multiview (Pulse TV 0.6+ lists "multiview" in its graphics).
+        boxes: [{x, y, w, h (fractions of the screen), line, meta, tag, score, away, home, ..., audio}]."""
+        if "multiview" not in self.graphics:
+            return False
+        clean = [{k: v for k, v in _fields(b).items()} for b in boxes[:4] if isinstance(b, dict)]
+        d = await self._call("POST", "/overlay", json={"kind": "multiview", "seconds": 0, "boxes": clean}, timeout=4)
+        return bool(d and d.get("ok"))
+
+    async def ui_xml(self) -> str:
+        """The screen with positions, in uiautomator's shape (Pulse TV 0.6+, from its accessibility service):
+        what the screen navigators read. '' when this app can't (older app, or accessibility off)."""
+        if "ui" not in self.features:
+            return ""
+        d = await self._call("GET", "/ui", timeout=6)
+        return (d or {}).get("xml", "") if d and d.get("ok", True) else ""
 
     async def remote_events(self, since_ms: int = 0) -> tuple[int, list[dict]]:
         """Remote presses after since_ms: (the stick's clock now, [{t, key, long, captured}]).

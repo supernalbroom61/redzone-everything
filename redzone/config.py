@@ -48,6 +48,12 @@ LIMITS: dict[str, tuple[float, float]] = {
     "remote.heads_up_s": (0, 15),
     "channel_sharing.refresh_h": (1, 168),
     "agent.bumper_s": (0.5, 5),
+    "multiview": (0, 3600),
+    "multiview.max_games": (2, 4),
+    "multiview.close_at": (0, 1),
+    "multiview.min_score": (0, 100),
+    "multiview.settle_s": (0, 5),
+    "multiview.max_reads": (3, 40),
     "score": (-100, 100),
     "decider": (0, 1000),
 }
