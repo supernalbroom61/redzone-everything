@@ -4,14 +4,19 @@ The brain decides WHAT to show; the stick draws it over YouTube TV in its own ov
 screen, no second app). These functions only build the words; Controller.graphic() sends them.
 
 Graphics (POST /overlay with a "kind", see android/.../Graphics.kt):
-  bumper   lower-third card while the next game loads ("RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11")
-  live     the stream is up: the bumper hangs on a beat, then animates out; also ends a REPLAY bug
+  bumper   goes up BEFORE the switch: covers the picture while the next game loads (no black, no loading
+           screen, no "Who's watching") with the card for the game coming up ("RED ZONE · WSH 1st & Goal at
+           PHI 4 · Q4 2:11", the score in team colors)
+  live     the stream is up: the cover wipes away fast and the card stays a beat as a "next game" lower
+           third, then slides out; also ends a REPLAY bug
   replay   corner bug while a rewound play is on screen ("REPLAY · Daniels 35-yd TD to McLaurin")
   scorebug small persistent score + "next up" strip (setting agent.scorebug)
   headsup  countdown card before Auto switches ("Up next · KC @ BUF · 5")
   clear    take graphics down (what: all | replay | scorebug | bumper | headsup)
 """
 from __future__ import annotations
+
+import re
 
 from redzone.models import GRIDIRON, REGULATION, GameState, League, Phase
 
@@ -79,6 +84,26 @@ def situation(g: GameState) -> str:
     return ""
 
 
+def color(c: str | None) -> str:
+    """'#RRGGBB' from a feed's team color ('004c54' or '#004C54'); '' when it isn't one."""
+    c = (c or "").strip().lstrip("#")
+    return f"#{c.upper()}" if re.fullmatch(r"[0-9a-fA-F]{6}", c) else ""
+
+
+def teams(g: GameState | None) -> dict:
+    """Both teams for the score chips on the TV: abbreviations, scores, team colors and who has the ball.
+    Only what's known (the stick falls back to the plain score line)."""
+    if g is None or g.league == League.GOLF or not g.away.abbr or not g.home.abbr:
+        return {}
+    a, h = g.away, g.home
+    d: dict = {"away": a.abbr, "home": h.abbr, "away_color": color(a.color), "home_color": color(h.color)}
+    if a.score is not None and h.score is not None:
+        d.update(away_score=a.score, home_score=h.score)
+    if g.phase == Phase.LIVE and g.situation.possession in (a.abbr, h.abbr):
+        d["poss"] = g.situation.possession
+    return {k: v for k, v in d.items() if v not in (None, "")}
+
+
 def red_zone(g: GameState) -> bool:
     s = g.situation
     return g.league in GRIDIRON and bool(s.possession) and s.yards_to_goal is not None and s.yards_to_goal <= 20
@@ -98,7 +123,7 @@ def bumper(g: GameState | None, kind: str = "", fallback: str = "") -> dict:
     title = "REPLAY" if kind == "replay" else ("RED ZONE" if red_zone(g) else TITLES.get(kind, "LIVE"))
     sit = situation(g)
     return {"title": title, "line": _clip(sit or g.matchup), "meta": clock(g),
-            "score": score(g) if g.league != League.GOLF else _clip(g.event_name or g.home.name)}
+            "score": score(g) if g.league != League.GOLF else _clip(g.event_name or g.home.name), **teams(g)}
 
 
 def replay(label: str, g: GameState | None, why: str = "") -> dict:
@@ -109,7 +134,7 @@ def replay(label: str, g: GameState | None, why: str = "") -> dict:
 def scorebug(g: GameState | None, nxt: GameState | None = None) -> dict | None:
     if g is None or g.league == League.GOLF:
         return None
-    return {"score": score(g), "meta": clock(g), "sub": f"NEXT · {nxt.matchup}" if nxt else ""}
+    return {"score": score(g), "meta": clock(g), "sub": f"NEXT · {nxt.matchup}" if nxt else "", **teams(g)}
 
 
 def fallback_text(d: dict) -> str:

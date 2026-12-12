@@ -85,8 +85,10 @@ class GraphicsTest {
         p.apply(g("""{"kind":"scorebug","score":"WSH 24 · PHI 27","meta":"Q4 2:11","sub":"NEXT · KC @ BUF"}"""))
         now += 3_600_000
         assertEquals("NEXT · KC @ BUF", p.frame().scorebug!!.sub)
-        p.apply(g(held))                    // cuts don't touch it
-        assertNotNull(p.frame().scorebug)
+        p.apply(g(held))                    // while the cover is up the card has the score: the strip steps aside
+        assertNull(p.frame().scorebug)
+        p.apply(g("""{"kind":"live"}"""))
+        assertNotNull(p.frame().scorebug)   // ...and is back the moment the game plays
         p.apply(g("""{"kind":"clear","what":"scorebug"}"""))
         assertNull(p.frame().scorebug)
         assertNotNull(p.frame().bumper)
@@ -130,6 +132,58 @@ class GraphicsTest {
         assertEquals(listOf(192, 108, 192, 108), SafeArea.insets(3840, 2160).toList())
         assertEquals(42f, SafeArea.px(1080, 42f), 0.001f)
         assertEquals(28f, SafeArea.px(720, 42f), 0.001f)
+    }
+
+    @Test fun theCoverWipesWhenTheGamePlaysAndTheLowerThirdStaysABeat() {
+        p.apply(g("""{"kind":"bumper","title":"RED ZONE","line":"WSH 1st & Goal at PHI 4","seconds":3,"hold":true,"hold_s":45,"dim":true}"""))
+        assertTrue(p.frame().dim)            // covered from before the switch
+        now += 2_300                         // the app loads behind the cover
+        assertTrue(p.frame().dim)
+        p.apply(g("""{"kind":"live"}"""))
+        val f = p.frame()
+        assertFalse(f.dim)                   // cover gone at once (TvGraphics wipes it since the card is still up)
+        assertNotNull(f.bumper)              // the "next game" lower third
+        now += 2_999
+        assertNotNull(p.frame().bumper)
+        now += 2
+        assertTrue(p.frame().empty)          // nothing lingers
+    }
+
+    @Test fun teamsAndColorsComeThroughForTheScoreChips() {
+        val b = g("""{"kind":"bumper","line":"x","away":"WSH","home":"PHI","away_score":24,"home_score":"27",
+            "away_color":"#5A1414","home_color":"004c54","poss":"WSH"}""")
+        assertTrue(b.hasTeams)
+        assertEquals("24", b.awayScore)
+        assertEquals("27", b.homeScore)
+        assertEquals(0xFF5A1414.toInt(), b.awayColor)
+        assertEquals(0xFF004C54.toInt(), b.homeColor)
+        assertEquals("WSH", b.poss)
+        val junk = g("""{"kind":"bumper","away":"WSH","away_color":"red","home_color":"#12345"}""")
+        assertFalse(junk.hasTeams)           // no home team: the plain score line is drawn
+        assertNull(junk.awayColor)
+        assertNull(junk.homeColor)
+    }
+
+    @Test fun chipTextStaysReadableOnAnyTeamColor() {
+        assertEquals(TeamColor.WHITE, TeamColor.textOn(0xFF004C54.toInt()))     // dark green: white text
+        assertEquals(TeamColor.INK, TeamColor.textOn(0xFFFFB612.toInt()))       // gold: dark text
+        assertEquals(TeamColor.INK, TeamColor.textOn(0xFFFFFFFF.toInt()))
+        assertEquals(TeamColor.SLATE, TeamColor.chip(0xFF000000.toInt()))       // black would vanish on the card
+        assertEquals(TeamColor.SLATE, TeamColor.chip(null))
+        assertEquals(0xFF004C54.toInt(), TeamColor.chip(0xFF004C54.toInt()))
+    }
+
+    @Test fun theBrainWaitsForTheCoverOnlyOnAHeldCut() {
+        assertTrue(Cut.waitsForCover(g(held)))
+        assertFalse(Cut.waitsForCover(g("""{"kind":"bumper","seconds":1.5}""")))
+        assertFalse(Cut.waitsForCover(g("""{"kind":"live"}""")))
+        assertFalse(Cut.waitsForCover(g("""{"kind":"scorebug","score":"a"}""")))
+    }
+
+    @Test fun animationsAreBroadcastQuick() {
+        for (ms in listOf(TvGraphics.IN_MS, TvGraphics.OUT_MS, TvGraphics.COVER_IN_MS, TvGraphics.WIPE_MS, TvGraphics.FADE_MS)) {
+            assertTrue("$ms ms", ms in 250L..400L)
+        }
     }
 
     @Test fun infoListsWhatThisAppDraws() {

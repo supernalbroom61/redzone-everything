@@ -216,9 +216,9 @@ remote:                    # sharing the TV with Auto (needs the RedZone app on 
 agent:                     # the RedZone app on the stick (android/): used instead of adb when set up
   overlay: true            # draw over the video at all: fantasy banners, the heads-up and the TV graphics below
   # TV graphics (Pulse app 0.3+ on a Fire TV / Google TV stick; a Samsung TV can't draw over the video):
-  bumper: true             # lower-third card while the next game loads ("RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11")
-  bumper_s: 1.5            # how long it stays once the new game is on screen
-  dim: true                # dim the picture while the stream loads, so the cut looks intentional
+  bumper: true             # transition card up BEFORE each switch, until the new game really plays ("RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11")
+  bumper_s: 3.0            # how long the "next game" lower third stays once the new game is on screen
+  dim: true                # cover the picture while the stream loads: no black, no loading screen, no "Who's watching"
   replay_bug: true         # "REPLAY" in the corner while a rewound play is on, gone when Pulse is back to live
   scorebug: false          # a small score strip with what's up next, always on screen
 
@@ -230,7 +230,11 @@ replay:                    # catch-up replays of big plays you missed (YouTube T
   apps: [youtubetv]        # apps where rewinding live TV works
   max_age_s: 1800          # don't replay anything older than this
   urgent_s: 1200           # in its last N seconds a missed play jumps the queue and beats dull live play
-  clip_s: 15               # how long each replay plays
+  clip_s: 15               # how long each replay plays (the decider's plan; a stick replay runs lead_s..max_s below)
+  lead_s: 4                # land this many seconds before the snap (plus up to 5 more while the delay is unsure)
+  min_s: 12                # a replay plays at least this long, and at most max_s (plays close together share one)
+  max_s: 30
+  instant: false           # re-show great plays you already saw live when everything's on a break (off: never)
   seek_s: 6                # time spent rewinding to the play
   instant_window_s: 900    # when everything's on a break, re-show great plays from the last 15 min
   seek_key: KEYCODE_MEDIA_REWIND
@@ -258,6 +262,7 @@ popin:                     # a big play elsewhere while your game is in its fini
 delay:                     # seconds your screen runs behind real life, per app; "I just saw it" measures it
   default: {youtubetv: 45, prime: 40}
   sigma_default: 15
+  remember_days: 7         # each channel's measured delay is kept this long, so replays land right from the start
 
 break_lengths_s:           # typical commercial lengths used to plan catch-ups
   nfl: {timeout: 75, tv_timeout: 120, score_break: 150, end_period: 120, two_minute_warning: 150, halftime: 780}

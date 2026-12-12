@@ -20,7 +20,13 @@ class FakeDevice : Device {
     override fun foreground() = "com.amazon.firetv.youtube.tv/.Main"
     override fun screenText() = "Are you still watching? | Continue"
     override fun keys(codes: List<String>): Boolean { pressed += codes; return true }
-    override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean { seek = seconds; return true }
+    var seekPkg: String? = "unset"
+    var lived: String? = "unset"
+    override fun seekBack(seconds: Double, key: String, stepS: Double, pkg: String?): JSONObject {
+        seek = seconds; seekPkg = pkg
+        return JSONObject().put("ok", true).put("exact", true).put("moved_s", seconds)
+    }
+    override fun seekLive(pkg: String?): Boolean { lived = pkg; return pkg != null }
     var captured = false
     override fun overlay(text: String, seconds: Double, captureBack: Boolean): Boolean { captured = captureBack; banners++; return true }
     override fun remoteEvents(since: Long) = org.json.JSONArray().put(JSONObject().put("t", since + 1).put("key", "BACK"))
@@ -75,6 +81,7 @@ class RouterTest {
         assertEquals(listOf("KEYCODE_DPAD_CENTER", "KEYCODE_MEDIA_PLAY"), dev.pressed)
         router.handle(req("POST", "/seek_back", """{"seconds":99999}"""))
         assertEquals(3600.0, dev.seek, 0.0)   // clamped
+        assertNull(dev.seekPkg)                // no package: whatever plays
         assertTrue(JSONObject(router.handle(req("GET", "/screen_text")).body).getString("text").contains("still watching"))
     }
 
@@ -125,6 +132,25 @@ class RouterTest {
         assertEquals("playing", Apps.stateName(3))
         assertEquals("buffering", Apps.stateName(6))
         assertEquals("state99", Apps.stateName(99))
+    }
+
+    @Test fun seekBackTellsWhetherItWasExactAndOnlySeeksStreamingApps() {
+        val r = JSONObject(router.handle(req("POST", "/seek_back",
+            """{"seconds":42,"package":"com.amazon.firetv.youtube.tv"}""")).body)
+        assertTrue(r.getBoolean("ok"))
+        assertTrue(r.getBoolean("exact"))
+        assertEquals(42.0, r.getDouble("moved_s"), 0.0)
+        assertEquals("com.amazon.firetv.youtube.tv", dev.seekPkg)
+        assertEquals(403, router.handle(req("POST", "/seek_back", """{"seconds":5,"package":"com.android.settings"}""")).status)
+    }
+
+    @Test fun seekLiveGoesBackToTheLiveEdge() {
+        val ok = JSONObject(router.handle(req("POST", "/seek_live", """{"package":"com.amazon.firetv.youtube.tv"}""")).body)
+        assertTrue(ok.getBoolean("ok"))
+        assertEquals("com.amazon.firetv.youtube.tv", dev.lived)
+        val no = JSONObject(router.handle(req("POST", "/seek_live")).body)
+        assertFalse(no.getBoolean("ok"))     // the brain re-sends the channel instead
+        assertEquals(403, router.handle(req("POST", "/seek_live", """{"package":"com.android.settings"}""")).status)
     }
 }
 
@@ -250,5 +276,17 @@ class RemoteKeysTest {
         assertEquals(listOf("DPAD_DOWN"), keys().map { it.getString("key") })
         now += 10
         assertEquals(0, k.since(now - 1).length())
+    }
+
+    @Test fun linksGoToTheRunningAppWithoutARestart() {
+        val f = Apps.VIEW_FLAGS
+        assertTrue(f and android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)   // reuse the running player
+        assertTrue(f and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals(0, f and android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)    // never wipe the app's task
+    }
+
+    @Test fun appVersionIsTheOneTheBrainSees() {
+        assertEquals("0.5.0", BuildConfigVersion.NAME)
+        assertEquals(BuildConfig.VERSION_NAME, BuildConfigVersion.NAME)
     }
 }

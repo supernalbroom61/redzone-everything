@@ -22,8 +22,6 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.TextView
 import org.json.JSONObject
-import kotlin.math.ceil
-import kotlin.math.max
 
 /** The real stick: intents, media sessions, accessibility, and an overlay window. */
 class AndroidDevice(private val ctx: Context) : Device {
@@ -78,8 +76,8 @@ class AndroidDevice(private val ctx: Context) : Device {
 
     override fun view(url: String, pkg: String): Pair<Boolean, String> = try {
         wake()
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        live = null      // a fresh tune starts at live: forget where live was in the old stream
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(pkg).addFlags(Apps.VIEW_FLAGS)
         ctx.startActivity(i)
         true to "opened $pkg"
     } catch (e: Exception) {
@@ -106,8 +104,20 @@ class AndroidDevice(private val ctx: Context) : Device {
             .put("note", if (notificationsOn()) "" else "notification access is off")
         val st = c.playbackState
         val title = c.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
-        return JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
+        // Every text field the app publishes (artist, subtitle, media id...): the brain reads the channel and
+        // its watch code from these to learn YouTube TV channels (redzone/yttv_learn.py).
+        val meta = JSONObject()
+        try {
+            c.metadata?.let { md -> for (k in md.keySet()) md.getText(k)?.let { meta.put(k, it.toString().take(300)) } }
+        } catch (e: Exception) { /* a field that isn't text */ }
+        val out = JSONObject().put("state", Apps.stateName(st?.state ?: 0)).put("pkg", c.packageName)
             .put("position", st?.position ?: JSONObject.NULL).put("title", title ?: JSONObject.NULL)
+            .put("meta", meta)
+        // How long ago the app last set its playback state: a fresh one after a link means the new stream.
+        if (st != null && st.lastPositionUpdateTime > 0) {
+            out.put("age_ms", (SystemClock.elapsedRealtime() - st.lastPositionUpdateTime).coerceAtLeast(0L))
+        }
+        return out
     }
 
     override fun foreground(): String = ControlService.foreground
@@ -150,19 +160,44 @@ class AndroidDevice(private val ctx: Context) : Device {
         return true
     }
 
-    override fun seekBack(seconds: Double, key: String, stepS: Double): Boolean {
-        val c = pick(null)
+    /** Where live was in each app's stream, from the first rewind after a tune (see Seek.kt). */
+    @Volatile private var live: LiveMark? = null
+
+    override fun seekBack(seconds: Double, key: String, stepS: Double, pkg: String?): JSONObject {
+        val c = pick(pkg)
         val st = c?.playbackState
-        if (c != null && st != null && st.actions and PlaybackState.ACTION_SEEK_TO != 0L && st.position > 0) {
-            // Exact: seek the app's own player (live TV position = position + time since that report).
-            val now = st.position + ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
-            c.transportControls.seekTo(max(0L, now - (seconds * 1000).toLong()))
-            c.transportControls.play()
-            return true
+        val now = SystemClock.elapsedRealtime()
+        val canSeek = st != null && st.actions and PlaybackState.ACTION_SEEK_TO != 0L && st.position > 0
+        var liveMs: Long? = null
+        if (c != null && st != null && canSeek) {
+            // Just tuned, the player sits at live. Already rewound (a second replay), the mark knows where live is.
+            val mark = live?.takeIf { it.pkg == c.packageName }
+            liveMs = mark?.liveNow(now) ?: Seek.position(st.position, st.lastPositionUpdateTime, st.playbackSpeed, now)
+            if (mark == null) live = LiveMark(c.packageName, liveMs, now)
         }
-        val presses = minOf(60, ceil(seconds / stepS).toInt())
-        repeat(presses) { media(key); SystemClock.sleep(150) }
-        return media("KEYCODE_MEDIA_PLAY")
+        val plan = Seek.back(seconds, liveMs, canSeek, stepS)
+        val ok = if (plan.seekToMs != null && c != null) {
+            // Exact: the app's own player jumps straight to the play.
+            c.transportControls.seekTo(plan.seekToMs)
+            c.transportControls.play()
+            true
+        } else {
+            repeat(plan.presses) { media(key); SystemClock.sleep(150) }
+            media("KEYCODE_MEDIA_PLAY")
+        }
+        return JSONObject().put("ok", ok).put("exact", plan.exact).put("moved_s", plan.movedS)
+    }
+
+    override fun seekLive(pkg: String?): Boolean {
+        val c = pick(pkg)
+        val st = c?.playbackState
+        val mark = live
+        if (c == null || st == null || mark == null || mark.pkg != c.packageName ||
+            st.actions and PlaybackState.ACTION_SEEK_TO == 0L) return false
+        c.transportControls.seekTo(mark.liveNow(SystemClock.elapsedRealtime()))
+        c.transportControls.play()
+        live = null
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -190,7 +225,13 @@ class AndroidDevice(private val ctx: Context) : Device {
     override fun graphic(g: Graphic): Boolean {
         if (g.captureBack) ControlService.remote.captureBackUntil = System.currentTimeMillis() + (g.seconds * 1000).toLong()
         if (!overlayOn()) return false
-        main.post { graphics.show(g) }
+        val drawn = java.util.concurrent.CountDownLatch(1)
+        main.post { graphics.show(g); drawn.countDown() }
+        if (Cut.waitsForCover(g)) {
+            // Answer only once the cover is up, so the brain's channel change happens behind it.
+            drawn.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            SystemClock.sleep(TvGraphics.COVER_IN_MS)
+        }
         return true
     }
 
@@ -226,5 +267,5 @@ class AndroidDevice(private val ctx: Context) : Device {
 }
 
 object BuildConfigVersion {
-    const val NAME = "0.3.0"
+    const val NAME = "0.5.0"
 }

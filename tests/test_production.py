@@ -33,8 +33,23 @@ def run(coro):
 def test_red_zone_bumper_reads_like_a_broadcast():
     g = nfl(home="PHI", away="WSH", hs=27, as_=24, q=4, clock=131, pos="WSH", down=1, ytg=4, gtg=True)
     b = production.bumper(g, "better")
-    assert b == {"title": "RED ZONE", "line": "WSH 1st & Goal at PHI 4", "meta": "Q4 2:11", "score": "WSH 24 · PHI 27"}
+    assert b == {"title": "RED ZONE", "line": "WSH 1st & Goal at PHI 4", "meta": "Q4 2:11", "score": "WSH 24 · PHI 27",
+                 "away": "WSH", "home": "PHI", "away_score": 24, "home_score": 27, "poss": "WSH"}
     assert production.fallback_text(b) == "RED ZONE · WSH 1st & Goal at PHI 4 · Q4 2:11"
+
+
+def test_score_chips_carry_team_colors_when_the_feed_has_them():
+    g = nfl(home="PHI", away="WSH", hs=27, as_=24)
+    g.home.color, g.away.color = "004c54", "#5a1414"
+    t = production.teams(g)
+    assert t["home_color"] == "#004C54" and t["away_color"] == "#5A1414"
+    assert "poss" not in t                                  # nobody has the ball: no dot
+    g.away.color = "not a color"
+    assert "away_color" not in production.teams(g)          # junk never reaches the TV
+    assert production.color("FFF") == "" and production.color(None) == ""
+    golf = nfl()
+    golf.league = League.GOLF
+    assert production.teams(golf) == {} and production.teams(None) == {}
 
 
 def test_bumper_titles_follow_why_pulse_cut():
@@ -138,14 +153,21 @@ class FakeAgentStick:
         self.graphics = set(graphics)
         self.packages = {"youtubetv": "com.amazon.firetv.youtube.tv"}
         self.log: list = []
+        self.exact = True          # the app seeks the player itself (False: rewind presses, like adb)
+        self.last_seek: dict = {}
 
     async def graphic(self, kind, seconds=0.0, **f):
         self.log.append(("graphic", kind, seconds, f))
         return True
 
-    async def seek_back(self, seconds, key, step_s):
+    async def seek_back(self, seconds, key, step_s, package=None):
         self.log.append(("seek_back", round(seconds)))
+        self.last_seek = {"exact": self.exact, "moved_s": seconds if self.exact else -(-seconds // step_s) * step_s}
         return True
+
+    async def seek_to_live(self, package=None):
+        self.log.append(("seek_live", package))
+        return self.exact
 
     async def cec_wake(self):
         self.log.append(("cec",))
@@ -193,7 +215,27 @@ def test_bumper_covers_the_load_then_lets_go_when_the_game_plays(live):
     assert out.ok and not out.dry_run
     assert st.kinds() == ["bumper", "tune", "live"]
     _, _, secs, f = st.log[0]
-    assert secs == 1.5 and f["hold"] and f["dim"] and f["line"] == "WSH 1st & Goal at PHI 4"
+    assert secs == 3.0 and f["hold"] and f["dim"] and f["line"] == "WSH 1st & Goal at PHI 4"
+    # The switch is timed from the bumper going up to the new stream playing, and logged.
+    assert out.switch_s is not None and 0 <= out.switch_s < 1
+    assert c.switch_stats()["n"] == 1 and c.switch_stats()["last"] == out.switch_s
+
+
+def test_switch_time_is_logged_and_kept(live, caplog):
+    c, st, _ = live
+    caplog.set_level("INFO", logger="redzone.control")
+    run(c.execute("youtubetv:espn", show=SHOW))
+    run(c.execute("youtubetv:fox", show=SHOW))
+    assert c.switch_stats()["n"] == 2 and c.switch_stats()["avg"] is not None
+    assert any("bumper up -> playing in" in r.getMessage() and "youtubetv:fox" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_a_failed_switch_is_not_timed(live, monkeypatch):
+    c, st, _ = live
+    monkeypatch.setitem(ctl.TUNERS, "youtubetv", FakeTuner(ok=False))
+    out = run(c.execute("youtubetv:espn", show=SHOW))
+    assert out.switch_s is None and c.switch_stats()["n"] == 0
 
 
 def test_stick_replay_rewinds_the_live_stream_under_a_replay_bug(live):
@@ -204,10 +246,10 @@ def test_stick_replay_rewinds_the_live_stream_under_a_replay_bug(live):
     assert ("tune", "youtubetv:espn") in st.log          # the game's own channel, not a YouTube clip
     _, kind, secs, f = st.log[-1]
     assert secs == 42.0 and f["line"] == "Daniels 35-yd TD to McLaurin"
-    # Back to live afterwards: the next cut sends "live", which takes the REPLAY bug down.
+    # Back to live afterwards: the player jumps to the live edge and "live" takes the REPLAY bug down.
     st.log.clear()
     run(c.execute("youtubetv:espn", show=SHOW))
-    assert st.kinds() == ["bumper", "tune", "live"]
+    assert st.kinds() == ["seek_live", "live"]
 
 
 def test_a_failed_switch_takes_the_bumper_down(live, monkeypatch):
@@ -295,7 +337,8 @@ def test_engine_sends_a_red_zone_bumper_with_the_switch(tmp_path):
     target, back, show = sent[0]
     assert target == "youtubetv:fox" and back is None
     assert show == {"bumper": {"title": "RED ZONE", "line": "WSH 1st & Goal at PHI 4", "meta": "Q4 2:11",
-                               "score": "WSH 24 · PHI 27"}}
+                               "score": "WSH 24 · PHI 27", "away": "WSH", "home": "PHI",
+                               "away_score": 24, "home_score": 27, "poss": "WSH"}}
 
 
 def test_engine_replay_on_a_stick_rewinds_with_a_replay_bug(tmp_path):
@@ -308,7 +351,7 @@ def test_engine_replay_on_a_stick_rewinds_with_a_replay_bug(tmp_path):
     e._act(d, "g0", {"g1": type("C", (), {"target": "youtubetv:fox"})()})
     assert e._rewinds()
     target, back, show = sent[0]
-    assert target == "youtubetv:fox" and back and back > 10      # the game's own stream, rewound
+    assert target == "youtubetv:fox" and back.back_s(time.time()) > 10      # the game's own stream, rewound
     assert show["bumper"]["title"] == "REPLAY" and show["bumper"]["line"] == "Daniels 35-yd TD to McLaurin"
     assert show["replay"] == {"title": "REPLAY", "line": "Daniels 35-yd TD to McLaurin", "meta": "WSH @ PHI",
                               "sub": "go-ahead TD"}
@@ -341,7 +384,8 @@ def test_score_strip_only_when_asked_and_cleared_when_turned_off(tmp_path):
         e._scorebug()                         # unchanged: not sent again
         await asyncio.sleep(0)
         assert st.kinds() == ["scorebug"]
-        assert st.log[0][3] == {"score": "WSH 24 · PHI 27", "meta": "Q4 2:11", "sub": ""}
+        assert st.log[0][3] == {"score": "WSH 24 · PHI 27", "meta": "Q4 2:11", "sub": "", "away": "WSH",
+                                "home": "PHI", "away_score": 24, "home_score": 27, "poss": "WSH"}
         g.home.score = 34
         e._scorebug()
         await asyncio.sleep(0)

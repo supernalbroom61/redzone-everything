@@ -59,7 +59,7 @@ YTTV_PACKAGES = ["com.amazon.firetv.youtube.tv", "com.google.android.youtube.tvu
 PRIME_PACKAGES = ["com.amazon.firebat", "com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom",
                   "com.amazon.avod"]
 YOUTUBE_PACKAGES = ["com.amazon.firetv.youtube", "com.google.android.youtube.tv"]
-PEACOCK_PACKAGES = ["com.peacocktv.peacockandroid", "com.peacock.peacockfiretv"]
+PEACOCK_PACKAGES = ["com.peacock.peacockfiretv", "com.peacocktv.peacockandroid", "com.peacock.firetv"]
 PARAMOUNT_PACKAGES = ["com.cbs.ott", "com.cbs.app", "com.cbs.tve"]
 APPLETV_PACKAGES = ["com.apple.atve.amazon.appletv", "com.apple.atve.androidtv.appletv"]
 ESPN_PACKAGES = ["com.espn.gtv", "com.espn.score_center", "com.espn.androidtv", "com.espn.espnplus"]
@@ -93,6 +93,9 @@ class Stick:
     state: str = "unknown"         # connected | offline | unauthorized | unknown
     last_ok: float = 0.0
     kind: str = "adb"
+    reports_media = True           # `dumpsys media_session`: state, title and when the app last set it
+    poll_s = 0.5                   # a dumpsys takes a few hundred ms anyway
+    last_seek: dict = field(default_factory=dict)   # the last rewind: {exact, moved_s}
     _next_retry: float = 0.0
     _backoff: float = 10.0
 
@@ -172,27 +175,17 @@ class Stick:
                 hit = next((p for p in sorted(installed) if "espn" in p), None)
             if hit:
                 self.packages[role] = hit
+        from redzone.tuners.services import find_packages   # the other streaming apps (Netflix, Max, NFL+...)
+        for role, hit in find_packages(installed).items():
+            self.packages.setdefault(role, hit)
 
     # --- playback ground truth ---------------------------------------------------
 
     async def playback(self, package: str | None = None) -> dict:
-        """What the stick says is playing: {state: playing|paused|buffering|stopped|none, pkg, position}."""
-        r = await self.shell("dumpsys media_session", timeout=6)
-        best = {"state": "none", "pkg": None, "position": None}
-        block_pkg = None
-        for line in r.out.splitlines():
-            m = re.search(r"package=([\w.]+)", line)
-            if m:
-                block_pkg = m.group(1)
-            m = re.search(r"state=PlaybackState \{state=(\d+), position=(-?\d+)", line)
-            if m and (package is None or block_pkg == package):
-                code = int(m.group(1))
-                st = {3: "playing", 2: "paused", 6: "buffering", 8: "connecting", 1: "stopped", 0: "none",
-                      7: "error"}.get(code, f"state{code}")
-                best = {"state": st, "pkg": block_pkg, "position": int(m.group(2))}
-                if st == "playing":
-                    break
-        return best
+        """What the stick says is playing: {state: playing|paused|buffering|stopped|none, pkg, position},
+        plus title and age_ms (ms since the app last set its playback state) when the stick says."""
+        r = await self.shell("dumpsys media_session; echo RZ_UPTIME; cat /proc/uptime", timeout=6)
+        return parse_media_sessions(r.out, package)
 
     async def foreground(self) -> str:
         r = await self.shell("dumpsys activity activities | grep -m1 -E 'mResumedActivity|topResumedActivity'",
@@ -222,15 +215,24 @@ class Stick:
         return f"HDMI{m.group(1) or m.group(2)}"
 
     async def key(self, *codes: str) -> None:
-        for c in codes:
-            await self.shell(f"input keyevent {c}", timeout=4)
+        """Press keys in order. Several go in one adb call (one round trip), each its own `input` so the app
+        has a moment to move focus between them."""
+        if codes:
+            await self.shell("; ".join(f"input keyevent {c}" for c in codes), timeout=4 + 1.5 * len(codes))
 
-    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
+    async def seek_back(self, seconds: float, key: str, step_s: float, package: str | None = None) -> bool:
+        """Rewind live TV with the remote's rewind key, `step_s` a press. Presses round up, so it lands just
+        before the play, never after. adb can't seek a player exactly; the Pulse TV app can (agent.py)."""
         import math
-        presses = min(60, math.ceil(seconds / step_s))
-        r = await self.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20)
+        presses = min(60, math.ceil(max(0.0, seconds) / step_s))
+        r = await self.shell("; ".join([f"input keyevent {key}"] * presses), timeout=20) if presses else \
+            RunResult(True, "", 0.0)
         await self.key("KEYCODE_MEDIA_PLAY")
+        self.last_seek = {"exact": False, "moved_s": presses * step_s if r.ok else None}
         return r.ok
+
+    async def seek_to_live(self, package: str | None = None) -> bool:
+        return False   # no exact seek over adb: the caller re-sends the channel, which opens it live
 
     async def cec_wake(self) -> bool:
         r = await self.shell("cmd hdmi_control onetouchplay", timeout=5)
@@ -246,8 +248,47 @@ class Stick:
         return since_ms, []   # only the on-stick agent sees the remote
 
     async def view(self, url: str, package: str) -> RunResult:
+        """The link goes to the app that's already running (single top): it changes channel in place, with no
+        restart and no loading screen. Never force-stopped first."""
         url = url.replace("'", "")
-        return await self.shell(f"am start -W -a android.intent.action.VIEW -d '{url}' {package}", timeout=15)
+        return await self.shell(f"am start -W --activity-single-top --activity-clear-top "
+                                f"-a android.intent.action.VIEW -d '{url}' {package}", timeout=15)
+
+
+_STATES = {3: "playing", 2: "paused", 6: "buffering", 8: "connecting", 1: "stopped", 0: "none", 7: "error"}
+
+
+def parse_media_sessions(out: str, package: str | None = None) -> dict:
+    """`dumpsys media_session` (+ /proc/uptime after RZ_UPTIME) -> the best session for this package."""
+    uptime_ms = None
+    if "RZ_UPTIME" in out:
+        out, _, tail = out.partition("RZ_UPTIME")
+        m = re.search(r"(\d+(?:\.\d+)?)", tail)
+        uptime_ms = float(m.group(1)) * 1000 if m else None
+    best = {"state": "none", "pkg": None, "position": None}
+    block_pkg = None
+    titles: dict[str, str] = {}
+    for line in out.splitlines():
+        m = re.search(r"package=([\w.]+)", line)
+        if m:
+            block_pkg = m.group(1)
+        m = re.search(r"metadata:.*?description=([^,\n]*)", line)
+        if m and block_pkg and m.group(1).strip() not in ("", "null"):
+            titles.setdefault(block_pkg, m.group(1).strip())
+            if best.get("pkg") == block_pkg and not best.get("title"):
+                best["title"] = titles[block_pkg]
+        m = re.search(r"state=PlaybackState \{state=(\d+), position=(-?\d+)", line)
+        if m and (package is None or block_pkg == package):
+            if best["state"] == "playing":
+                continue      # the first playing session wins
+            code = int(m.group(1))
+            best = {"state": _STATES.get(code, f"state{code}"), "pkg": block_pkg, "position": int(m.group(2))}
+            if block_pkg in titles:
+                best["title"] = titles[block_pkg]
+            u = re.search(r"updated=(\d+)", line)
+            if u and uptime_ms is not None:
+                best["age_ms"] = max(0, int(uptime_ms - int(u.group(1))))
+    return best
 
 
 async def _adb(*args: str, timeout: float = 8.0) -> RunResult:

@@ -1,8 +1,8 @@
 /* RedZone Everything — bottom sheets (stacked, drag-to-dismiss, spring) and toasts. */
 
-import { esc, reduceMotion, SPRING } from "./rz-core.js?v=52";
-import { patch } from "./rz-dom.js?v=52";
-import { icon } from "./rz-ui.js?v=52";
+import { esc, reduceMotion, SPRING } from "./rz-core.js?v=53";
+import { patch } from "./rz-dom.js?v=53";
+import { icon } from "./rz-ui.js?v=53";
 
 const stack = [];
 const host = () => document.getElementById("sheets");

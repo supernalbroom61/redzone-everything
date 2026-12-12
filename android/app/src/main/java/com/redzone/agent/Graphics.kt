@@ -8,8 +8,10 @@ import kotlin.math.ceil
  * This file is the pure part: what each request means and what should be on screen when. TvGraphics.kt
  * draws it, in one overlay window over the streaming app (never a split screen, never a second app).
  *
- *   bumper   lower-third card while the next game loads; hold=true keeps it up (and the picture dimmed)
- *            until "live" or "replay" says the stream plays, then it stays `seconds` more and slides out
+ *   bumper   goes up BEFORE the switch. hold=true keeps it up until "live" or "replay" says the new stream
+ *            plays; with dim=true the picture is covered meanwhile (no black, no loading screen, no
+ *            "Who's watching"). Then the cover wipes away and the card stays `seconds` more as the
+ *            "next game" lower third (teams, score in team colors, down & distance), and slides out
  *   live     the stream is up: let the bumper go; also ends the REPLAY bug (back to live)
  *   replay   REPLAY bug in the corner for `seconds` while a rewound play is on
  *   scorebug small score strip + "next up" (seconds 0 = until cleared)
@@ -31,7 +33,17 @@ data class Graphic(
     val dim: Boolean = false,
     val what: String = "all",
     val captureBack: Boolean = false,
+    // Both teams, for the score chips (empty = unknown: the plain `score` line is drawn instead)
+    val away: String = "",
+    val home: String = "",
+    val awayScore: String = "",
+    val homeScore: String = "",
+    val awayColor: Int? = null,
+    val homeColor: Int? = null,
+    val poss: String = "",          // who has the ball: a gold dot by that team
 ) {
+    val hasTeams: Boolean get() = away.isNotEmpty() && home.isNotEmpty()
+
     companion object {
         /** What /info lists, so the brain knows this app can draw them (older apps list nothing). */
         val KINDS = listOf("bumper", "live", "replay", "scorebug", "headsup", "clear")
@@ -58,12 +70,17 @@ data class Graphic(
                 dim = o.optBoolean("dim", false),
                 what = if (what in CLEARS) what else "all",
                 captureBack = o.optBoolean("capture_back", false),
+                away = s("away").take(5), home = s("home").take(5),
+                awayScore = s("away_score").take(4), homeScore = s("home_score").take(4),
+                awayColor = TeamColor.parse(o.optString("away_color")),
+                homeColor = TeamColor.parse(o.optString("home_color")),
+                poss = s("poss").take(5),
             )
         }
     }
 }
 
-/** What's on screen right now. */
+/** What's on screen right now. dim = the cover over the picture while the next stream loads. */
 data class Frame(
     val bumper: Graphic? = null,
     val dim: Boolean = false,
@@ -136,7 +153,9 @@ class Program(private val clock: () -> Long) {
         if (scorebug?.let { now >= it.until } == true) scorebug = null
         if (headsup?.let { now >= it.until } == true) headsup = null
         val h = headsup
-        return Frame(bumper?.g, now < dimUntil, replay?.g, scorebug?.g, h?.g,
+        val cover = now < dimUntil
+        // While the cover is up the bumper card has the score: the strip steps aside and comes back after.
+        return Frame(bumper?.g, cover, replay?.g, if (cover) null else scorebug?.g, h?.g,
             if (h != null) ceil((h.until - now) / 1000.0).toInt() else 0)
     }
 
@@ -151,6 +170,31 @@ class Program(private val clock: () -> Long) {
     }
 }
 
+/** Team colors from the brain ("#004C54"), and what reads well on them. */
+object TeamColor {
+    private val HEX = Regex("[0-9a-fA-F]{6}")
+    const val WHITE = 0xFFFFFFFF.toInt()
+    const val INK = 0xFF0B0B0D.toInt()
+    const val SLATE = 0xFF2C2C33.toInt()
+
+    fun parse(s: String?): Int? {
+        val c = s?.trim()?.removePrefix("#") ?: return null
+        return if (HEX.matches(c)) (0xFF000000L or c.toLong(16)).toInt() else null
+    }
+
+    /** Relative luminance, 0 (black) to 1 (white). */
+    fun luminance(c: Int): Double {
+        fun ch(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch((c shr 16) and 0xFF) + 0.7152 * ch((c shr 8) and 0xFF) + 0.0722 * ch(c and 0xFF)
+    }
+
+    /** Dark text on light team colors, white on the rest. */
+    fun textOn(bg: Int): Int = if (luminance(bg) > 0.4) INK else WHITE
+
+    /** The chip's color: the team's, unless it would vanish into the black card (then slate). */
+    fun chip(c: Int?): Int = if (c == null || luminance(c) < 0.012) SLATE else c
+}
+
 /** TV-safe margins: keep graphics 5% in from every edge (overscan on older TVs). */
 object SafeArea {
     const val FRACTION = 0.05
@@ -162,4 +206,10 @@ object SafeArea {
 
     /** Pixel size for a size designed at 1080p, so the graphics look the same at 720p and 4K. */
     fun px(height: Int, at1080: Float): Float = at1080 * height / 1080f
+}
+
+/** The switch, as the stick sees it. */
+object Cut {
+    /** A held, covering bumper: answer the brain only once the cover is up, so the cut happens behind it. */
+    fun waitsForCover(g: Graphic): Boolean = g.kind == Kind.BUMPER && g.hold && g.dim
 }

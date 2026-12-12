@@ -24,7 +24,7 @@ from redzone.config import Config
 from redzone.sharing import ChannelSharing
 from redzone.highlights import HighlightFinder
 from redzone.scoring.importance import close_late
-from redzone.control import Controller
+from redzone.control import Controller, Cue
 from redzone.decider.decider import REDZONE, Candidate, Decider, FocusMode, Missed
 from redzone.decider.screen import PLAY_LEN_S, DelayBook, leave_gate
 from redzone.models import COLLEGE, GameState, League, Phase
@@ -37,6 +37,7 @@ from redzone.sources.merge import Merger
 from redzone.recorder import Recorder
 from redzone.store import Store
 from redzone.tvwatch import TvWatch
+from redzone.yttv_learn import ChannelLearner
 
 log = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
@@ -61,6 +62,7 @@ class Engine:
         self.merger = feed.merger if feed else Merger()
         self.scorer = Scorer(self.cfg)
         self.delays = DelayBook(self.cfg.get("delay.default"), self.cfg.get("delay.sigma_default"))
+        self._restore_delays()
         self.decider = Decider(self.cfg, self.delays)
         self.control = Controller(self.cfg, self.channels, devices_path=home / "devices.json" if home else None)
         self.sharing = ChannelSharing(self.cfg, self.channels)   # channel codes that link themselves
@@ -73,6 +75,7 @@ class Engine:
         self._clips: dict[str, object] = {}     # play id -> its found highlight clip (TVs that can't rewind)
         self._clip_hunts: set[str] = set()      # play ids being looked for now
         self.tv = TvWatch(self)          # sharing the TV: back off when you use it, remote shortcuts, heads-up
+        self.yttv = ChannelLearner(self)  # YouTube TV channel codes read off the stick (no typing)
         self.extra_hot = lambda: set()   # feed engine: games some subscriber is watching (poll them fast)
         self.extra_college = lambda: set()   # feed engine: college teams some subscriber follows
         self.golf = feed.golf if feed is not None else golfsrc.GolfTracker()
@@ -1170,15 +1173,17 @@ class Engine:
         target = cands[d.target].target if d.target in cands else self.decider.target_of(d.target)
         back = None
         if d.action == "replay" and d.replay:
-            delay = self.delays.get(target or "unknown")
-            back = d.replay.back_s(time.time(), delay.mu, PLAY_LEN_S.get(self.merger.games[d.target].league, 8))
+            back = self._replay_cue(d.replay, target)
         cmd_ts = time.time()
         event_ts = d.replay.t if d.replay else None
 
         def done(out):
+            if d.action == "replay" and d.replay:
+                self._replay_landed(d.replay, out)
             self.store.switch(ts=cmd_ts, frm=before, to_game=d.target, target=target, kind=d.kind, reason=d.reason,
                               event_ts=event_ts, cmd_ts=cmd_ts, confirmed_ts=out.confirmed_at, ok=out.ok,
-                              dry_run=out.dry_run, detail={"took": out.took, "detail": out.detail})
+                              dry_run=out.dry_run,
+                              detail={"took": out.took, "detail": out.detail, "switch_s": out.switch_s})
             if not out.ok and not out.dry_run:
                 self.decider.note_error()
                 self.toast(f"Couldn't switch: {out.detail[:80]}", "error")
@@ -1189,6 +1194,55 @@ class Engine:
                                 game=self.merger.games.get(d.target))
         if not self.tv.hold(d.target, before, go):
             go()
+
+    def _restore_delays(self) -> None:
+        """Each channel's delay from earlier nights ("I just saw it" taps, the mic): replays land right from
+        the first one instead of on the app's guess."""
+        days = float(self.cfg.get("delay.remember_days", 7) or 0)
+        if days <= 0:
+            return
+        try:
+            self.delays.restore(self.store.calibrations(time.time() - days * 86400))
+        except Exception:     # an old or broken database never stops Pulse from starting
+            log.exception("couldn't load earlier delay measurements")
+
+    def _replay_cue(self, m: Missed, target: str | None) -> Cue:
+        """Where a replay lands and how long it runs: from a few seconds before the snap (more when we're unsure
+        of this channel's delay) to a beat after the play, capped at replay.max_s. Other missed plays of the same
+        game that fit in that stretch ride along, so they're never replayed again one by one (no ping-pong)."""
+        dec = self.decider
+        now = time.time()
+        g = self.merger.games.get(m.game_id)
+        play_len = PLAY_LEN_S.get(g.league, 8.0) if g else 8.0
+        delay = self.delays.get(target or "unknown")
+        lead = float(self.cfg.get("replay.lead_s", 4)) + min(delay.current_sigma(now), 5.0)
+        tail = 3.0
+        cap = float(self.cfg.get("replay.max_s", 30))
+        group = [m]
+        same = [q for q in dec.queue if q is not m and q.game_id == m.game_id and not q.replayed]
+        for q in sorted(same, key=lambda q: abs(q.t - m.t)):
+            lo, hi = min(x.t for x in group + [q]), max(x.t for x in group + [q])
+            if hi - lo + lead + play_len + tail <= cap:
+                group.append(q)
+        for q in group[1:]:
+            q.replayed = True
+            if q in dec.queue:
+                dec.queue.remove(q)
+            dec.done_replays.append(q)
+        lo, hi = min(x.t for x in group), max(x.t for x in group)
+        length = min(cap, max(float(self.cfg.get("replay.min_s", 12)), hi - lo + lead + play_len + tail))
+        return Cue(start=lo - play_len - lead, delay=delay.mu, length=length)
+
+    def _replay_landed(self, m: Missed, out) -> None:
+        """The stick says where the replay really landed: it ends exactly when the replayed play has run, then
+        Pulse goes back to live. A replay that never started ends now instead of holding the TV."""
+        dec = self.decider
+        if dec.replaying is not m or out.dry_run:
+            return
+        if not out.ok:
+            dec.replay_until = time.time()
+        elif out.replay_s and out.confirmed_at:
+            dec.replay_until = out.confirmed_at + out.replay_s
 
     def _show(self, gid: str | None, kind: str = "", replay: Missed | None = None) -> dict | None:
         """The TV graphics for a cut to this game (a stick with the Pulse app only; see redzone/production.py):
@@ -1464,9 +1518,13 @@ class Engine:
             return
         self.highlight_now = None
         if replay:
-            d = self.delays.get(target or "unknown")
-            back = replay.back_s(time.time(), d.mu, PLAY_LEN_S.get(self.merger.games[gid].league, 8))
-        self.control.submit(target, back, lambda out: self.broadcast(),
+            back = self._replay_cue(replay, target)
+
+        def done(out):
+            if replay:
+                self._replay_landed(replay, out)
+            self.broadcast()
+        self.control.submit(target, back, done,
                             show=self._show(gid, "replay" if replay else "user", replay), game=self.merger.games.get(gid))
 
     def _calibrate(self) -> tuple[bool, str]:
@@ -1838,6 +1896,8 @@ class Engine:
         return {"channels": chs, "overrides": self.channels.overrides,
                 "sharing": {"on": self.sharing.enabled, "connected": self.sharing.active},
                 "prime": {"tonight": prime[:6], "bare": self.channels.prime_bare},
+                "learn": {**self.yttv.view(), "stick": self.control.main is not None
+                          and getattr(self.control.main, "kind", "") in ("adb", "agent", "relay")},
                 "other_tonight": {k: v[:6] for k, v in tonight.items()
                                   if k not in keys and k not in ("prime", "leaguepass", "monumental")}}
 

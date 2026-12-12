@@ -1,10 +1,10 @@
-/* Pulse — YouTube TV channels: what tonight's games need, grab every link at once from a computer,
+/* Pulse — YouTube TV channels: learn them all from the stick, what tonight's games need, grab every link at once from a computer,
    add a channel that isn't listed; and the phone remote (to pick the game inside Prime Video). */
 
-import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=52";
-import { icon, sec } from "./rz-ui.js?v=52";
-import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=52";
-import { api } from "./rz-api.js?v=52";
+import { app, ACTIONS, hooks, Q, attr, esc, arr, get, vibrate } from "./rz-core.js?v=53";
+import { icon, sec } from "./rz-ui.js?v=53";
+import { openSheet, sheetById, closeSheet, toast } from "./rz-sheet.js?v=53";
+import { api } from "./rz-api.js?v=53";
 
 const ui = app.ui;
 const PRIME_KEYS = ["prime", "leaguepass", "monumental"];
@@ -22,6 +22,51 @@ function grabberCode(origin) {
   const fn = `(()=>{const S=new Map();document.querySelectorAll('a[href*="/watch/"]').forEach(a=>{const m=(a.getAttribute('href')||'').match(/\\/watch\\/([A-Za-z0-9_-]{11})/);if(!m)return;const bits=[a.getAttribute('aria-label')||'',a.title||''];let e=a;for(let i=0;i<7&&e;i++){if(e.querySelectorAll){e.querySelectorAll('img[alt]').forEach(im=>bits.push(im.alt));}if(e!==a&&e.getAttribute&&e.getAttribute('aria-label'))bits.push(e.getAttribute('aria-label'));if(bits.join('').length>3&&i>1)break;e=e.parentElement}bits.push((a.innerText||'').slice(0,80));const t=bits.filter(Boolean).join(' · ').slice(0,280);if(!S.has(m[1]))S.set(m[1],t)});if(!S.size){alert('Pulse: no channel links here. Open tv.youtube.com, click LIVE, let the guide load, then click this again.');return}const d=[...S].map(([c,t])=>({c,t}));window.open('${origin}/?yttv='+encodeURIComponent(JSON.stringify(d))+'#settings','_blank')})()`;
   return "javascript:" + encodeURIComponent(fn).replace(/%3D/g, "=").replace(/%2C/g, ",").replace(/%3A/g, ":").replace(/%2F/g, "/");
 }
+
+/* ------------------------------------------------------------------ learn from the stick */
+// One tap: Pulse walks YouTube TV's Live guide on the Fire TV stick and reads every channel's code itself.
+// While it runs, the phone re-reads the progress every few seconds.
+let learnTimer = null;
+function pollLearn(running) {
+  if (running && !learnTimer) learnTimer = setInterval(refreshChannels, 3000);
+  if (!running && learnTimer) { clearInterval(learnTimer); learnTimer = null; }
+}
+
+function learnBlock(L) {
+  pollLearn(!!L.running);
+  if (!L.stick && !L.running) return "";
+  const got = arr(L.learned);
+  const last = L.last || {};
+  if (L.running) {
+    return `<div class="chan-learn" data-key="learn"><div class="chan-top"><span class="chan-ic on">${icon("wand")}</span>
+      <span class="grow" style="min-width:0"><b style="display:block">Learning your channels on the TV…</b>
+      <span class="chan-games">${esc(L.message || "")}${got.length ? ` · ${got.length} learned` : ""}</span></span>
+      <button class="btn btn--sm btn--ghost" data-act="chan-learn-stop">Stop</button></div>
+      <p class="chan-note">The TV flips through YouTube TV's channels for a few minutes. Auto waits until it's done.</p></div>`;
+  }
+  return `<div class="chan-learn" data-key="learn"><div class="chan-top"><span class="chan-ic">${icon("wand")}</span>
+      <span class="grow" style="min-width:0"><b style="display:block">Learn my channels</b>
+      <span class="chan-games">${last.at ? esc(last.message || "") : "Reads every channel from YouTube TV on your stick. No typing."}</span></span>
+      <button class="btn btn--sm btn--primary" data-act="chan-learn">${last.at ? "Again" : "Start"}</button></div>
+      <p class="chan-note">Takes a few minutes and the TV flips channels while it works, so start it when no one's watching.</p></div>`;
+}
+
+ACTIONS["chan-learn"] = async (el) => {
+  el.setAttribute("aria-busy", "true");
+  try {
+    const r = await api("/api/channels/learn", { body: {} });
+    toast((r && r.message) || "Started", r && r.ok === false ? "warn" : "ok");
+    await refreshChannels();
+  } catch (e) { toast(e.message, "error"); }
+  finally { el.removeAttribute("aria-busy"); }
+};
+ACTIONS["chan-learn-stop"] = async () => {
+  try {
+    const r = await api("/api/channels/learn", { body: { stop: true } });
+    toast((r && r.message) || "Stopping", "ok");
+    await refreshChannels();
+  } catch (e) { toast(e.message, "error"); }
+};
 
 /* ------------------------------------------------------------------ settings card */
 // A channel is linked by you (you pasted its link), or automatically: from the shared table other Pulse
@@ -79,7 +124,7 @@ export function channelsCard() {
       ${showAll ? `<div class="chan-list">${list.map((c) => row(c)).join("")}</div>` : ""}`;
 
   return `${sec("Channels", { key: "s-ch", aside: chs.length ? `${linked} linked` : "" })}<div class="card card-pad" data-key="channels">
-    ${need}
+    ${learnBlock(C.learn || {})}${need}
     <p class="chan-note" style="margin-top:12px">Most channels link themselves. Only add a link if one says <b>Needs link</b> or shows the wrong channel.</p>
     <div class="howto" style="margin-top:12px"><b>${icon("info", "ico--sm")}One channel by hand</b><ol><li>On the PC, open tv.youtube.com → Live.</li><li>Right-click the channel → Copy link.</li><li>Tap <b>Add link</b> next to it here and paste.</li></ol></div>
     ${all}${add}</div>`;

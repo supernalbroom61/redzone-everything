@@ -34,9 +34,13 @@ class AgentStick:
     perms: dict[str, bool] = field(default_factory=dict)  # accessibility / notifications / overlay
     graphics: set[str] = field(default_factory=set)        # TV graphics the app draws (bumper, replay, ...)
     state: str = "unknown"         # connected | offline | unauthorized | unknown
+    version: str = ""              # the Pulse TV app's version (e.g. "0.5.0"), as it reports itself
     last_ok: float = 0.0
     kind: str = "agent"
     can_rewind: bool = True        # replays rewind the game's own live stream (never the YouTube app)
+    reports_media = True           # playback comes from the stick's media sessions (title, state age)
+    poll_s = 0.3                   # a playback check is one quick local request: look often, cut sooner
+    last_seek: dict = field(default_factory=dict)   # the last rewind: {exact, moved_s} (see seek_back)
     _next_retry: float = 0.0
     _backoff: float = 10.0
     _client: httpx.AsyncClient | None = None
@@ -100,6 +104,7 @@ class AgentStick:
         self.name, self.os = known if known else (d.get("name") or self.model, d.get("os") or "")
         self.packages = {k: v for k, v in (d.get("packages") or {}).items() if v} or self.packages
         self.perms = d.get("perms") or {}
+        self.version = str(d.get("agent") or self.version)
         # Agent apps from before the TV graphics don't list any: they only draw the plain banner.
         self.graphics = {str(k) for k in (d.get("graphics") or []) if isinstance(k, str)}
 
@@ -118,8 +123,11 @@ class AgentStick:
         d = await self._call("GET", "/playback", params={"package": package} if package else None, timeout=4)
         if not d or "state" not in d:
             return {"state": "none", "pkg": None, "position": None}
-        return {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
-                "title": d.get("title")}
+        out = {"state": d.get("state", "none"), "pkg": d.get("pkg"), "position": d.get("position"),
+               "title": d.get("title"), "meta": d.get("meta") if isinstance(d.get("meta"), dict) else {}}
+        if isinstance(d.get("age_ms"), (int, float)):
+            out["age_ms"] = d["age_ms"]    # ms since the app last set its playback state (Pulse TV 0.5+)
+        return out
 
     async def foreground(self) -> str:
         d = await self._call("GET", "/foreground", timeout=4)
@@ -141,10 +149,24 @@ class AgentStick:
         d = await self._call("POST", "/view", json={"url": url, "package": package}, timeout=15)
         return RunResult(bool(d and d.get("ok")), (d or {}).get("out", "agent unreachable"), time.monotonic() - t0)
 
-    async def seek_back(self, seconds: float, key: str, step_s: float) -> bool:
-        """Rewind live TV: the agent seeks the app's own media session (exact), else presses rewind."""
-        d = await self._call("POST", "/seek_back", json={"seconds": seconds, "key": key, "step_s": step_s},
-                             timeout=20)
+    async def seek_back(self, seconds: float, key: str, step_s: float, package: str | None = None) -> bool:
+        """Rewind live TV to `seconds` before the live edge: the app seeks the streaming app's own player
+        (exact), else presses rewind. last_seek says which, and how far it really went."""
+        body = {"seconds": seconds, "key": key, "step_s": step_s}
+        if package:
+            body["package"] = package
+        d = await self._call("POST", "/seek_back", json=body, timeout=20)
+        ok = bool(d and d.get("ok"))
+        moved = (d or {}).get("moved_s")
+        # Apps from before exact seeking only say ok: how far they went isn't known.
+        self.last_seek = {"exact": bool((d or {}).get("exact")),
+                          "moved_s": float(moved) if ok and isinstance(moved, (int, float)) else None}
+        return ok
+
+    async def seek_to_live(self, package: str | None = None) -> bool:
+        """After a replay: jump the player back to the live edge. False = it can't (an older app, or no
+        media session), so the caller re-sends the channel instead."""
+        d = await self._call("POST", "/seek_live", json={"package": package} if package else {}, timeout=8)
         return bool(d and d.get("ok"))
 
     async def cec_wake(self) -> bool:

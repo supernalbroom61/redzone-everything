@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -27,7 +28,8 @@ from redzone.channels import ChannelMap
 from redzone.tuners.adb import Stick, adb_available
 from redzone.tuners.agent import AgentStick
 from redzone.tuners.samsung import SamsungStick
-from redzone.tuners.tuners import TUNERS, TuneResult
+from redzone.tuners.services import SERVICES
+from redzone.tuners.tuners import TUNERS, NavTuner, TuneResult
 from redzone.tv import SamsungTV
 
 log = logging.getLogger(__name__)
@@ -51,6 +53,24 @@ class Outcome:
     detail: str
     dry_run: bool
     confirmed_at: float | None = None
+    switch_s: float | None = None   # bumper up -> new stream playing (what the viewer waited), when measured
+    replay_s: float | None = None    # a replay: how long it plays from confirmed_at (None = not known)
+
+
+@dataclass
+class Cue:
+    """A replay: which moment of the game to land on, and for how long.
+
+    The rewind is worked out at the moment it happens, not when the switch was decided: the live edge keeps
+    moving while the channel loads, so a fixed number of seconds would land a whole tune late (3 s on a stick,
+    15 s or more on a Samsung) and miss the snap."""
+    start: float      # the real-world time to land on: the play's start minus a few seconds' lead
+    delay: float      # how far this channel's picture runs behind real life (the delay book)
+    length: float     # seconds to play from there: the lead, the play itself and a beat after it
+
+    def back_s(self, now: float) -> float:
+        """How far behind the live edge (which shows real time now - delay) that moment is."""
+        return max(0.0, (now - self.delay) - self.start)
 
 
 class Controller:
@@ -82,6 +102,10 @@ class Controller:
         self.busy_until = 0.0                    # tuning, or just finished: the stick's screen is ours to move
         self.note = ""
         self._held = None                        # the stick holding a bumper up while its stream loads
+        self._cut_t0: float | None = None        # when the bumper went up for the switch in progress
+        self.switch_times: deque[float] = deque(maxlen=30)   # recent bumper-up -> playing times (seconds)
+        self.replay_on: tuple[str, str | None] | None = None   # (target, game) the TV shows rewound right now
+        self._replay_s: float | None = None      # the last rewind: how long that replay plays from when it landed
 
     # --- devices -----------------------------------------------------------------
 
@@ -127,6 +151,10 @@ class Controller:
         self.channels.prime_bare = any((getattr(s, "kind", "") == "samsung"
                                         and str(s.deeplink.get("prime", "")).startswith("none"))
                                        or getattr(s, "kind", "") == "adb" for s in self.sticks)
+        # The same goes for the other streaming apps on a stick that can read its screen (over adb, or the
+        # Pulse TV app with ADB debugging on): Peacock, Paramount+, ESPN, NFL+, HBO Max, Fox One, Netflix...
+        self.channels.nav_apps = {role for s in self.sticks if getattr(s, "kind", "") in ("adb", "agent")
+                                  for role in (s.packages or {}) if role in SERVICES and role != "prime"}
 
     async def start(self) -> None:
         self.adb_ok = await adb_available()
@@ -256,37 +284,60 @@ class Controller:
 
     @staticmethod
     def _gid(target: str | None, game) -> str | None:
-        """Which game a linkless Prime target is for (None for every other target: the target says it all)."""
-        if game is None or not target or not target.startswith("prime:") or target.startswith("prime:amzn1."):
+        """Which game a linkless target is for ("prime:prime", "peacock:find": the same words for every game).
+        None for every other target: the target says it all."""
+        if game is None or not target:
             return None
-        return getattr(game, "game_id", None)
+        app, _, ref = target.partition(":")
+        if app == "prime" and not ref.startswith("amzn1."):
+            return getattr(game, "game_id", None)
+        if app in SERVICES and app != "prime" and ref in ("", "find"):
+            return getattr(game, "game_id", None)
+        return None
 
     async def _tune(self, stick: Stick, target: str, replay_back_s: float | None, game=None) -> TuneResult:
         app, ref = self._ref(target)
         tuner = TUNERS.get(app)
         if tuner is None or not ref:
             return TuneResult(False, target, 0.0, [], "channel link not set up yet" if tuner else f"no tuner for {app}")
-        if app == "prime" and game is not None:
+        gid = getattr(game, "game_id", None) if game is not None else None
+        if gid and ref == "find":
+            ref = self.channels.game_links.get(gid, {}).get(app) or ref    # the link that played last time
+        if game is not None and (app == "prime" or isinstance(tuner, NavTuner)):
             res = await tuner.tune(stick, ref, target, game=game)
         else:
             res = await tuner.tune(stick, ref, target)
-        if res.ok and app == "prime" and game is not None and getattr(res, "gti", ""):
+        if res.ok and app == "prime" and gid and getattr(res, "gti", ""):
             # Found on screen and the stick showed its link: next time, open it straight away.
-            gid = getattr(game, "game_id", None)
-            if gid and self.channels.prime_gti.get(gid) != res.gti:
+            if self.channels.prime_gti.get(gid) != res.gti:
                 self.channels.prime_gti[gid] = res.gti
                 self.channels.save()
+        elif res.ok and app != "prime" and gid and getattr(res, "link", ""):
+            try:      # the link that played this game: the next switch to it is direct
+                if self.channels.learn_link(gid, app, res.link):
+                    self.channels.save()
+            except Exception:
+                log.exception("couldn't save the game's link")
         if res.ok:
             self._learn(stick, app, res.took)
             if app == "youtubetv":
                 self._learn_code(target, ref)
+        self._replay_s = None
         if res.ok and replay_back_s:
-            await self._rewind(stick, replay_back_s)
+            self._replay_s = await self._rewind(stick, replay_back_s, stick.packages.get(app))
         return res
 
-    async def _rewind(self, stick: Stick, back_s: float) -> None:
-        await stick.seek_back(back_s, self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND"),
-                              float(self.cfg.get("replay.seek_step_s", 10)))
+    async def _rewind(self, stick: Stick, back: "float | Cue", package: str | None = None) -> float | None:
+        """Jump back to the play. Returns how long the replay should play from now: the cue's length, moved by
+        however far the rewind really went past (rewind presses round up) or short of the play."""
+        want = back.back_s(time.time()) if isinstance(back, Cue) else float(back)
+        ok = await stick.seek_back(want, self.cfg.get("replay.seek_key", "KEYCODE_MEDIA_REWIND"),
+                                   float(self.cfg.get("replay.seek_step_s", 10)), package=package)
+        if not isinstance(back, Cue):
+            return None
+        moved = (getattr(stick, "last_seek", None) or {}).get("moved_s") if ok else None
+        extra = float(moved) - want if isinstance(moved, (int, float)) else 0.0
+        return max(4.0, back.length + extra)
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
                       may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None) -> Outcome:
@@ -298,6 +349,10 @@ class Controller:
                    self.blocked_note if not self.allowed() else "no stick connected")
             self.on_target, self.on_game = target, self._gid(target, game)
             return Outcome(True, target, 0.0, why, True, time.time())
+        if replay_back_s is None and self.replay_on is not None and self.replay_on == (target, self._gid(target, game)):
+            out = await self._back_to_live(target, t0, show)
+            if out is not None:
+                return out
         if self.two_stick:
             out = await self._execute_two(target, replay_back_s, may_cut, t0, show, game)
             if out is not None:
@@ -315,20 +370,45 @@ class Controller:
             await self._cut_failed(st, show)
             self._blackout_check(target, res)
             return Outcome(False, target, time.time() - t0, res.error + " | " + "; ".join(res.steps[-3:]), False)
-        await self._cut_landed(st, show, replay_back_s)
+        sw = await self._cut_landed(st, show, replay_back_s, target, res.how)
         self.on_target = None if replay_back_s else target
         self.on_game = gid
-        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time())
+        self.replay_on = (target, gid) if replay_back_s else None
+        return Outcome(True, target, time.time() - t0, "; ".join(res.steps[-2:]), False, time.time(), sw,
+                       replay_s=self._replay_s if replay_back_s else None)
+
+    async def _back_to_live(self, target: str, t0: float, show: dict | None) -> Outcome | None:
+        """A replay just ended and we're staying on that game: jump its player to the live edge (about a second
+        on a stick with the Pulse app) instead of re-opening the channel. None = can't here: re-open it."""
+        st = self.main
+        on, self.replay_on = self.replay_on, None
+        seek = getattr(st, "seek_to_live", None)
+        if st is None or seek is None:
+            return None
+        try:
+            ok = await seek(st.packages.get(target.partition(":")[0]))
+        except Exception as e:     # never let a seek get in the way of getting back to live
+            log.debug("seek to live failed: %s", e)
+            ok = False
+        if not ok:
+            return None
+        if show:
+            await self._cut_landed(st, show, None)    # "live": the REPLAY bug comes down
+        else:
+            await self._graphic(st, "live")
+        self.on_target, self.on_game = on
+        return Outcome(True, target, time.time() - t0, "back to live (jumped to the live edge)", False, time.time())
 
     async def _execute_two(self, target, replay_back_s, may_cut, t0, show=None, game=None) -> Outcome | None:
         hid = self.hidden
         if hid is None:
             return None
         gid = self._gid(target, game)
-        if not (self.hidden_target == target and self.hidden_game == gid and self.hidden_ready
-                and replay_back_s is None):
+        # A replay rewinds only once it's on screen (below): rewound while hidden, the play would run unseen
+        # during the wait for a safe cut. So a hidden stick already on that game serves a replay too.
+        if not (self.hidden_target == target and self.hidden_game == gid and self.hidden_ready):
             self.hidden_target, self.hidden_game, self.hidden_ready = target, gid, False
-            res = await self._tune(hid, target, replay_back_s, game)
+            res = await self._tune(hid, target, None, game)
             if not res.ok:
                 self._blackout_check(target, res)
                 return Outcome(False, target, time.time() - t0, res.error, False)
@@ -349,7 +429,11 @@ class Controller:
             self.note = f"Two-stick mode off: couldn't switch TV input ({self.tv.last_error or 'unknown'})"
             log.warning(self.note)
             return None  # fall back to single-stick for this command
-        await self._cut_landed(hid, show, replay_back_s)
+        self._replay_s = None
+        if replay_back_s:
+            self._replay_s = await self._rewind(hid, replay_back_s, hid.packages.get(target.partition(":")[0]))
+        sw = await self._cut_landed(hid, show, replay_back_s, target, "flipped")
+        self.replay_on = (target, gid) if replay_back_s else None
         if show and old is not None and old is not hid:
             await self._graphic(old, "clear", what="all")   # it goes on standby: nothing left over for next time
         old_target, old_game = self.on_target, self.on_game
@@ -357,7 +441,8 @@ class Controller:
         self.on_target = None if replay_back_s else target
         self.on_game = gid
         self.hidden_target, self.hidden_game, self.hidden_ready = old_target, old_game, old_target is not None
-        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time())
+        return Outcome(True, target, time.time() - t0, f"flipped to {self.hdmi.get(hid.host)}", False, time.time(), sw,
+                       replay_s=self._replay_s if replay_back_s else None)
 
     async def _flip_to(self, stick: Stick) -> bool:
         """Make the TV show this stick. CEC one-touch-play from the stick first (no tokens needed),
@@ -390,29 +475,51 @@ class Controller:
         asyncio.get_running_loop().create_task(self._graphic(st, kind, seconds, **fields))
 
     async def _show_cut(self, st, show: dict | None) -> None:
-        """The bumper goes up as the switch starts and stays (dimming the picture) until the new stream plays."""
+        """The bumper goes up BEFORE the switch and stays (covering the picture: no black, no loading screen, no
+        "Who's watching") until the new stream plays. The switch time is measured from here."""
+        self._cut_t0 = time.monotonic()
         b = (show or {}).get("bumper")
         if not b or not self.graphics_on(st):
             return
-        if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 1.5)), hold=True,
+        if await self._graphic(st, "bumper", float(self.cfg.get("agent.bumper_s", 3.0)), hold=True,
                                hold_s=45, dim=bool(self.cfg.get("agent.dim", True)), **b):
             self._held = st
 
-    async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None) -> None:
-        """The stream is up (and rewound, for a replay): let the bumper go, put the REPLAY bug up or take it down."""
+    async def _cut_landed(self, st, show: dict | None, replay_back_s: float | None, target: str = "",
+                          how: str = "") -> float | None:
+        """The stream is up (and rewound, for a replay): the cover wipes away, the "next game" lower third stays
+        a beat, and the REPLAY bug goes up or comes down. Returns the switch time (bumper up -> playing)."""
+        sw = None
+        if self._cut_t0 is not None:
+            sw = round(time.monotonic() - self._cut_t0, 2)
+            self._cut_t0 = None
+            self.switch_times.append(sw)
+            log.info("switch to %s: bumper up -> playing in %.2fs (%s)", target or "?", sw, how or "confirmed")
         if not show or not self.graphics_on(st):
-            return
+            return sw
         self._held = None
         r = show.get("replay")
         if replay_back_s and r:
-            await self._graphic(st, "replay", float(show.get("replay_s") or 30), **r)
+            # Exactly as long as the replay plays (a beat more, so it never drops off before the cut back to live,
+            # which takes it down); the engine's own guess only when the length isn't known.
+            secs = self._replay_s + 3 if isinstance(replay_back_s, Cue) and self._replay_s else show.get("replay_s")
+            await self._graphic(st, "replay", float(secs or 30), **r)
         else:
             await self._graphic(st, "live")      # also ends any REPLAY bug: we're back to live
+        return sw
 
     async def _cut_failed(self, st, show: dict | None) -> None:
+        self._cut_t0 = None
         if show and self.graphics_on(st):
             self._held = None
             await self._graphic(st, "clear", what="bumper")
+
+    def switch_stats(self) -> dict:
+        """Recent switch times on the TV (bumper up -> playing): for the log, the phone and tests."""
+        t = list(self.switch_times)
+        if not t:
+            return {"n": 0, "last": None, "avg": None, "worst": None}
+        return {"n": len(t), "last": t[-1], "avg": round(sum(t) / len(t), 2), "worst": max(t)}
 
     def announce(self, text: str, seconds: float = 8.0) -> None:
         """A banner over the video (agent sticks only; dry run too, it doesn't change the channel)."""
