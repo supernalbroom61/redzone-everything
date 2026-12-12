@@ -233,27 +233,28 @@ class Controller:
     def submit(self, target: str | None, replay_back_s: float | None = None, on_done=None,
                may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
                wait_safe: bool = False, max_wait_s: float | None = None,
-               on_cover: Callable[[float], None] | None = None) -> None:
+               on_cover: Callable[[float], None] | None = None, prep: Callable | None = None) -> None:
         """Fire-and-forget; the newest command wins. show: the TV graphics for this cut (see _show_cut).
         game (the GameState) lets a Prime game with no link be found on screen. wait_safe: one stick too waits
         for may_cut before the cut. max_wait_s: how long a wait for a safe moment may last (then the cut is called
         off and the game kept). on_cover(t): called the moment the cover goes up, i.e. when the old game really
-        leaves the screen."""
+        leaves the screen. prep(): a coroutine run once the cover is up, before the tune (leaving YouTube TV's
+        Multiview, so the menus and boxes are never seen)."""
         if self._task and not self._task.done():
             self._task.cancel()
         self.busy_until = float("inf")
         self._next_show = show
         self._cmd_n += 1
         self._task = asyncio.create_task(self._run(target, replay_back_s, on_done, may_cut, show, game, wait_safe,
-                                                   max_wait_s, on_cover, self._cmd_n))
+                                                   max_wait_s, on_cover, self._cmd_n, prep))
 
     async def _run(self, target, replay_back_s, on_done, may_cut, show=None, game=None, wait_safe=False,
-                   max_wait_s=None, on_cover=None, n: int = 0) -> None:
+                   max_wait_s=None, on_cover=None, n: int = 0, prep=None) -> None:
         async with self._lock:
             self._on_cover = on_cover
             try:
                 out = await self.execute(target, replay_back_s, may_cut, show=show, game=game, wait_safe=wait_safe,
-                                         max_wait_s=max_wait_s)
+                                         max_wait_s=max_wait_s, prep=prep)
             except asyncio.CancelledError:
                 # A newer command took over. If it brings its own cover, this one stays up for it to replace (the
                 # viewer never sees the half-tuned picture in between); otherwise never leave it held up.
@@ -414,7 +415,7 @@ class Controller:
 
     async def execute(self, target: str | None, replay_back_s: float | None = None,
                       may_cut: Callable[[], bool] | None = None, show: dict | None = None, game=None,
-                      wait_safe: bool = False, max_wait_s: float | None = None) -> Outcome:
+                      wait_safe: bool = False, max_wait_s: float | None = None, prep: Callable | None = None) -> Outcome:
         t0 = time.time()
         self._cut_wall = None
         limit = MAX_SAFE_WAIT_S if max_wait_s is None else max_wait_s
@@ -425,6 +426,8 @@ class Controller:
                    self.blocked_note if not self.allowed() else "no stick connected")
             self.on_target, self.on_game = target, self._gid(target, game)
             return Outcome(True, target, 0.0, why, True, time.time())
+        if prep is not None:     # leaving Multiview: one stick, everything under one cover
+            return await self._execute_one(target, None, t0, show, game, may_cut if wait_safe else None, limit, prep)
         if replay_back_s is None and self.replay_on is not None and self.replay_on == (target, self._gid(target, game)):
             out = await self._back_to_live(target, t0, show)
             if out is not None:
@@ -436,14 +439,21 @@ class Controller:
         return await self._execute_one(target, replay_back_s, t0, show, game, may_cut if wait_safe else None, limit)
 
     async def _execute_one(self, target, replay_back_s, t0, show=None, game=None, may_cut=None,
-                           limit: float = MAX_SAFE_WAIT_S) -> Outcome:
+                           limit: float = MAX_SAFE_WAIT_S, prep: Callable | None = None) -> Outcome:
         gid = self._gid(target, game)
-        if self.on_target == target and self.on_game == gid and replay_back_s is None:
+        if self.on_target == target and self.on_game == gid and replay_back_s is None and prep is None:
             return Outcome(True, target, 0.0, "already on it", False, time.time())
         st = self.main
         if may_cut is not None and not await self._wait_safe(may_cut, limit):
             return Outcome(False, target, time.time() - t0, NO_SAFE_MOMENT, False)
         await self._show_cut(st, show, target)
+        if prep is not None:
+            try:
+                await prep()
+            except asyncio.CancelledError:
+                raise
+            except Exception:     # the tune still goes: a channel link normally leaves Multiview too
+                log.exception("prep before the tune failed")
         if replay_back_s and self._showing(target, game):
             res = await self._replay_here(st, target, replay_back_s)
         else:

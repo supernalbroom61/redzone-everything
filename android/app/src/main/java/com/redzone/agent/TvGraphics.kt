@@ -174,8 +174,8 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
 
     // --- Multiview: a small label in the corner of each box -----------------------------------
 
-    /** WSH 24 │ PHI 27  [RED ZONE] / 1st & Goal at PHI 4 · Q4 2:11, and a gold AUDIO tag + edge on the box
-     *  you hear. Redrawn whole when anything changes (scores, the box you hear); fades in and out. */
+    /** [WSH 24][PHI 27] [RED ZONE] / Q4 2:11, and a gold edge + small gold speaker on the box you hear (no
+     *  sentences: the brain no longer sends the down-and-distance line). Redrawn whole when anything changes (scores, the box you hear); fades in and out. */
     private fun multiview(was: Graphic?, now: Graphic?) {
         mvLayer.animate().cancel()
         if (now == null) {
@@ -206,9 +206,9 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
             if (b.tag.isNotEmpty()) top.addView(kit.tag(b.tag, 18f, RED, WHITE, padX = 10f, padY = 6f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     leftMargin = px(8f) })
-            if (b.audio) top.addView(kit.tag("AUDIO", 16f, GOLD, 0xFF0B0B0D.toInt(), padX = 8f, padY = 5f, font = bold),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    leftMargin = px(8f) })
+            // The box you hear: a gold edge and a small gold speaker, no word.
+            if (b.audio) top.addView(kit.icon(MvIcon.SPEAKER, 22f, GOLD, 0xFF0B0B0D.toInt(), pad = 6f),
+                LinearLayout.LayoutParams(px(34f), px(34f)).apply { leftMargin = px(8f) })
             label.addView(top)
             val sub = listOf(b.line, b.meta).filter { it.isNotEmpty() }.joinToString("  ·  ")
             if (sub.isNotEmpty()) label.addView(kit.text(sub, 18f, if (b.line.isEmpty()) GOLD else GREY, medium))
@@ -298,6 +298,7 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
         /** RED ZONE | WSH 1st & Goal at PHI 4 / Q4 2:11 | [WSH• 24][PHI 27] — full-width lower third. */
         fun bumper(g: Graphic) {
             reset()
+            if (g.icon == "grid") { multiviewCard(g); return }
             view.addView(tag(g.title.ifEmpty { "LIVE" }, 34f, RED, WHITE, padX = 32f, padY = 26f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
             val body = column(INK, padX = 30f, padY = 16f, gold = true)
@@ -308,6 +309,35 @@ class TvGraphics(private val ctx: Context, private val main: Handler) {
             if (g.hasTeams) view.addView(chips(g, 34f, 22f),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+
+        /** [grid] | [WSH 24][PHI 27]  [BUF 14][KC 10] — going to several games: a picture, no words. */
+        private fun multiviewCard(g: Graphic) {
+            view.addView(icon(MvIcon.grid(g.cells.coerceAtLeast(g.games.size)), 56f, RED, WHITE, pad = 22f),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(26f), px(18f), px(26f), px(18f))
+                background = GradientDrawable().apply { setColor(INK) }
+                foreground = GoldRule(px(4f))
+            }
+            for ((i, b) in g.games.withIndex()) {
+                val c = Graphic(Kind.BUMPER, away = b.away, home = b.home, awayScore = b.awayScore,
+                    homeScore = b.homeScore, awayColor = b.awayColor, homeColor = b.homeColor, poss = b.poss)
+                row.addView(chips(c, 30f, 16f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(52f))
+                    .apply { if (i > 0) leftMargin = px(28f) })
+            }
+            view.addView(row, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+
+        /** A small drawn picture on a colored square (no emoji: the stick's fonts may not have them). */
+        fun icon(shapes: List<IconShape>, size: Float, bg: Int, fg: Int, pad: Float) =
+            android.widget.ImageView(ctx).apply {
+                setImageDrawable(BannerIconDrawable(shapes, px(size), fg))
+                setPadding(px(pad), px(pad), px(pad), px(pad))
+                scaleType = android.widget.ImageView.ScaleType.CENTER
+                background = GradientDrawable().apply { setColor(bg) }
+            }
 
         /** ● REPLAY | Daniels 35-yd TD to McLaurin / WSH @ PHI — corner bug. */
         fun replayBug(g: Graphic) {

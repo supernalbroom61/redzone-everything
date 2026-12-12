@@ -271,6 +271,17 @@ class Decider:
         self._screen_log.clear()
         self._screen_log.extend(keep + [(decided, prev)])
 
+    def now_showing(self, game_id: str | None, settled: bool = True) -> None:
+        """The TV shows this game now without a switch of Auto's: Multiview's sound box (the game you hear), or
+        the single game Multiview handed back. Not a switch: no history, no pacing, no ping-pong count.
+        settled=False: only the sound moved inside Multiview (the stay clock keeps running)."""
+        now = self._clock()
+        self.current = game_id
+        if settled:
+            self.since = now
+        self._undo = None
+        self._screen_log.append((now, game_id))
+
     def manual_switch(self, game_id: str) -> None:
         """You picked a game by hand: go there and keep hands off for a bit."""
         self._commit(game_id, kind="user")

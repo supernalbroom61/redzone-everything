@@ -261,7 +261,8 @@ def test_labels_sit_on_each_box_with_a_red_zone_tag_and_the_audio_marker():
     b = nfl("b", home="KC", away="BUF", hs=10, as_=14, q=3, clock=200)
     boxes = mv.boxes_for(("a", "b"), {"a": a, "b": b}.get, "b")
     assert [(x["x"], x["y"], x["w"], x["h"]) for x in boxes] == [(0.0, 0.25, 0.5, 0.5), (0.5, 0.25, 0.5, 0.5)]
-    assert boxes[0]["tag"] == "RED ZONE" and boxes[0]["line"] == "WSH 1st & Goal at PHI 4"
+    assert boxes[0]["tag"] == "RED ZONE" and "line" not in boxes[0]        # visual: no sentences on a box
+    assert boxes[0]["home"] == "PHI" and boxes[0]["away_score"] == 24      # the score chips
     assert boxes[0]["score"] == "WSH 24 · PHI 27" and boxes[0]["audio"] is False
     assert boxes[1]["audio"] is True and "tag" not in boxes[1] and boxes[1]["meta"] == "Q3 3:20"
 
@@ -508,7 +509,7 @@ def test_engine_crunch_time_hands_the_tv_back_to_auto(tmp_path):
     async def go():
         return e.multiview.tick(hot)
     assert not run(go())
-    assert d.mode == "single" and e.decider.current is None    # Auto picks and tunes the crunch game itself
+    assert d.mode == "single" and e.decider.current == "1"     # straight to the crunch game, under one cover
 
 
 def test_engine_dry_run_shows_what_it_would_do_without_touching_the_tv(tmp_path):

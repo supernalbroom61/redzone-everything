@@ -241,7 +241,7 @@ first_night:               # the first real night on the stick: careful settings
 multiview:                 # several games at once (see docs/MULTIVIEW.md). Off until you turn it on (phone: "Show several games at once")
   enabled: false
   route: auto              # auto | youtubetv (YouTube TV's own Multiview on the Fire TV stick) | samsung (the TV's Multi View, blind)
-  labels: true             # Pulse app on the stick: teams, score, situation and a RED ZONE tag on each box, and which box you hear
+  labels: true             # Pulse app on the stick: score chips in team colors, the clock and a RED ZONE tag on each box, and which box you hear
   full_screen: true        # a lone scoring chance (red zone, penalty, 5-on-3) goes full screen, back to the boxes after
   max_games: 4             # YouTube TV shows up to 4
   min_score: 45            # a game worth a box: close, or at least this exciting (0-100)
@@ -261,6 +261,7 @@ multiview:                 # several games at once (see docs/MULTIVIEW.md). Off 
   rebuild_min_s: 90        # a game in a box ended: new lineup no sooner than this into Multiview
   max_changes_5min: 6      # Multiview on/off and full screen changes per 5 minutes, at most
   fail_cooldown_s: 600     # couldn't open it: don't try again for this long
+  safe_wait_s: 25          # going in or out waits for a safe moment (no play on screen) at most this long, like a cut
   settle_s: 0.7            # wait after each press before reading the stick's screen
   max_reads: 12            # screen reads per step of opening it
   wake_key: ""             # a key that only shows the faded highlight (set by the field test if the first press doesn't move it)

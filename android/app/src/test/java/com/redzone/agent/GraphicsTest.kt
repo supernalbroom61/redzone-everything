@@ -238,6 +238,7 @@ class GraphicsTest {
             assertTrue(shapes.isNotEmpty())
             for (s in shapes) {
                 val xs = when (s) {
+                    is IconShape.Block -> listOf(s.l, s.t, s.r, s.b)
                     is IconShape.Outline -> listOf(s.l, s.t, s.r, s.b)
                     is IconShape.Dot -> listOf(s.cx - s.r, s.cy - s.r, s.cx + s.r, s.cy + s.r)
                     is IconShape.Triangle -> listOf(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
@@ -245,5 +246,36 @@ class GraphicsTest {
                 assertTrue("$icon $s", xs.all { it in 0f..24f })
             }
         }
+    }
+
+    @Test fun theMultiviewCardIsAPictureNotWords() {
+        val c = g("""{"kind":"bumper","icon":"grid","cells":3,"title":"","line":"WSH 24 · PHI 27","hold":true,"dim":true,
+            "games":[{"away":"WSH","home":"PHI","away_score":24,"home_score":27,"away_color":"#5A1414","home_color":"#004C54"},
+                     {"away":"BUF","home":"KC"},{"line":"no teams: dropped"},{"away":"A","home":"B"},{"away":"C","home":"D"}]}""")
+        assertEquals("grid", c.icon)
+        assertEquals(3, c.cells)
+        assertEquals(listOf("WSH", "BUF", "A"), c.games.map { it.away })    // at most four read, the empty one dropped
+        assertEquals(0xFF004C54.toInt(), c.games[0].homeColor)
+        assertTrue(Cut.waitsForCover(c))                                   // still a real cover
+        assertEquals("", g("""{"kind":"bumper","icon":"phone"}""").icon)   // only the grid is a card icon
+        p.apply(g(mv))
+        p.apply(c)
+        assertNull(p.frame().multiview)                                    // the card drops the old labels
+    }
+
+    @Test fun multiviewIconsStayInsideTheirGrid() {
+        for (shapes in listOf(MvIcon.grid(2), MvIcon.grid(3), MvIcon.grid(4), MvIcon.SPEAKER)) {
+            for (s in shapes) {
+                val xs = when (s) {
+                    is IconShape.Block -> listOf(s.l, s.t, s.r, s.b)
+                    is IconShape.Outline -> listOf(s.l, s.t, s.r, s.b)
+                    is IconShape.Dot -> listOf(s.cx - s.r, s.cy - s.r, s.cx + s.r, s.cy + s.r)
+                    is IconShape.Triangle -> listOf(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
+                }
+                assertTrue("$s", xs.all { it in 0f..24f })
+            }
+        }
+        assertEquals(2, MvIcon.grid(2).size)
+        assertEquals(4, MvIcon.grid(4).size)
     }
 }

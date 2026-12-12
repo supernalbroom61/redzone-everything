@@ -8,7 +8,8 @@ import kotlin.math.ceil
  * This file is the pure part: what each request means and what should be on screen when. TvGraphics.kt
  * draws it, in one overlay window over the streaming app (never a split screen, never a second app).
  *
- *   bumper   goes up BEFORE the switch. hold=true keeps it up until "live" or "replay" says the new stream
+ *   bumper   goes up BEFORE the switch. icon="grid" (+ cells, games): the Multiview card, no words: a small
+ *            grid with as many cells as boxes and each game's score chips in team colors. hold=true keeps it up until "live" or "replay" says the new stream
  *            plays; with dim=true the picture is covered meanwhile (no black, no loading screen, no
  *            "Who's watching"). Then the cover wipes away and the card stays `seconds` more as the
  *            "next game" lower third (teams, score in team colors, down & distance), and slides out
@@ -56,6 +57,9 @@ data class Graphic(
     val homeColor: Int? = null,
     val poss: String = "",          // who has the ball: a gold dot by that team
     val boxes: List<MvBox> = emptyList(),   // multiview: one label per box
+    val icon: String = "",                  // bumper: "grid" = the Multiview card (no words)
+    val cells: Int = 0,                     // ... how many boxes the grid shows (2-4)
+    val games: List<MvBox> = emptyList(),   // ... each game's score chips (no positions)
 ) {
     val hasTeams: Boolean get() = away.isNotEmpty() && home.isNotEmpty()
 
@@ -92,7 +96,21 @@ data class Graphic(
                 homeColor = TeamColor.parse(o.optString("home_color")),
                 poss = s("poss").take(5),
                 boxes = if (kind == Kind.MULTIVIEW) boxes(o) else emptyList(),
+                icon = if (kind == Kind.BUMPER && o.optString("icon") == "grid") "grid" else "",
+                cells = o.optInt("cells", 0).coerceIn(0, 4),
+                games = if (kind == Kind.BUMPER) chips(o) else emptyList(),
             )
+        }
+
+        /** The Multiview card's games: score chips only, at most four. */
+        private fun chips(o: JSONObject): List<MvBox> {
+            val arr = o.optJSONArray("games") ?: return emptyList()
+            return (0 until minOf(arr.length(), 4)).mapNotNull { arr.optJSONObject(it) }.map { b ->
+                fun s(k: String, n: Int) = b.optString(k).replace(Regex("\\s+"), " ").trim().take(n)
+                MvBox(0.0, 0.0, 0.0, 0.0, away = s("away", 5), home = s("home", 5), awayScore = s("away_score", 4),
+                    homeScore = s("home_score", 4), awayColor = TeamColor.parse(b.optString("away_color")),
+                    homeColor = TeamColor.parse(b.optString("home_color")), poss = s("poss", 5))
+            }.filter { it.hasTeams }
         }
 
         private fun boxes(o: JSONObject): List<MvBox> {
@@ -304,7 +322,25 @@ enum class BannerIcon {
     }
 }
 
+/** Multiview's small pictures, on the same 24 x 24 grid as the banner icons. */
+object MvIcon {
+    /** The boxes as YouTube TV lays them out: 2 side by side, 3 = one big and two stacked, else a 2 x 2 grid. */
+    fun grid(cells: Int): List<IconShape> = when (cells) {
+        2 -> listOf(IconShape.Block(2f, 7f, 11f, 17f), IconShape.Block(13f, 7f, 22f, 17f))
+        3 -> listOf(IconShape.Block(2f, 4f, 14f, 20f), IconShape.Block(16f, 4f, 22f, 11f),
+            IconShape.Block(16f, 13f, 22f, 20f))
+        else -> listOf(IconShape.Block(2f, 3f, 11f, 11f), IconShape.Block(13f, 3f, 22f, 11f),
+            IconShape.Block(2f, 13f, 11f, 21f), IconShape.Block(13f, 13f, 22f, 21f))
+    }
+
+    /** The box you hear: a small speaker and two dots of sound. */
+    val SPEAKER: List<IconShape> = listOf(IconShape.Block(3f, 9f, 8f, 15f), IconShape.Triangle(5f, 12f, 14f, 4f, 14f, 20f),
+        IconShape.Dot(17.5f, 12f, 1.6f), IconShape.Dot(21f, 12f, 1.6f))
+}
+
 sealed class IconShape {
+    /** A filled rectangle. */
+    data class Block(val l: Float, val t: Float, val r: Float, val b: Float) : IconShape()
     /** A rounded rectangle drawn as a line (not filled). */
     data class Outline(val l: Float, val t: Float, val r: Float, val b: Float, val radius: Float) : IconShape()
     /** A filled circle. */

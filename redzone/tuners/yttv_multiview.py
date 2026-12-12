@@ -100,6 +100,16 @@ def order_by_text(nodes: list[UiNode], rects, games) -> list | None:
     return out
 
 
+def menus_up(nodes: list[UiNode], games) -> bool:
+    """YouTube TV's own Multiview menus on screen: the panel's Multiview button, the builder's Watch button,
+    or a game tile to pick. What Pulse never lets the viewer see."""
+    if not nodes:
+        return False
+    if nav.find_button(nodes, MV_BUTTONS, ()) is not None or nav.find_button(nodes, START_BUTTONS, ()) is not None:
+        return True
+    return any(g is not None and nav.find_game_tile(nodes, g, {}) is not None for g in games)
+
+
 def _center(r) -> tuple[float, float]:
     return r[0] + r[2] / 2, r[1] + r[3] / 2
 
@@ -190,7 +200,8 @@ class Navigator:
                 return True
         return False
 
-    async def open(self, stick, games: list, targets: list, tune) -> MvResult:
+    async def open(self, stick, games: list, targets: list, tune, tuned: bool = False) -> MvResult:
+        """tuned=True: the first game is already playing (the game on screen), so it isn't tuned again."""
         res = MvResult(False)
         if len(games) < 2 or any(g is None for g in games) or not all(targets):
             res.error = "needs two to four games on YouTube TV"
@@ -199,11 +210,14 @@ class Navigator:
         if rd is None:
             res.error = "can't read the stick's screen (update the Pulse TV app, or turn on ADB debugging)"
             return res
-        first = await tune(targets[0], games[0])
-        if not getattr(first, "ok", False):
-            res.error = f"couldn't tune {games[0].matchup}: {getattr(first, 'error', '')}"
-            return res
-        res.steps.append(f"tuned {games[0].matchup}")
+        if tuned:
+            res.steps.append(f"on {games[0].matchup} already")
+        else:
+            first = await tune(targets[0], games[0])
+            if not getattr(first, "ok", False):
+                res.error = f"couldn't tune {games[0].matchup}: {getattr(first, 'error', '')}"
+                return res
+            res.steps.append(f"tuned {games[0].matchup}")
         if not await self._press_to(stick, rd, lambda ns: nav.find_button(ns, MV_BUTTONS, ()),
                                     "pressed Multiview", res.steps, reveal=DIRS["down"]):
             res.error = "no Multiview button under this game (YouTube TV may not offer it for this one)"
@@ -219,21 +233,47 @@ class Navigator:
             res.error = "couldn't find the Watch button in the builder"
             await stick.key(BACK)
             return res
-        pkg = (getattr(stick, "packages", None) or {}).get("youtubetv")
-        for _ in range(12):
-            await asyncio.sleep(max(self.settle_s, 0.0))
-            if (await stick.playback(pkg)).get("state") == "playing":
-                break
-        else:
-            res.error = "pressed Watch but Multiview never started playing"
+        how, nodes, rects = await self.landed(stick, games)
+        if not how:
+            res.error = "pressed Watch but Multiview never showed"
             return res
-        nodes = await self._nodes(rd)
-        rects = tiles_from_ui(nodes, len(games))
         res.rects = order_by_text(nodes, rects, games) or rects
-        res.steps.append("multiview playing" + ("" if rects else " (boxes not readable: stock layout)"))
+        res.steps.append("multiview showing" + ("" if rects else " (boxes not readable: stock layout)"))
         self.focus_idx = 0
         res.ok = True
         return res
+
+    async def landed(self, stick, games: list) -> tuple[str, list, list | None]:
+        """Is Multiview really on screen? Like tuners.landed for a channel: not "the player says playing" (it
+        said so for the one game before), but what the screen shows. ("boxes", nodes, rects): the boxes are
+        there; ("playing", nodes, None): the boxes can't be read, but the player plays and no builder or
+        panel is left on screen, twice in a row; ("", ...): neither, within max_reads."""
+        rd = self._reader
+        pkg = (getattr(stick, "packages", None) or {}).get("youtubetv")
+        clear = 0
+        nodes: list = []
+        for _ in range(max(2, self.reads)):
+            nodes = await self._nodes(rd)
+            rects = tiles_from_ui(nodes, len(games)) if nodes else None
+            if rects:
+                return "boxes", nodes, rects
+            playing = (await stick.playback(pkg)).get("state") == "playing"
+            clear = clear + 1 if playing and not menus_up(nodes, games) else 0
+            if clear >= 2:
+                return "playing", nodes, None
+        return "", nodes, None
+
+    async def back_out(self, stick, most: int = 3) -> bool:
+        """A Multiview build went wrong: Back out of the builder / the player's panel (never past the player).
+        True once nothing of it is left on screen."""
+        rd = self._reader
+        for _ in range(most):
+            nodes = await self._nodes(rd)
+            if not nodes or not menus_up(nodes, ()):
+                return True
+            await stick.key(BACK)
+        nodes = await self._nodes(rd)
+        return not nodes or not menus_up(nodes, ())
 
     def _focused_box(self, nodes: list[UiNode], rects) -> int | None:
         f = nav.focused(nodes)

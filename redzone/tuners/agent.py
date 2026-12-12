@@ -203,6 +203,9 @@ class AgentStick:
         if kind not in self.graphics:
             return False
         body = {"kind": kind, "seconds": seconds, **_fields(fields)}
+        games = fields.get("games")
+        if isinstance(games, list):      # the Multiview cover card: each game's score chips (Pulse TV 0.7+)
+            body["games"] = [_fields(x) for x in games[:4] if isinstance(x, dict)]
         d = await self._call("POST", "/overlay", json=body, timeout=4)
         return bool(d and d.get("ok"))
 
