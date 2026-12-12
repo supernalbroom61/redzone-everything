@@ -482,6 +482,10 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
             pl.yards = _int(raw.get("statYardage")) if league in GRIDIRON else None
         if g.recent_plays and g.recent_plays[-1].id == g.last_play.id:
             g.last_play.athletes, g.last_play.yards = g.recent_plays[-1].athletes, g.recent_plays[-1].yards
+    for raw, pl in zip(cut[-8:], g.recent_plays):
+        _play_context(league, raw, pl)
+    if cut:
+        _play_context(league, cut[-1], g.last_play)
 
     if league in GRIDIRON:
         _nfl_situation(g, p, ids)
@@ -505,6 +509,23 @@ def parse_summary(league: League, data: dict, upto: int | None = None,
                                        (g.away.abbr, by_team.get(g.away.id, []))])
     g.spotlight = spotlight(league, data, cut, ids)
     return g
+
+
+def _play_context(league: League, raw: dict, pl: Play) -> None:
+    """Where a play happened (period, clock, down & distance, shot value), for grading highlights."""
+    pl.period = _int(_get(raw, "period", "number"))
+    clk = _clock_s(_get(raw, "clock", "displayValue"))
+    if league == League.NHL and clk is not None:
+        length = OT_S[league] if (pl.period or 0) >= 4 else PERIOD_S[league]
+        clk = max(0.0, length - clk)   # ESPN NHL play clocks count up
+    pl.clock_s = clk if league != League.MLB else None
+    if league in GRIDIRON:
+        pl.down = _int(_get(raw, "start", "down")) or None
+        pl.distance = _int(_get(raw, "start", "distance"))
+        if pl.yards is None:
+            pl.yards = _int(raw.get("statYardage"))
+    elif league in HOOPS:
+        pl.score_value = _int(raw.get("scoreValue"))
 
 
 def athletes(league: League, data: dict) -> dict[str, dict]:

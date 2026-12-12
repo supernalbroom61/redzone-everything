@@ -114,8 +114,9 @@ TITLES = {"crunch": "CRUNCH TIME", "chase": "LIVE LOOK", "must_see": "MUST SEE",
           "replay": "REPLAY", "start": "KICKING OFF", "better": "LIVE"}
 
 
-def bumper(g: GameState | None, kind: str = "", fallback: str = "") -> dict:
-    """The lower-third card for a cut to this game. kind is the decider's switch kind."""
+def bumper(g: GameState | None, kind: str = "", fallback: str = "", why: str = "") -> dict:
+    """The lower-third card for a cut to this game. kind is the decider's switch kind; why is the scorer's
+    "why we're here" line ("Your Kelce TD leg · goal-to-go"), shown under it."""
     if g is None:
         name = fallback or "NFL RedZone"
         return {"title": "NFL RED ZONE" if "redzone" in name.lower().replace(" ", "") else "LIVE",
@@ -123,7 +124,8 @@ def bumper(g: GameState | None, kind: str = "", fallback: str = "") -> dict:
     title = "REPLAY" if kind == "replay" else ("RED ZONE" if red_zone(g) else TITLES.get(kind, "LIVE"))
     sit = situation(g)
     return {"title": title, "line": _clip(sit or g.matchup), "meta": clock(g),
-            "score": score(g) if g.league != League.GOLF else _clip(g.event_name or g.home.name), **teams(g)}
+            "score": score(g) if g.league != League.GOLF else _clip(g.event_name or g.home.name), **teams(g),
+            **({"sub": _clip(why, 50)} if why else {})}
 
 
 def replay(label: str, g: GameState | None, why: str = "") -> dict:

@@ -268,6 +268,8 @@ def bet_play_labels(g: GameState, bets: list[dict], mode: str, last_score: tuple
             elif kind == "prop":
                 name = _prop_name(b.get("note") or b.get("team") or "")
                 if name and name in (p.text or "").lower() and (p.scoring or (p.yards or 0) >= 10):
-                    out[p.id] = f"your prop: {what}"
+                    from redzone.scoring.players import parse_leg
+                    leg = parse_leg(b.get("note") or "")
+                    out[p.id] = f"your {leg.name} leg: {what}" if leg else f"your prop: {what}"
                     break
     return out

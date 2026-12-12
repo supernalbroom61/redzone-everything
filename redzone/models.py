@@ -102,6 +102,12 @@ class Play:
     detail: str = ""               # soccer: goal | penalty_goal | own_goal | red_card | yellow_card | penalty_missed
     team: str = ""                 # soccer: abbr of the team the event belongs to
     wp: float | None = None        # home team's win chance (0-1) right after this play, when the feed has it
+    # Where the play happened, when the feed says (scoring/plays.py grades highlights with these):
+    period: int | None = None      # quarter / period / inning of the play
+    clock_s: float | None = None   # seconds left in the period at the play (a buzzer-beater has ~0)
+    down: int | None = None        # football: the down before the snap (a 4th-down try, a 3rd-down sack)
+    distance: int | None = None    # football: yards to go for a first down before the snap
+    score_value: int | None = None # basketball: points the shot was worth (3 = a three)
 
 
 @dataclass
@@ -127,6 +133,7 @@ class Situation:
     added: int | None = None       # stoppage-time minutes (+3)
     men_down: str | None = None    # abbr of the team with fewer players (red cards)
     penalty_for: str | None = None # a penalty awarded and not yet taken
+    var_check: str | None = None   # a VAR check under way: what it's about ("goal", "penalty", "red card", "")
     # shared
     timeouts_home: int | None = None
     timeouts_away: int | None = None

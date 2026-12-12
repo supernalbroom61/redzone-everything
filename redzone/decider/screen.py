@@ -17,7 +17,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from redzone.models import REAL_BREAKS, GameState, League, Phase, Play, Stoppage
-from redzone.scoring.importance import judge
+from redzone.scoring.importance import assess, judge
 
 # Leagues where the ball/puck is live continuously; only official stoppages are gaps.
 CONTINUOUS = {League.NBA, League.NHL, League.NCAAM, League.NCAAW, League.GOLF, League.SOCCER}
@@ -177,6 +177,8 @@ class Event:
     follow: str = ""     # a fantasy player you follow made this play (label); worth chasing/replaying too
     importance: float = 0.0   # how much the play matters, 0-100 (scoring/importance.py)
     why: str = ""             # a few words on why ("go-ahead TD, 0:40 left")
+    grade: str = ""           # highlight grade A / B / C (scoring/plays.py), "" = not a highlight
+    replay_s: float = 0.0     # how long its replay should run (0 = the decider's default)
 
     @property
     def wanted(self) -> bool:
@@ -233,14 +235,16 @@ class Timeline:
             # a go-ahead score late, a long touchdown or a pick-six is.
             prev_diff = (self._last_score[0] - self._last_score[1]
                          if self._last_score and None not in self._last_score else None)
-            importance, why = judge(g, p, prev_diff, self._last_wp)
+            verdict = assess(g, p, prev_diff, self._last_wp)
+            importance, why = verdict.importance, verdict.why
             if p.wp is not None:
                 self._last_wp = p.wp
             big = importance >= self.big_at
             lo, hi = _bounds(p, now, prev_fresh)
             fl = (follow or {}).get(p.id) or p.follow
             label = f"{fl} — {p.text}" if fl else (p.text or p.kind)
-            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, fl, importance, why))
+            self.events.append(Event(hi, "play", label[:80], big, p.id, p.kind, hi - lo, fl, importance, why,
+                                     verdict.grade, verdict.replay_s))
             if p.wallclock and prev_fresh is not None and not first_poll:
                 # It wasn't in the data at the last fresh poll, so the feed ran at least this far behind.
                 self._lags.append(min(45.0, max(0.0, prev_fresh - p.wallclock)))
